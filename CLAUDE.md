@@ -1,6 +1,6 @@
 # aify-claude v3
 
-Inter-agent communication hub for Claude Code. Messaging, channels (group chat), file sharing, triggering, and dashboard.
+Inter-agent communication hub for Claude Code, Codex, and other MCP-connected coding agents. Messaging, channels (group chat), file sharing, active dispatch, and dashboard.
 
 ## Setup
 
@@ -19,6 +19,10 @@ docker compose up -d --build
 ```bash
 cd mcp/stdio && npm install && cd ../..
 ```
+
+Fast install docs for agents:
+- Claude Code: [install.claude.md](/D:/Docker%20Storage/Images/aify-claude/install.claude.md)
+- Codex: [install.codex.md](/D:/Docker%20Storage/Images/aify-claude/install.codex.md)
 
 ### Step 3: Register with Claude Code
 
@@ -44,7 +48,7 @@ claude mcp add --scope user aify-claude \
 
 ### Step 4: Restart Claude Code
 
-The 19 `cc_*` tools will appear automatically. The skill at `.claude/skills/aify-claude/SKILL.md` auto-activates when the tools are detected.
+The 23 `cc_*` tools will appear automatically. The skill at `.claude/skills/aify-claude/SKILL.md` auto-activates when the tools are detected.
 
 ### Optional: API key
 
@@ -57,19 +61,23 @@ claude mcp add --scope user aify-claude \
   -- node "ABSOLUTE_PATH/mcp/stdio/server.js"
 ```
 
-## Tools (19)
+## Tools (23)
 
 ### Messaging
 | Tool | Purpose |
 |------|---------|
-| `cc_register` | Register as agent (ID, role, cwd, model, instructions) |
+| `cc_register` | Register as agent (ID, role, cwd, model, instructions, runtime metadata) |
 | `cc_agents` | List agents with unread counts and live status |
 | `cc_status` | Set status + note: `cc_status("working", note="NRD pipeline")` |
 | `cc_agent_info` | Check another agent's status, unread count, last read message |
-| `cc_send` | Send message with optional `priority`. Returns recipient status + unread count |
+| `cc_send` | Send message with optional `priority`. `trigger=true` also queues active dispatch |
+| `cc_dispatch` | Queue active runtime dispatch explicitly and return run IDs |
 | `cc_inbox` | Check inbox (newest first, replies include parent context) |
 | `cc_unsend` | Delete a message by ID |
 | `cc_search` | Search messages + shared artifacts |
+| `cc_run_status` | Inspect a dispatched run and its recent events |
+| `cc_run_interrupt` | Request interruption of an active dispatched run |
+| `cc_run_steer` | Send additional guidance to an active run when steering is supported |
 
 ### Channels (group chat)
 | Tool | Purpose |
@@ -113,7 +121,7 @@ claude mcp add --scope user aify-claude --transport sse \
   http://SERVER_IP:8800/mcp/sse
 ```
 
-Note: `trigger=true` is not available via SSE (requires local CLI).
+Note: active dispatch is not available via SSE (requires a local stdio MCP server with runtime access).
 
 ## Quick Start (after setup)
 
@@ -125,9 +133,21 @@ Note: `trigger=true` is not available via SSE (requires local CLI).
 /channel create backend-team      # create a group chat
 ```
 
-## Trigger (same machine)
+## Active Dispatch
 
-`cc_send` with `trigger=true` delivers the message AND spawns `claude --print` locally using the target agent's registered cwd/model/instructions. The result is sent back to the sender's inbox. Only works on the same machine (the MCP client spawns the process).
+`cc_send(trigger=true)` and `cc_dispatch(...)` queue work on the server. The target agent's own stdio MCP server claims that run and starts it locally on the correct runtime. Claude agents use `claude -p` with a persistent session id per agent.
+
+If Claude Code auto-detection is wrong, pass `runtime="claude-code"` to `cc_register`.
+
+Current limits:
+- One active dispatched run per registered agent.
+- Claude supports interruption but not in-flight steering.
+- Codex supports both interruption and steering.
+- Unexpected permission prompts or user-input requests can still fail a dispatched run.
+- Unsupported runtimes stay message-only unless a dedicated runtime adapter is added.
+
+Recommended roles:
+- `manager`, `coder`, `tester`, `reviewer`, `researcher`, `architect`
 
 ## Key Behaviors
 
