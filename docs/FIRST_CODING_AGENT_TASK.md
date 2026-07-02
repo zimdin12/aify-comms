@@ -63,9 +63,9 @@ Request body:
 
 ```json
 {
-  "id": "wsl:HostA-PC:default",
-  "label": "WSL on HostA-PC",
-  "machineId": "linux:HostA-PC",
+  "id": "wsl:example-host:default",
+  "label": "WSL on example-host",
+  "machineId": "linux:example-host",
   "os": "linux",
   "kind": "wsl",
   "bridgeId": "bridge-uuid",

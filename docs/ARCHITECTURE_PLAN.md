@@ -46,7 +46,7 @@ An environment is a connected execution place.
 
 Examples:
 
-- `wsl:HostA-PC`
+- `wsl:example-host`
 - `win32:HOSTA-PC`
 - `linux:buildbox-1`
 - `docker:aify-comms-service`
