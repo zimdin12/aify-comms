@@ -16,6 +16,7 @@ from typing import Any, Optional
 
 from fastapi import HTTPException, Query, Request
 
+from service.api_core.session_mode_gates import _enforce_switch_not_blocked_by_active_run
 from service.api_core.active_run_lookup import _get_blocking_active_run
 from service.api_core.runtime_state import _runtime_state_replacing_handle, _runtime_state_with_handle
 from service.api_core.routing import domain_router
@@ -530,38 +531,9 @@ async def switch_agent_session_mode(agent_id: str, req: AgentSessionModeSwitchRe
                     "rejected until it is switched back to managed."
                 )
 
-        if not req.force:
-            blocking = await _get_blocking_active_run(db, agent_id)
-            if blocking:
-                raise HTTPException(
-                    409,
-                    f"Agent has an active dispatch run (runId={blocking.get('runId')}); wait for it to finish or pass force=true",
-                )
-            # api_server model: resident hermes resumes its pinned session via --resume; no gatewayUrl needed (was a tui_gateway-era guard)
-            if new_mode == "managed":
-                managed_session = await (await db.execute(
-                    """
-                    SELECT id
-                    FROM agent_sessions
-                    WHERE agent_id = ?
-                      AND runtime = ?
-                      AND status NOT IN ('failed','lost','stopped','ended','completed','cancelled')
-                    ORDER BY last_seen DESC
-                    LIMIT 1
-                    """,
-                    (agent_id, runtime),
-                )).fetchone()
-                if not managed_session:
-                    # RELAXED (2026-06-11): this used to 409, but since lazy auto-start a
-                    # managed agent with no live backing is simply `available` — it cold-starts
-                    # on the next send and resolves its environment at claim time. Blocking the
-                    # flip stranded resident agents on offline machines (operator-reported: an
-                    # old resident session on another PC could not be switched). Allow the
-                    # switch and surface a warning instead.
-                    switch_warnings.append(
-                        "No live managed backing yet — the agent reads `available` and a managed "
-                        "worker will cold-start on the next send once its environment is online."
-                    )
+        await _enforce_switch_not_blocked_by_active_run(
+            db, req, agent_id, new_mode, runtime, switch_warnings,
+        )
 
         now = _now()
         requested_by = str(req.requestedBy or "dashboard").strip() or "dashboard"
