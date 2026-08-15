@@ -50,7 +50,7 @@ from service.api_core.claim_gating import (
 )
 from service.api_core.dispatch_state import _get_dispatch_state_for_agent
 from service.api_core.events import _append_dispatch_event
-from service.api_core.execution_mode import _agent_execution_mode
+from service.api_core.claim_run_selection import _select_claimable_run
 from service.api_core.liveness import ACTIVE_RUN_BRIDGE_STALE_SECONDS
 from service.api_core.recovery_writes import _record_channel_sidecar_heartbeat
 from service.api_core.runtime import (
@@ -80,9 +80,12 @@ async def _claim_dispatch_once(req: DispatchClaimRequest, request: Request):
     db = await get_db(busy_timeout_ms=SQLITE_CLAIM_BUSY_TIMEOUT_MS)
     try:
         await db.execute("BEGIN IMMEDIATE")
-        # Plan 5 (2026-05-25): settings is needed below for the
-        # _agent_execution_mode call (so the wrapper-backed channel route
-        # at line 1047 fires symmetrically with the dispatch-create path).
+        # Plan 5 (2026-05-25): settings is needed below for the `_agent_execution_mode` call, so
+        # the wrapper-backed channel route fires symmetrically with the dispatch-create path. That
+        # call now lives in `api_core/claim_run_selection.py`, which is why `claim_settings` is read
+        # here and passed down rather than used in this function. (The comment also cited "line
+        # 1047", from a file that no longer exists at that length — a line number is a pointer that
+        # rots on the next edit, so it is not replaced with another one.)
         claim_settings = await _load_settings(db)
         cursor = await db.execute("SELECT * FROM agents WHERE id = ?", (req.agentId,))
         agent = await cursor.fetchone()
@@ -384,55 +387,10 @@ async def _claim_dispatch_once(req: DispatchClaimRequest, request: Request):
             (req.agentId,)
         )
         runs = await run_cursor.fetchall()
-        selected_run = None
-        for run in runs:
-            if hold_explicit_queue and (
-                bool(run["queue_if_busy"]) or not bool(run["steer_if_busy"])
-            ):
-                continue
-            run_execution_mode = (run["execution_mode"] or "managed").strip().lower()
-            if supported_modes and run_execution_mode not in supported_modes:
-                continue
-            if run["dispatch_mode"] == "message_only":
-                await db.execute(
-                    "UPDATE dispatch_runs SET status = 'cancelled', finished_at = ? WHERE id = ?",
-                    (_now(), run["id"])
-                )
-                await _append_dispatch_event(db, run["id"], "skipped", "Dispatch mode is message_only")
-                continue
-            requested_runtime = run["requested_runtime"] or ""
-            if requested_runtime and _normalize_runtime(requested_runtime) != agent_runtime:
-                continue
-
-            # Plan 5 (2026-05-25): pass settings so the wrapper-backed
-            # channel route (line 1047) matches what _agent_execution_mode
-            # returned when the run was created. Without settings here, the
-            # helper short-circuits to 'managed', then line 11258 below sees
-            # run.execution_mode='channel' != 'managed' and cancels the run.
-            execution_mode, reason = _agent_execution_mode(agent, requested_runtime or None, settings=claim_settings)
-            if reason or not execution_mode:
-                final_status = "failed" if run["dispatch_mode"] == "require_start" else "cancelled"
-                await db.execute(
-                    "UPDATE dispatch_runs SET status = ?, error_text = ?, finished_at = ? WHERE id = ?",
-                    (final_status, reason or "active dispatch unavailable", _now(), run["id"])
-                )
-                await _append_dispatch_event(db, run["id"], "skipped", reason or "active dispatch unavailable")
-                continue
-            if (run["execution_mode"] or execution_mode) != execution_mode:
-                final_status = "failed" if run["dispatch_mode"] == "require_start" else "cancelled"
-                reason = (
-                    f'Run execution mode "{run["execution_mode"] or "unknown"}" does not match the '
-                    f'current capabilities of agent "{req.agentId}" ({execution_mode}).'
-                )
-                await db.execute(
-                    "UPDATE dispatch_runs SET status = ?, error_text = ?, finished_at = ? WHERE id = ?",
-                    (final_status, reason, _now(), run["id"])
-                )
-                await _append_dispatch_event(db, run["id"], "skipped", reason)
-                continue
-
-            selected_run = run
-            break
+        selected_run = await _select_claimable_run(
+            db, req, runs, agent,
+            agent_runtime, claim_settings, hold_explicit_queue, supported_modes,
+        )
 
         if not selected_run:
             await db.commit()
