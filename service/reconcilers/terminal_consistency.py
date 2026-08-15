@@ -113,14 +113,7 @@ async def _repair_terminal_session_consistency(db) -> int:
             """,
             (now, terminal_id),
         )
-        if agent_id:
-            await _clear_console_terminal_binding(db, agent_id, terminal_id, now=now)
-        await _append_terminal_event(
-            db,
-            terminal_id,
-            "terminal_consistency_repaired",
-            json.dumps({"reason": reason}),
-        )
+        await _record_consistency_repair(db, agent_id, terminal_id, reason, now)
         repaired += 1
 
     # Exclude virtual rpc terminals from PTY-status mirroring. The
@@ -162,14 +155,7 @@ async def _repair_terminal_session_consistency(db) -> int:
             """,
             (terminal_status, now, now, reason, terminal_id),
         )
-        if agent_id:
-            await _clear_console_terminal_binding(db, agent_id, terminal_id, now=now)
-        await _append_terminal_event(
-            db,
-            terminal_id,
-            "terminal_consistency_repaired",
-            json.dumps({"reason": reason}),
-        )
+        await _record_consistency_repair(db, agent_id, terminal_id, reason, now)
         repaired += 1
 
     orphan_cursor = await db.execute(
@@ -200,14 +186,7 @@ async def _repair_terminal_session_consistency(db) -> int:
             """,
             (now, now, reason, terminal_id),
         )
-        if agent_id:
-            await _clear_console_terminal_binding(db, agent_id, terminal_id, now=now)
-        await _append_terminal_event(
-            db,
-            terminal_id,
-            "terminal_consistency_repaired",
-            json.dumps({"reason": reason}),
-        )
+        await _record_consistency_repair(db, agent_id, terminal_id, reason, now)
         repaired += 1
 
     inactive_binding_cursor = await db.execute(
@@ -262,3 +241,29 @@ async def _repair_terminal_session_consistency(db) -> int:
     if repaired:
         await db.commit()
     return repaired
+
+
+async def _record_consistency_repair(db, agent_id, terminal_id, reason, now):
+        """Clear a dead console binding and record that this terminal row was repaired.
+
+        DEDUPLICATED out of `_repair_terminal_session_consistency` in v0.5.4. The same eight lines
+        closed all THREE repair branches of that function - dead PTY, stale status, orphaned row -
+        each of which had already written its own UPDATE and then repeated this ending verbatim.
+
+        Three copies of one ending is how a branch quietly stops clearing the console binding: a
+        fix applied to the branch someone is debugging leaves the other two behind, and the
+        dashboard then auto-mounts an xterm over a dead PTY - the incident recorded in
+        `_clear_console_terminal_binding` itself.
+
+        `repaired += 1` deliberately STAYED at the call sites. It reads and writes a counter the
+        caller owns, so moving it would mean passing the count in and handing it back - turning a
+        void helper into one whose return value must not be dropped, for no gain.
+        """
+        if agent_id:
+            await _clear_console_terminal_binding(db, agent_id, terminal_id, now=now)
+        await _append_terminal_event(
+            db,
+            terminal_id,
+            "terminal_consistency_repaired",
+            json.dumps({"reason": reason}),
+        )
