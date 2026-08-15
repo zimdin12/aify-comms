@@ -220,6 +220,62 @@ async def _settle_running_spawn(
             # rather than silently disabling the rescue.
             migrate_bridge_id = req.bridgeId or row["claimed_by_bridge_id"] or ""
             if migrate_bridge_id:
+                await _migrate_bridge_id_onto_live_terminal(db, row, session_id, migrate_bridge_id)
+            await db.execute(
+                """
+                UPDATE agent_sessions
+                SET status = 'ended',
+                    ended_at = COALESCE(NULLIF(ended_at, ''), ?),
+                    last_seen = COALESCE(NULLIF(ended_at, ''), NULLIF(last_seen, ''), ?)
+                WHERE agent_id = ?
+                  AND id != ?
+                  AND status IN ('starting', 'running', 'recovering', 'restarting')
+                """,
+                (now, now, row["agent_id"], session_id),
+            )
+            if row["status"] != "running" and str(row["initial_message"] or "").strip():
+                await _hand_settled_spawn_to_dispatch(db, row)
+
+            # Slices 1/2/4 (architectural): when managed_terminal_backing
+            # is enabled, proactively launch the wrapper PTY for this
+            # newly-registered managed agent. The wrapper stays alive
+            # across dispatches; subsequent sends reuse it via slice 3's
+            # console-attach reuse + the existing
+            # _active_terminal_for_agent lookup in
+            # _ensure_managed_pty_for_dispatch. Operator-visible win: no
+            # "console pops up when I send" — the console pre-exists by
+            # the time the first dispatch arrives. Best-effort: a
+            # wrapper-launch failure here does NOT fail the spawn-request
+            # running transition (the dispatch path's lazy spawn is the
+            # fallback).
+            settings_for_pty = await _load_settings(db)
+            _is_claude_managed = _normalize_runtime(row["runtime"]) == "claude-code"
+            _eager_flag = bool(settings_for_pty.get("managed_pty_eager_spawn", DEFAULT_SETTINGS["managed_pty_eager_spawn"]))
+            # When insert_messages_via_console=false (the default), managed
+            # claude needs a wrapper PTY hosting claude-aify so its
+            # claude-channel.js child polls /dispatch/claim for this
+            # specific agent. Without it, channel dispatches sit queued
+            # forever (originally observed in run_1779309370301).
+            _claude_needs_wrapper = _is_claude_managed and not _insert_messages_via_console(settings_for_pty)
+            # Unified-backing refactor 2026-05-24: when this runtime is
+            # wrapper-backed, the wrapper PTY MUST pre-exist by spawn-request
+            # running transition — otherwise nothing claims dispatches (the
+            # main bridge dispatch loop drops 'managed' from supportedExecutionModes
+            # for this runtime, and the wrapper's child bridge doesn't exist
+            # until the PTY launches).
+            _wrapper_backed = _managed_via_wrapper_for_runtime(settings_for_pty, row["runtime"] or "")
+            if _managed_terminal_backing_enabled(settings_for_pty) and (_eager_flag or _claude_needs_wrapper or _wrapper_backed):
+                await _ensure_pty_for_settled_spawn(db, row, settings_for_pty)
+        return session_id
+
+
+async def _migrate_bridge_id_onto_live_terminal(db, row, session_id, migrate_bridge_id):
+                """Move a spawn's bridge id onto the terminal that is actually serving its session.
+
+                Extracted from `_settle_running_spawn` in v0.5.4. Body at its ORIGINAL COLUMN: it contains
+                triple-quoted SQL, and dedenting would rewrite the string contents and make the round trip
+                unprovable.
+                """
                 live_terminal = await (await db.execute(
                     """
                     SELECT id, status, command, workspace, session_id FROM terminal_sessions
@@ -263,19 +319,15 @@ async def _settle_running_spawn(
                             session_id,
                         ),
                     )
-            await db.execute(
+
+
+async def _hand_settled_spawn_to_dispatch(db, row):
+                """Create the dispatch runs for a spawn that has just become live, and wake it.
+
+                Extracted from `_settle_running_spawn` in v0.5.4. This is the handoff: the spawn stopped being
+                a request and became a worker, so the work that was waiting on it becomes real dispatch runs.
+                Guarded on the row having only just reached `running`, so a re-run does not double-dispatch.
                 """
-                UPDATE agent_sessions
-                SET status = 'ended',
-                    ended_at = COALESCE(NULLIF(ended_at, ''), ?),
-                    last_seen = COALESCE(NULLIF(ended_at, ''), NULLIF(last_seen, ''), ?)
-                WHERE agent_id = ?
-                  AND id != ?
-                  AND status IN ('starting', 'running', 'recovering', 'restarting')
-                """,
-                (now, now, row["agent_id"], session_id),
-            )
-            if row["status"] != "running" and str(row["initial_message"] or "").strip():
                 settings_for_runs = await _load_settings(db)
                 runs = await _create_dispatch_runs(
                     db,
@@ -306,35 +358,14 @@ async def _settle_running_spawn(
                 for run in runs:
                     _wake_agent(run["targetAgentId"])
 
-            # Slices 1/2/4 (architectural): when managed_terminal_backing
-            # is enabled, proactively launch the wrapper PTY for this
-            # newly-registered managed agent. The wrapper stays alive
-            # across dispatches; subsequent sends reuse it via slice 3's
-            # console-attach reuse + the existing
-            # _active_terminal_for_agent lookup in
-            # _ensure_managed_pty_for_dispatch. Operator-visible win: no
-            # "console pops up when I send" — the console pre-exists by
-            # the time the first dispatch arrives. Best-effort: a
-            # wrapper-launch failure here does NOT fail the spawn-request
-            # running transition (the dispatch path's lazy spawn is the
-            # fallback).
-            settings_for_pty = await _load_settings(db)
-            _is_claude_managed = _normalize_runtime(row["runtime"]) == "claude-code"
-            _eager_flag = bool(settings_for_pty.get("managed_pty_eager_spawn", DEFAULT_SETTINGS["managed_pty_eager_spawn"]))
-            # When insert_messages_via_console=false (the default), managed
-            # claude needs a wrapper PTY hosting claude-aify so its
-            # claude-channel.js child polls /dispatch/claim for this
-            # specific agent. Without it, channel dispatches sit queued
-            # forever (originally observed in run_1779309370301).
-            _claude_needs_wrapper = _is_claude_managed and not _insert_messages_via_console(settings_for_pty)
-            # Unified-backing refactor 2026-05-24: when this runtime is
-            # wrapper-backed, the wrapper PTY MUST pre-exist by spawn-request
-            # running transition — otherwise nothing claims dispatches (the
-            # main bridge dispatch loop drops 'managed' from supportedExecutionModes
-            # for this runtime, and the wrapper's child bridge doesn't exist
-            # until the PTY launches).
-            _wrapper_backed = _managed_via_wrapper_for_runtime(settings_for_pty, row["runtime"] or "")
-            if _managed_terminal_backing_enabled(settings_for_pty) and (_eager_flag or _claude_needs_wrapper or _wrapper_backed):
+
+async def _ensure_pty_for_settled_spawn(db, row, settings_for_pty):
+                """Give a settled spawn its managed PTY, best-effort.
+
+                Extracted from `_settle_running_spawn` in v0.5.4. Best-effort by design: the spawn is already
+                settled and its runs already exist, so a PTY that fails to come up must not undo that — the
+                except clause logs and moves on.
+                """
                 try:
                     await _ensure_managed_pty_for_dispatch(
                         db,
@@ -357,4 +388,3 @@ async def _settle_running_spawn(
                         "eager managed PTY for %s failed (%s: %s); falling back to lazy spawn on dispatch",
                         row["agent_id"], type(exc).__name__, exc,
                     )
-        return session_id
