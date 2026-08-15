@@ -239,6 +239,65 @@ async def _launch_recipients_for_dispatch(channel_backing_failed, console_recipi
             # PTY is the host for the subscriber, not the
             # delivery channel. Existing terminal is reused
             # (slice-3 reuse semantics); only spawned if absent.
+            await _back_managed_claude_with_a_console(
+                db, req, row, runtime, settings,
+                recipient_id, not_started, channel_backing_failed, _execution_mode,
+            )
+            # Final safety (2026-07-04): a channel-managed claude dispatch must
+            # never strand until the 180s queued-run backstop. If — after the
+            # terminal reuse / PTY-ensure above — there is STILL no live
+            # managed-wrapper-child to run claude-channel.js AND no claimable
+            # spawn request, cold-start one now so a bridge spawns the wrapper
+            # and claims this run on its next poll (the aicm-lc-manager
+            # 'queued, never spawned' strand). Idempotent: a live claimer or a
+            # pending spawn short-circuits it, so no duplicate workers.
+            if recipient_id not in channel_backing_failed and (
+                not await _has_live_managed_wrapper_child(db, recipient_id)
+                and not await _has_claimable_spawn_request(db, recipient_id)
+            ):
+                try:
+                    await _coldstart_spawn_request_for_dispatch(
+                        db,
+                        recipient_id,
+                        runtime=runtime,
+                        settings=settings,
+                        requested_by=req.from_agent,
+                    )
+                except Exception:
+                    pass
+            continue
+        console_terminal = await _active_terminal_for_agent(db, recipient_id, settings=settings)
+        if not console_terminal:
+            console_terminal = await _ensure_managed_pty_for_dispatch(
+                db,
+                recipient_id,
+                runtime=runtime,
+                settings=settings,
+                requested_by=req.from_agent,
+            )
+        if console_terminal:
+            console_recipients[recipient_id] = console_terminal
+
+
+async def _back_managed_claude_with_a_console(
+    db, req, row, runtime, settings,
+    recipient_id, not_started, channel_backing_failed, _execution_mode,
+):
+            """Give a managed-claude recipient a console to receive on, when the operator asked for one.
+
+            Extracted from `_launch_recipients_for_dispatch` in v0.5.4. This is the legacy via-console
+            delivery path: it only fires when `insert_messages_via_console` is on AND managed-terminal
+            backing is enabled. The DEFAULT route is the channel branch below it, where the run is left
+            launchable with execution_mode='channel' for claude-channel.js to claim.
+
+            It records a coldstart REFUSAL rather than raising: a recipient that cannot be given a
+            console is reported in `not_started`, so the caller can tell the sender which recipients
+            were not woken instead of failing the whole send.
+
+            `_execution_mode` keeps its underscore because the parameter must be named exactly as the
+            argument: inline-back splices the body over the call WITHOUT substituting arguments, so a
+            renamed parameter cannot be verified. It reads as a private name and is a caller local.
+            """
             if (
                 not _insert_messages_via_console(settings)
                 and _managed_terminal_backing_enabled(settings)
@@ -296,37 +355,3 @@ async def _launch_recipients_for_dispatch(channel_backing_failed, console_recipi
                                 )
                             )
                             channel_backing_failed.add(recipient_id)
-            # Final safety (2026-07-04): a channel-managed claude dispatch must
-            # never strand until the 180s queued-run backstop. If — after the
-            # terminal reuse / PTY-ensure above — there is STILL no live
-            # managed-wrapper-child to run claude-channel.js AND no claimable
-            # spawn request, cold-start one now so a bridge spawns the wrapper
-            # and claims this run on its next poll (the aicm-lc-manager
-            # 'queued, never spawned' strand). Idempotent: a live claimer or a
-            # pending spawn short-circuits it, so no duplicate workers.
-            if recipient_id not in channel_backing_failed and (
-                not await _has_live_managed_wrapper_child(db, recipient_id)
-                and not await _has_claimable_spawn_request(db, recipient_id)
-            ):
-                try:
-                    await _coldstart_spawn_request_for_dispatch(
-                        db,
-                        recipient_id,
-                        runtime=runtime,
-                        settings=settings,
-                        requested_by=req.from_agent,
-                    )
-                except Exception:
-                    pass
-            continue
-        console_terminal = await _active_terminal_for_agent(db, recipient_id, settings=settings)
-        if not console_terminal:
-            console_terminal = await _ensure_managed_pty_for_dispatch(
-                db,
-                recipient_id,
-                runtime=runtime,
-                settings=settings,
-                requested_by=req.from_agent,
-            )
-        if console_terminal:
-            console_recipients[recipient_id] = console_terminal
