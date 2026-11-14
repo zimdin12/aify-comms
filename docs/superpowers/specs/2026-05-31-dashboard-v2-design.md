@@ -1,8 +1,8 @@
 # Dashboard v2 — Re-architecture Design
 
-**Status:** DRAFT (brainstorming → for review by operator + comms-dev)
+**Status:** DRAFT (brainstorming → for review by operator + developer)
 **Date:** 2026-05-31
-**Authors:** comms-lead (+ comms-dev, co-design)
+**Authors:** lead (+ developer, co-design)
 
 ## Goal
 
