@@ -126,9 +126,10 @@ exit 0
         # The ordinary fixture has no Node/dependencies. Exercise the parser too,
         # with positive controls so an import/path failure cannot pass as UNKNOWN.
         stdio = self.repo / "mcp/stdio"
-        parser = stdio / "node_modules/aify-wrapper/lib/registry.mjs"
-        parser.parent.mkdir(parents=True)
-        shutil.copy2(Path(os.environ["AIFY_UPGRADE_DEPS"]) / "aify-wrapper/lib/registry.mjs", parser)
+        dependencies = stdio / "node_modules"
+        # Keep the installed layout so the real parser can resolve aify-env/client/credentials.
+        shutil.copytree(Path(os.environ["AIFY_UPGRADE_DEPS"]), dependencies)
+        parser = dependencies / "aify-wrapper/lib/registry.mjs"
         shutil.copy2(REPO / "mcp/stdio/service-name.mjs", stdio / "service-name.mjs")
         self.fake("node", 'exec "' + Path(shutil.which("node")).as_posix() + '" "$@"')
         registry = self.home / "registry with spaces.json"
