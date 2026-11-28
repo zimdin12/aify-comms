@@ -22,9 +22,9 @@ from service.sse.caller import caller_id
 from service.tests.test_mcp_http_names_its_caller_by_header import _text, _tool_call
 from service.ws import ConnectionManager
 
-# aify-wrapper a606355d87212dd542009d41cdcfa570bbbf05d1:docs/contracts/http-mcp.json
-_HTTP_BYTES = (Path(__file__).parent / 'data/http-mcp-wrapper-a606355d.json').read_bytes()
-if sha256(_HTTP_BYTES).hexdigest() != '9cf731c5e89061862459824cb1ec97cfb4a8bf3a015f20a1eb2b0b6f4a7b6594':
+# aify-wrapper 4fdff3e6fd08d880c07d864cef2c2542c3083ba5:docs/contracts/http-mcp.json
+_HTTP_BYTES = (Path(__file__).parent / 'data/http-mcp-wrapper-4fdff3e.json').read_bytes()
+if sha256(_HTTP_BYTES).hexdigest() != 'cd86d5c7ee5d0a3fcb1e0efe5e04c34112ae650087f529345eb4124d675e9680':
     raise ValueError('wrapper HTTP fixture digest mismatch')
 _HTTP = json.loads(_HTTP_BYTES)
 
@@ -104,8 +104,8 @@ class ExactAuthCompatibility(unittest.TestCase):
             async with module.setup_mcp_server(app):
                 async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url=LOOPBACK) as client:
                     payload = {'jsonrpc': '2.0', 'id': 1, 'method': 'tools/list'}
-                    accept = {'accept': 'application/json, text/event-stream'}
                     endpoint, headers = _HTTP['path'], _HTTP['headers']
+                    accept = {'accept': 'application/json, text/event-stream', headers['runtime']: 'codex'}
                     unauthenticated = await client.post(endpoint, json=payload, headers=accept)
                     self.assertEqual(unauthenticated.status_code, 401 if key else 200)
                     wrong = await client.post(endpoint, json=payload, headers={**accept, headers['apiKey']: 'wrong'})

@@ -1428,19 +1428,21 @@ agent_state_hook_command() {
 }
 
 install_codex_turn_hooks() {
-  # Claude Code's event schema. Interrupt fires INSTEAD of Stop on a cancelled turn; SessionStart opens an idle
-  # session; PermissionRequest waits for an approval, PostToolUse follows the tool. All six are codex-cli events.
   local codex_home="${CODEX_HOME:-$HOME/.codex}"
-  local hooks_file="$codex_home/hooks.json"
+  local hooks_file="$codex_home/hooks.json" node_hooks_file written
   mkdir -p "$codex_home"
   [ -f "$hooks_file" ] || echo '{"hooks":{}}' > "$hooks_file"
   enable_codex_hooks_feature
-  local node_hooks_file; node_hooks_file="$(path_for_node "$hooks_file")"
-  local context_cmd='if [ -n "${AIFY_AGENT_ID:-}" ]; then node "'"$AIFY_BRIDGE_DIR/node_modules/aify-wrapper/bin/aify-turn-start.mjs"'"; fi'
+  node_hooks_file="$(path_for_node "$hooks_file")"
+  # Upgrade alias only; retire once installs no longer carry the verbatim bridge path.
+  # Until reinstalled, legacy spellings can still receive the launcher's fallback hook.
+  local legacy_context_cmd='if [ -n "${AIFY_AGENT_ID:-}" ]; then node "'"$AIFY_BRIDGE_DIR/node_modules/aify-wrapper/bin/aify-turn-start.mjs"'"; fi'
   local curl_cmd='if [ -n "${AIFY_AGENT_ID:-}" ] && [ -n "${AIFY_COMMS_URL:-}" ]; then curl -sS --max-time 2 -X POST "${AIFY_COMMS_URL%/}/api/v1/agents/${AIFY_AGENT_ID}/ROUTE" >/dev/null 2>&1 || true; fi'
-  local written; written="$(MSYS_NO_PATHCONV=1 node -e "
-    const fs = require('fs');
-    const [hooksPath, startCmd, endCmd, blockedCmd, unblockedCmd, contextCmd, oldStart, oldEnd] = process.argv.slice(1);
+  written="$(MSYS_NO_PATHCONV=1 node --input-type=module -e "
+    import fs from 'node:fs'; import { pathToFileURL } from 'node:url';
+    const [hooksPath, bridgeDir, wrapperHook, startCmd, endCmd, blockedCmd, unblockedCmd, legacyContextCmd, oldStart, oldEnd] = process.argv.slice(1);
+    const { codexProfileTurnStartGroup } = await import(pathToFileURL(wrapperHook));
+    const context = codexProfileTurnStartGroup(bridgeDir);
     let data = { hooks: {} };
     try {
       data = JSON.parse(fs.readFileSync(hooksPath, 'utf-8'));
@@ -1450,21 +1452,20 @@ install_codex_turn_hooks() {
       } catch (_) {}
     }
     if (!data || typeof data !== 'object') data = {}; if (!data.hooks || typeof data.hooks !== 'object') data.hooks = {};
-    // OURS is a one-hook group whose command is exactly one this installer wrote for that event: today's, or the 2026-05 curl form. Anything else, a group that only names a file included, is the operator's and keeps its place.
+    // Own only a standalone group with an exact command for this event, not a filename mention.
     const exact = (cmds) => (g) => g && Object.keys(g).join() === 'hooks' && Array.isArray(g.hooks) && g.hooks.length === 1 && cmds.includes(g.hooks[0].command);
     const placed = [];
-    const wire = /* NO INDEX MOVES: codex keys trust by a group's index. One group of ours is replaced where it stands, none is appended, and more than one is left as it is, with no trust recorded: removing a duplicate would shift the operator's groups after it. */(eventKey, cmds, hook = { type: 'command', command: cmds[0], timeout: 3, async: true }) => {
+    const wire = /* NO INDEX MOVES: replace one owned group in place, append if absent, and leave duplicates untrusted. */(eventKey, cmds, group = { hooks: [{ type: 'command', command: cmds[0], timeout: 3, async: true }] }) => {
       const groups = Array.isArray(data.hooks[eventKey]) ? data.hooks[eventKey] : [];
       const owned = groups.map((g, i) => (exact(cmds)(g) ? i : -1)).filter(i => i >= 0);
       if (owned.length > 1) return console.error('[aify-install] WARN: codex ' + eventKey + ' holds ' + owned.length + ' aify hook groups; left as they are, with no trust recorded. Remove the extra ones and reinstall.');
-      const group = { hooks: [hook] };
       if (owned.length === 1) groups[owned[0]] = group; else groups.push(group);
       data.hooks[eventKey] = groups;
       placed.push([eventKey, group]);
     };
     wire('UserPromptSubmit', [startCmd, oldStart]);
-    // The runner's context hook: own group, synchronous, unredirected (codex reads its stdout), gated (Codex Desktop reads this file).
-    wire('UserPromptSubmit', [contextCmd], { type: 'command', command: contextCmd, timeout: 5 });
+    if (context) wire('UserPromptSubmit', [context.hooks[0].command, legacyContextCmd], context);
+    else console.error('[aify-install] WARN: unsupported bridge path; left the Codex profile context hook alone.');
     wire('Stop', [endCmd, oldEnd]);
     wire('Interrupt', [endCmd]);
     wire('SessionStart', [endCmd]);
@@ -1473,8 +1474,9 @@ install_codex_turn_hooks() {
     fs.writeFileSync(hooksPath, JSON.stringify(data, null, 2) + '\n');
     // What was written and where, so trust is recorded for those coordinates and nothing else.
     process.stdout.write(JSON.stringify(placed.map(([event, group]) => ({ event, group: data.hooks[event].indexOf(group), hook: 0, command: group.hooks[0].command }))));
-  " "$node_hooks_file" "$(agent_state_hook_command turn-start)" "$(agent_state_hook_command turn-end)" "$(agent_state_hook_command blocked)" \
-    "$(agent_state_hook_command unblocked)" "$context_cmd" "${curl_cmd/ROUTE/turn-start}" "${curl_cmd/ROUTE/turn-end}")"
+  " "$node_hooks_file" "$AIFY_BRIDGE_DIR" "$(path_for_node "$AIFY_BRIDGE_DIR/node_modules/aify-wrapper/lib/codex-profile-turn-start.mjs")" \
+    "$(agent_state_hook_command turn-start)" "$(agent_state_hook_command turn-end)" "$(agent_state_hook_command blocked)" \
+    "$(agent_state_hook_command unblocked)" "$legacy_context_cmd" "${curl_cmd/ROUTE/turn-start}" "${curl_cmd/ROUTE/turn-end}")"
   MSYS_NO_PATHCONV=1 node "$(path_for_node "$AIFY_BRIDGE_DIR/codex-hook-trust.mjs")" "$node_hooks_file" "$(path_for_node "$codex_home/config.toml")" "$written" || true
 }
 
@@ -1991,9 +1993,7 @@ if [ "$CLIENT" = "claude" ]; then
   fi
 elif [ "$CLIENT" = "codex" ]; then
   [ "$MODE" = assets-only ] || install_codex_wrapper
-  # Turn-start/turn-end, interrupt and approval hooks for codex-aify, mirroring claude-aify.
-  # Codex's hooks.json shares the Claude Code schema. Inert if a codex CLI version doesn't
-  # recognize an event.
+  # Codex uses the same hook schema as Claude; events unknown to its CLI are inert.
   install_codex_turn_hooks
 elif [ "$CLIENT" = "hermes" ]; then
   # Plan 1.4 (2026-05-30): the dead `patch_hermes_gateway_visible_bind` source

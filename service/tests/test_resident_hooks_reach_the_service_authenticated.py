@@ -156,10 +156,10 @@ def _seed(home: Path) -> None:
     )
 
 
-def _install(home: Path) -> None:
+def _install(home: Path, bridge_dir: str | None = None) -> str:
     script = home / "writers.sh"
     script.write_text(
-        f'AIFY_BRIDGE_DIR="{_posix(BRIDGE_DIR)}"\n'
+        'AIFY_BRIDGE_DIR="$TEST_BRIDGE_DIR"\n'
         'hermes_config_root() { printf "%s" "$HOME/.hermes"; }\n'
         "enable_codex_hooks_feature() { :; }\n"
         + _lifted()
@@ -167,11 +167,12 @@ def _install(home: Path) -> None:
         "install_codex_turn_hooks\ninstall_hermes_turn_hooks\n",
         encoding="utf-8",
     )
-    env = {**os.environ, "HOME": _posix(home)}
+    env = {**os.environ, "HOME": _posix(home), "TEST_BRIDGE_DIR": bridge_dir or _posix(BRIDGE_DIR)}
     env.pop("CODEX_HOME", None)
     env.pop("HERMES_HOME", None)
     result = subprocess.run([_bash(), _posix(script)], capture_output=True, text=True, env=env)
     assert result.returncode == 0, result.stderr
+    return result.stderr
 
 
 def _commands(groups) -> list:
@@ -438,8 +439,82 @@ def _context_hook(hooks: dict) -> tuple:
     return index, group["hooks"][0]
 
 
-CONTEXT_COMMAND = ('if [ -n "${AIFY_AGENT_ID:-}" ]; then node "'
-                   + _posix(BRIDGE_DIR) + '/node_modules/aify-wrapper/bin/aify-turn-start.mjs"; fi')
+def _old_context_group(bridge_dir: str) -> dict:
+    # The former installer inserted the path verbatim. This is the independent upgrade baseline.
+    command = ('if [ -n "${AIFY_AGENT_ID:-}" ]; then node "'
+               + bridge_dir + '/node_modules/aify-wrapper/bin/aify-turn-start.mjs"; fi')
+    return {"hooks": [{"type": "command", "command": command, "timeout": 5}]}
+
+
+NATIVE_BRIDGE = _posix(BRIDGE_DIR)
+PROFILE_BRIDGE = re.sub(r'^([A-Za-z]):', lambda m: '/' + m[1].lower(), NATIVE_BRIDGE)
+CONTEXT_COMMAND = _old_context_group(PROFILE_BRIDGE)["hooks"][0]["command"]
+
+
+@pytest.mark.parametrize(('bridge_dir', 'windows'), [('/opt/Aify Home/mcp/stdio', False), ('/c/Aify Home/mcp/stdio', True)])
+def test_pinned_profile_group_preserves_the_canonical_installer_bytes(bridge_dir, windows):
+    helper = BRIDGE_DIR / 'node_modules/aify-wrapper/lib/codex-profile-turn-start.mjs'
+    result = subprocess.run(['node', '--input-type=module', '-e', '''
+        import { pathToFileURL } from 'node:url';
+        const [helper, bridgeDir, windows] = process.argv.slice(1);
+        const { codexProfileTurnStartGroup } = await import(pathToFileURL(helper));
+        process.stdout.write(JSON.stringify(codexProfileTurnStartGroup(bridgeDir, { windows: windows === 'true' })));
+    ''', str(helper), bridge_dir, json.dumps(windows)], capture_output=True, check=True)
+    old = _old_context_group(bridge_dir)
+    assert result.stdout == json.dumps(old, separators=(',', ':')).encode()
+    old['hooks'][0]['timeout'] += 1
+    assert result.stdout != json.dumps(old, separators=(',', ':')).encode()
+
+
+@pytest.mark.parametrize("form", ("canonical", "native", "trailing", "duplicate", "unsupported"))
+def test_codex_profile_hook_upgrade_preserves_group_coordinates(tmp_path, form):
+    if form == "native" and os.name != "nt":
+        pytest.skip("drive-letter path on Windows only")
+    bridge_dir = {"native": NATIVE_BRIDGE, "trailing": PROFILE_BRIDGE + '/',
+                  "unsupported": PROFILE_BRIDGE + '/.'}.get(form, PROFILE_BRIDGE)
+    _seed(tmp_path)
+    hooks_file = tmp_path / '.codex' / 'hooks.json'
+    config = hooks_file.with_name('config.toml')
+    event = 'user_prompt_submit'
+    legacy = _old_context_group(bridge_dir)
+    canonical = _old_context_group(PROFILE_BRIDGE)
+    left = {"hooks": [{"type": "command", "command": "echo left"}]}
+    right = {"hooks": [{"type": "command", "command": "echo right"}]}
+    seeded = json.loads(hooks_file.read_bytes())
+    groups_before = [_legacy('turn-start'), left, legacy, right]
+    if form == 'duplicate':
+        groups_before.append(canonical)
+    seeded['hooks']['UserPromptSubmit'] = groups_before
+    hooks_file.write_text(json.dumps(seeded), encoding='utf-8')
+    location = lambda i: f'{_native(hooks_file)}:{event}:{i}:0'
+    old_hash = _codex_hash(event, legacy['hooks'][0]['command'], timeout=5)
+    with config.open('a', encoding='utf-8') as f:
+        for index, digest in [(1, 'sha256:operator-left'), (2, old_hash), (3, 'sha256:operator-right')]:
+            f.write(f"\n[hooks.state.'{location(index)}']\ntrusted_hash = \"{digest}\"\n")
+    notice = _install(tmp_path, bridge_dir)
+    groups = json.loads(hooks_file.read_bytes())['hooks']['UserPromptSubmit']
+    assert groups[1] == left and groups[3] == right
+    found, headers = _trust(config.read_text())
+    assert headers.count(location(2)) == 1
+    assert found[location(1)] == 'sha256:operator-left'
+    assert found[location(3)] == 'sha256:operator-right'
+    if form in ('duplicate', 'unsupported'):
+        assert groups[1:] == groups_before[1:]
+        assert found[location(2)] == old_hash
+        assert location(4) not in found
+        assert ('left as they are' if form == 'duplicate' else 'unsupported bridge path') in notice
+    else:
+        assert len(groups) == 4, 'a second context hook was appended'
+        group_bytes = lambda group: json.dumps(group, separators=(',', ':')).encode()
+        assert group_bytes(groups[2]) == group_bytes(canonical)
+        changed = _old_context_group(PROFILE_BRIDGE)
+        changed['hooks'][0]['timeout'] += 1
+        assert group_bytes(groups[2]) != group_bytes(changed)
+        assert found[location(2)] == _codex_hash(event, CONTEXT_COMMAND, timeout=5)
+        assert (found[location(2)] == old_hash) == (form == 'canonical')
+    written = hooks_file.read_bytes(), config.read_bytes()
+    _install(tmp_path, bridge_dir)
+    assert (hooks_file.read_bytes(), config.read_bytes()) == written
 
 
 def test_codex_turn_start_runs_the_runner_in_its_own_synchronous_group(installed):
