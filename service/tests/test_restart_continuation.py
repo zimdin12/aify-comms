@@ -208,6 +208,19 @@ class RestartContinuation(FastApiTestCase):
         self.result('restart', 'done', 'restart', 'not-the-attached-lifetime')
         self.assertEqual(self.run_status(), 'failed')
 
+    def test_dispatch_run_updates_cannot_write_service_reserved_events(self):
+        self.seed_run()
+        endpoint = '/api/v1/dispatch/runs/continuation'
+        refused = self.client.patch(endpoint, json={
+            'eventType': 'restart_continuation_reserved', 'appendEvent': 'test-only event',
+        })
+        self.assertEqual(refused.status_code, 422, refused.text)
+        self.assertEqual(refused.json()['detail'], 'Restart continuation events are recorded by the service')
+        self.assertEqual(self.sql("SELECT body FROM dispatch_events WHERE run_id='continuation'"), [])
+        self.client.patch(endpoint, json={'eventType': 'info', 'appendEvent': 'ordinary event'}).raise_for_status()
+        self.assertEqual(self.sql("SELECT body FROM dispatch_events WHERE run_id='continuation'"),
+                         [{'body': 'ordinary event'}])
+
     def test_refusal_uses_ordinary_failure(self):
         self.begin_restart()
         self.assertEqual(self.run_status(), 'queued')

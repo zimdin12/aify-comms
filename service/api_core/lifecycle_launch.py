@@ -110,8 +110,8 @@ async def prepare_launch(db, environment, request_id, body, now):
         'unsetEnv': list(NEVER_INHERITED), 'herdrSpace': projection['herdrSpace'],
         'definition': {'storeId': binding.store_id, 'incarnation': binding.incarnation, 'revision': binding.revision},
     }
-    if request['action'] == 'restart' and binding.runtime == 'claude-code':
-        await reserve_before_replacement(db, request_id, environment['id'], now)
+    if request['action'] == 'restart':
+        await reserve_before_replacement(db, request_id, environment['id'], binding.runtime, now)
     await _insert(db, 'spawn_specs', dict(id=spec_id, agent_id=request['agent_id'], environment_id=environment['id'], workspace=workspace, created_at=now, updated_at=now, **spec))
     await _insert(db, 'agent_sessions', dict(id=session_id, agent_id=request['agent_id'], environment_id=environment['id'], runtime=binding.runtime, workspace=workspace, owner_bridge_id=body['bridgeId'], terminal_id=terminal_id, terminal_status='starting', terminal_command=launch['command'], terminal_workspace=workspace, session_handle=handle, spawn_spec_id=spec_id, spawn_request_id=None, status='starting', started_at=now, last_seen=now))
     await _insert(db, 'terminal_sessions', dict(id=terminal_id, session_id=session_id, agent_id=request['agent_id'], environment_id=environment['id'], bridge_id=body['bridgeId'], runtime=binding.runtime, workspace=workspace, command=launch['command'], argv=json.dumps(argv), status='starting', requested_by=request['requested_by'], created_at=now, updated_at=now, start_intent='start'))

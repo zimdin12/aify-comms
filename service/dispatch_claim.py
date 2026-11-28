@@ -53,7 +53,7 @@ from service.api_core.dispatch_state import _get_dispatch_state_for_agent
 from service.api_core.events import _append_dispatch_event
 from service.api_core.claim_run_selection import _select_claimable_run
 from service.api_core.restart_continuations import (
-    CLAIM_FENCE, RESERVATION_JOIN, claude_claim_terminal, record_claude_claim_terminal,
+    CLAIM_FENCE, RESERVATION_JOIN, record_claude_claim_terminal, sidecar_claim_terminal,
 )
 from service.api_core.live_process_probes import ACTIVE_RUN_BRIDGE_STALE_SECONDS
 from service.api_core.message_view import _run_sender
@@ -195,8 +195,8 @@ async def _claim_dispatch_once(req: DispatchClaimRequest, request: Request):
 
         # Update bridge liveness — the claim poll itself is the heartbeat.
         is_channel_sidecar_claim = str(req.bridgeKind or "").strip().lower() == "channel-sidecar"
-        claim_terminal = claude_claim_terminal(
-            req, is_channel_sidecar_claim, agent_runtime, _normalize_session_mode(agent["session_mode"] or "managed"),
+        claim_terminal = sidecar_claim_terminal(
+            req, is_channel_sidecar_claim, _normalize_session_mode(agent["session_mode"] or "managed"),
         )
         if req.bridgeId:
             if is_channel_sidecar_claim:
@@ -364,7 +364,7 @@ async def _claim_dispatch_once(req: DispatchClaimRequest, request: Request):
             # (bughunt 2026-07-03): a require_reply run answered while still 'queued'
             # kept status='queued' (the answered-run reconcile only scans 'delivered'),
             # so the claimer re-woke the target to redo already-answered work.
-            (req.agentId, claim_terminal)
+            (req.agentId, claim_terminal, agent_runtime)
         )
         runs = await run_cursor.fetchall()
         selected_run = await _select_claimable_run(

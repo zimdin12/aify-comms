@@ -27,11 +27,13 @@ _REPLACEMENT_READY = f"""
     AND replacement_terminal.id = json_extract(replacement.attachment_json, '$.terminalId')
     AND restart.result_lifetime = json_extract(replacement.attachment_json, '$.lifetime')
     AND restart.result_lifetime != restart.expected_lifetime
+    AND replacement_terminal.runtime = 'claude-code'
     AND replacement_terminal.status IN ({_ACTIVE})
 """
 
 CLAIM_FENCE = f"""
-    (reserved.id IS NULL OR (r.claimed_at IS NULL AND replacement_terminal.id = ? AND {_REPLACEMENT_READY}))
+    (reserved.id IS NULL OR (r.claimed_at IS NULL AND replacement_terminal.id = ?
+      AND replacement_terminal.runtime = ? AND {_REPLACEMENT_READY}))
 """
 BACKSTOP_FENCE = f"""
     NOT EXISTS (SELECT 1 FROM dispatch_events e
@@ -39,8 +41,8 @@ BACKSTOP_FENCE = f"""
 """
 
 
-def claude_claim_terminal(req, is_sidecar, agent_runtime, session_mode):
-    if (is_sidecar and req.bridgeId and agent_runtime == 'claude-code' and session_mode == 'managed'
+def sidecar_claim_terminal(req, is_sidecar, session_mode):
+    if (is_sidecar and req.bridgeId and session_mode == 'managed'
             and 'channel' in (req.executionModes or [])):
         return req.terminalId or ''
     return ''
@@ -53,6 +55,7 @@ async def record_claude_claim_terminal(db, req, terminal_id):
     await db.execute(f"""
         UPDATE bridge_instances SET terminal_id = ?
         WHERE id = ? AND agent_id = ? AND COALESCE(terminal_id, '') != ?
+          AND runtime = 'claude-code'
           AND NOT EXISTS (SELECT 1 FROM terminal_sessions old
               WHERE old.id = bridge_instances.terminal_id AND old.status IN ({_ACTIVE}))
           AND EXISTS (SELECT 1 FROM terminal_sessions t JOIN lifecycle_launches born
@@ -62,17 +65,17 @@ async def record_claude_claim_terminal(db, req, terminal_id):
     """, (terminal_id, req.bridgeId, req.agentId, terminal_id, terminal_id))
 
 
-async def reserve_at_old_exit(db, terminal, reason, now):
+async def reserve_at_old_exit(db, terminal_id, reason, now):
     """An old client or unproved attachment follows ordinary terminal failure."""
-    if terminal['runtime'] == 'claude-code':
-        await _reserve(db, reason, now, 'terminal.id = ?', (terminal['id'],))
+    await _reserve(db, reason, now, 'terminal.id = ?', (terminal_id,))
 
 
-async def reserve_before_replacement(db, request_id, environment_id, now):
+async def reserve_before_replacement(db, request_id, environment_id, launch_runtime, now):
     # Env prepares the replacement after stopping the old lifetime. The independently
     # drained terminal output can report that exit after the replacement starts polling.
     await _reserve(db, 'Terminal ended before the channel bridge claimed the run.', now,
-                   'l.id = ? AND terminal.environment_id = ?', (request_id, environment_id))
+                   'l.id = ? AND terminal.environment_id = ? AND terminal.runtime = ?',
+                   (request_id, environment_id, launch_runtime))
 
 
 async def _reserve(db, reason, now, scope, params):

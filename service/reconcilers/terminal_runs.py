@@ -164,7 +164,7 @@ async def _close_active_terminal_runs_for_terminal(db, terminal, terminal_status
         await _invalidate_agent_live_state(db, agent_id)
     queued_summary = reason or f"Terminal {terminal_label} before the channel bridge claimed the run."
     failed_queued = await fail_released_runs_at_replacement_exit(db, terminal_id, agent_id, queued_summary, now)
-    await reserve_at_old_exit(db, terminal, queued_summary, now)
+    await reserve_at_old_exit(db, terminal_id, queued_summary, now)
     current_session = await _current_agent_session_row(db, agent_id)
     current_terminal_id = str((current_session["terminal_id"] if current_session else "") or "").strip()
     if current_terminal_id == terminal_id:
