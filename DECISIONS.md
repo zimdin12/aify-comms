@@ -6,10 +6,23 @@ fix. Superseded entries and dated fix batches are in
 [docs/archive/DECISIONS-archive.md](docs/archive/DECISIONS-archive.md), kept as evidence, not
 instruction.
 
-**Stack ownership:** [Approved component roles](docs/audit-2026-11/ROLES.md) records why the repos
-stay separate, how they share versioned producer contracts, and who owns screen evidence and service
-plugins. Use it when deciding where new code or contracts belong. It describes the target ownership;
+**Stack ownership:** Start with [the repository decision](#keep-the-stack-in-separate-repositories) and
+[the approved component roles](docs/audit-2026-11/ROLES.md). They describe the intended ownership;
 check the running implementation before retiring a path.
+
+## Keep the stack in separate repositories
+
+The November 3, 2026 decision is no monorepo and no merge of aify-env and aify-wrapper. Agents build
+most of this stack. Separate repositories make ownership enforceable: a change in one component must
+cross an explicit contract to change another. Env and Wrapper also remain independently consumable.
+
+Reduce coupled releases by having each producer publish and version its own wire contracts and examples.
+Consumers test against those examples instead of carrying independent copies. Each handoff names its
+deploy order; retire the old path only after the replacement is wired and tested.
+
+- [Comms #22](https://github.com/zimdin12/aify-comms/issues/22) tracks published schemas and consumer adoption.
+- [Comms #52](https://github.com/zimdin12/aify-comms/issues/52) tracks a single writer for the shared registry.
+- [Env #27](https://github.com/zimdin12/aify-env/issues/27) tracks moving service plugins to the services that own them.
 
 ## 2026-11-21: Comms does not manage other Docker containers
 
