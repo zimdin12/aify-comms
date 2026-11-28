@@ -52,6 +52,9 @@ from service.api_core import operational_view, switched_view
 from service.api_core.dispatch_state import _get_dispatch_state_for_agent
 from service.api_core.events import _append_dispatch_event
 from service.api_core.claim_run_selection import _select_claimable_run
+from service.api_core.restart_continuations import (
+    CLAIM_FENCE, RESERVATION_JOIN, claude_claim_terminal, record_claude_claim_terminal,
+)
 from service.api_core.live_process_probes import ACTIVE_RUN_BRIDGE_STALE_SECONDS
 from service.api_core.message_view import _run_sender
 from service.api_core.recovery_writes import _record_channel_sidecar_heartbeat
@@ -191,10 +194,11 @@ async def _claim_dispatch_once(req: DispatchClaimRequest, request: Request):
             }
 
         # Update bridge liveness — the claim poll itself is the heartbeat.
+        is_channel_sidecar_claim = str(req.bridgeKind or "").strip().lower() == "channel-sidecar"
+        claim_terminal = claude_claim_terminal(
+            req, is_channel_sidecar_claim, agent_runtime, _normalize_session_mode(agent["session_mode"] or "managed"),
+        )
         if req.bridgeId:
-            is_channel_sidecar_claim = (
-                str(req.bridgeKind or "").strip().lower() == "channel-sidecar"
-            )
             if is_channel_sidecar_claim:
                 # Task 1.6b: a standalone channel sidecar (hermes-channel.js /
                 # claude-channel.js) has no bridge row until it claims a run, so
@@ -213,6 +217,7 @@ async def _claim_dispatch_once(req: DispatchClaimRequest, request: Request):
                     session_mode=agent["session_mode"] or "managed",
                     now=_now(),
                 )
+                await record_claude_claim_terminal(db, req, claim_terminal)
             else:
                 await db.execute(
                     "UPDATE bridge_instances SET last_seen = ? WHERE id = ? AND agent_id = ?",
@@ -348,18 +353,18 @@ async def _claim_dispatch_once(req: DispatchClaimRequest, request: Request):
         hold_explicit_queue = gate == 'steer'
 
         run_cursor = await db.execute(
-            """
-            SELECT * FROM dispatch_runs
-            WHERE target_agent = ? AND status = 'queued'
-              AND COALESCE(result_message_id, '') = ''
-            ORDER BY requested_at ASC
+            f"""
+            SELECT r.* FROM dispatch_runs r {RESERVATION_JOIN}
+            WHERE r.target_agent = ? AND r.status = 'queued'
+              AND COALESCE(r.result_message_id, '') = '' AND {CLAIM_FENCE}
+            ORDER BY r.requested_at ASC
             LIMIT 25
             """,
             # Exclude runs already answered from the inbox before being claimed
             # (bughunt 2026-07-03): a require_reply run answered while still 'queued'
             # kept status='queued' (the answered-run reconcile only scans 'delivered'),
             # so the claimer re-woke the target to redo already-answered work.
-            (req.agentId,)
+            (req.agentId, claim_terminal)
         )
         runs = await run_cursor.fetchall()
         selected_run = await _select_claimable_run(

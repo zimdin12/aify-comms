@@ -38,6 +38,8 @@ import { SHARED_FILE_TOOLS, callSharedFileTool } from "./shared-file-transfer.mj
 // (channel-producer.mjs). It speaks for claude-channel-plugin.mjs too, which runs this runChannel().
 export const CHANNEL_PRODUCER_GATE = 1;
 
+// This belongs to the launched worker, not to service settings or the shared sidecar ID.
+const launchTerminalId = process.env.AIFY_TERMINAL_ID?.trim();
 loadSettingsEnv();
 
 const SERVER_URL = coerceLoopbackToIPv4(
@@ -347,6 +349,7 @@ async function pollLoop(onParentGone) {
           agentId,
           machineId: MACHINE_ID,
           bridgeId: channelBridgeId(agentId),
+          ...(launchTerminalId ? { terminalId: launchTerminalId } : {}),
           // Standalone channel sidecar (not a wrapper-PTY child). Claude's
           // claim is accepted by the service by runtime regardless, so this is
           // declarative/symmetric with hermes-channel.js — see the service

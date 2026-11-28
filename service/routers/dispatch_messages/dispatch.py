@@ -22,6 +22,7 @@ from fastapi import HTTPException, Request
 from service import longpoll
 from service.api_core.claim_emptiness import dispatch_claim_is_empty
 from service.api_core.events import _append_dispatch_event
+from service.api_core.restart_continuations import RESERVATION
 from service.api_core.dispatch_run_settlement import _settle_terminated_dispatch_run
 from service.api_core.reply_expectation import (
     _dispatch_requires_reply,
@@ -258,6 +259,8 @@ async def create_dispatch(req: DispatchRequest, request: Request):
 
 @router.patch("/dispatch/runs/{run_id}")
 async def update_dispatch_run(run_id: str, req: DispatchRunUpdate, request: Request):
+    if req.eventType == RESERVATION:
+        raise HTTPException(422, 'Restart continuation events are recorded by the service')
     # Before the run update and its settlement, not only before the agent write they precede (B2).
     refusal = stop_marker_refusal({"agentStatus": req.agentStatus})
     if refusal:

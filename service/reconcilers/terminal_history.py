@@ -21,6 +21,7 @@ so a reconciler that committed on its own would break that batching.
 from __future__ import annotations
 
 from service.api_core.terminal_status import _TERMINAL_END_STATUSES_ORDERED
+from service.api_core.restart_continuations import RESERVATION
 from service.api_core.tuning import (
     TERMINAL_EVENTS_KEPT_PER_TERMINAL,
     TERMINAL_LIFECYCLE_EVENTS_KEPT_PER_TERMINAL,
@@ -70,9 +71,11 @@ async def _prune_terminal_history(
     )
     counts["dispatch_events"] = await _chunked_delete(
         f"DELETE FROM dispatch_events WHERE id IN ("
-        f"SELECT id FROM dispatch_events WHERE datetime(created_at) < datetime('now', ?) "
+        f"SELECT id FROM dispatch_events e WHERE datetime(created_at) < datetime('now', ?) "
+        f"AND NOT (event_type = ? AND EXISTS (SELECT 1 FROM dispatch_runs r "
+        f"WHERE r.id = e.run_id AND r.status IN ('queued', 'claimed'))) "
         f"ORDER BY id ASC LIMIT {int(chunk)})",
-        (f"-{max(1, int(dispatch_event_ttl_hours))} hours",),
+        (f"-{max(1, int(dispatch_event_ttl_hours))} hours", RESERVATION),
     )
     # Per-terminal cap: chatty long-lived consoles produce hundreds of
     # thousands of event rows *within* the TTL window, so age alone cannot

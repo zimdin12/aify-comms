@@ -24,6 +24,9 @@ from typing import Optional
 from service.api_core.runtime import _normalize_runtime  # v0.5.1e: the leaf owner, not via the router
 from service.api_core.events import _append_dispatch_event  # v0.5.1i: the leaf owner
 from service.api_core.events import _append_terminal_event
+from service.api_core.restart_continuations import (
+    BACKSTOP_FENCE, fail_released_runs_at_replacement_exit, finish_queued_run, reserve_at_old_exit,
+)
 from service.api_core.agent_sessions import _current_agent_session_row
 from service.api_core.terminal_text import _ANSI_RE, _CTRL_RE, _terminal_awaiting_input_hint
 from service.clock import now as _now
@@ -159,42 +162,23 @@ async def _close_active_terminal_runs_for_terminal(db, terminal, terminal_status
     await _fail_pending_terminal_controls(db, terminal_id, handled_at=now, response_text=base_summary)
     if run_ids:
         await _invalidate_agent_live_state(db, agent_id)
-    queued_ids: list[str] = []
+    queued_summary = reason or f"Terminal {terminal_label} before the channel bridge claimed the run."
+    failed_queued = await fail_released_runs_at_replacement_exit(db, terminal_id, agent_id, queued_summary, now)
+    await reserve_at_old_exit(db, terminal, queued_summary, now)
     current_session = await _current_agent_session_row(db, agent_id)
-    current_terminal_id = str((current_session["terminal_id"] if current_session and "terminal_id" in current_session.keys() else "") or "").strip()
+    current_terminal_id = str((current_session["terminal_id"] if current_session else "") or "").strip()
     if current_terminal_id == terminal_id:
-        queued_summary = reason or f"Terminal {terminal_label} before the channel bridge claimed the run."
-        queued_cursor = await db.execute(
-            """
-            SELECT id
-            FROM dispatch_runs
-            WHERE target_agent = ?
-              AND execution_mode = 'channel'
-              AND status = 'queued'
-              AND dispatch_mode != 'message_only'
-            ORDER BY requested_at ASC
-            """,
-            (agent_id,),
-        )
-        queued_rows = await queued_cursor.fetchall()
-        queued_ids = [str(row["id"] or "") for row in queued_rows if str(row["id"] or "")]
-        for run_id in queued_ids:
-            await db.execute(
-                """
-                UPDATE dispatch_runs
-                SET status = 'failed',
-                    summary = CASE WHEN COALESCE(summary, '') = '' THEN ? ELSE summary END,
-                    error_text = CASE WHEN COALESCE(error_text, '') = '' THEN ? ELSE error_text END,
-                    finished_at = COALESCE(finished_at, ?)
-                WHERE id = ?
-                  AND status = 'queued'
-                """,
-                (queued_summary, queued_summary, now, run_id),
-            )
-            await _append_dispatch_event(db, run_id, "terminal_closed", f"{queued_summary} terminalId={terminal_id}")
-        if queued_ids:
-            await _invalidate_agent_live_state(db, agent_id)
-    return len(run_ids) + len(queued_ids)
+        queued_rows = await (await db.execute(f"""
+            SELECT r.id FROM dispatch_runs r
+            WHERE r.target_agent = ? AND r.execution_mode = 'channel' AND r.status = 'queued'
+              AND r.dispatch_mode != 'message_only' AND {BACKSTOP_FENCE}
+            ORDER BY r.requested_at ASC
+        """, (agent_id,))).fetchall()
+        for row in queued_rows:
+            failed_queued += await finish_queued_run(db, row['id'], terminal_id, queued_summary, now)
+    if failed_queued:
+        await _invalidate_agent_live_state(db, agent_id)
+    return len(run_ids) + failed_queued
 
 
 async def _close_idle_claude_terminal_run_without_reply(db, row, *, quiet_seconds: int = 20) -> bool:

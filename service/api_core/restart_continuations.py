@@ -1,0 +1,159 @@
+"""Keep an unclaimed Claude self-wake on an exact managed restart."""
+from service.api_core.events import _append_dispatch_event
+from service.api_core.terminal_status import _TERMINAL_ACTIVE_STATUSES
+from service.reconcilers.status_cache import invalidate_agent_live_state
+
+
+RESERVATION = 'restart_continuation_reserved'
+_ACTIVE = ', '.join(repr(s) for s in sorted(_TERMINAL_ACTIVE_STATUSES))
+
+RESERVATION_JOIN = f"""
+    LEFT JOIN dispatch_events reserved ON reserved.id = (
+        SELECT MAX(e.id) FROM dispatch_events e
+        WHERE e.run_id = r.id AND e.event_type = '{RESERVATION}'
+    )
+    LEFT JOIN agent_lifecycle_requests restart
+        ON restart.id = json_extract(reserved.body, '$.requestId') AND restart.agent_id = r.target_agent
+    LEFT JOIN lifecycle_launches replacement ON replacement.request_id = restart.id
+    LEFT JOIN terminal_sessions replacement_terminal ON replacement_terminal.id = replacement.terminal_id
+        AND replacement_terminal.agent_id = r.target_agent
+        AND replacement_terminal.session_id = replacement.session_id
+        AND replacement_terminal.environment_id = replacement.environment_id
+"""
+
+_REPLACEMENT_READY = f"""
+    restart.status = 'done' AND restart.outcome = 'restart'
+    AND restart.id = json_extract(replacement.attachment_json, '$.requestId')
+    AND replacement_terminal.id = json_extract(replacement.attachment_json, '$.terminalId')
+    AND restart.result_lifetime = json_extract(replacement.attachment_json, '$.lifetime')
+    AND restart.result_lifetime != restart.expected_lifetime
+    AND replacement_terminal.status IN ({_ACTIVE})
+"""
+
+CLAIM_FENCE = f"""
+    (reserved.id IS NULL OR (r.claimed_at IS NULL AND replacement_terminal.id = ? AND {_REPLACEMENT_READY}))
+"""
+BACKSTOP_FENCE = f"""
+    NOT EXISTS (SELECT 1 FROM dispatch_events e
+        WHERE e.run_id = r.id AND e.event_type = '{RESERVATION}' AND r.claimed_at IS NULL)
+"""
+
+
+def claude_claim_terminal(req, is_sidecar, agent_runtime, session_mode):
+    if (is_sidecar and req.bridgeId and agent_runtime == 'claude-code' and session_mode == 'managed'
+            and 'channel' in (req.executionModes or [])):
+        return req.terminalId or ''
+    return ''
+
+
+async def record_claude_claim_terminal(db, req, terminal_id):
+    """Record adoption from a real claim before the independent busy gate."""
+    if not terminal_id:
+        return
+    await db.execute(f"""
+        UPDATE bridge_instances SET terminal_id = ?
+        WHERE id = ? AND agent_id = ? AND COALESCE(terminal_id, '') != ?
+          AND NOT EXISTS (SELECT 1 FROM terminal_sessions old
+              WHERE old.id = bridge_instances.terminal_id AND old.status IN ({_ACTIVE}))
+          AND EXISTS (SELECT 1 FROM terminal_sessions t JOIN lifecycle_launches born
+              ON (born.terminal_id, born.session_id, born.environment_id) = (t.id, t.session_id, t.environment_id)
+              WHERE t.id = ? AND t.agent_id = bridge_instances.agent_id AND t.status IN ({_ACTIVE})
+                AND json_extract(born.attachment_json, '$.terminalId') = t.id)
+    """, (terminal_id, req.bridgeId, req.agentId, terminal_id, terminal_id))
+
+
+async def reserve_at_old_exit(db, terminal, reason, now):
+    """An old client or unproved attachment follows ordinary terminal failure."""
+    if terminal['runtime'] == 'claude-code':
+        await _reserve(db, reason, now, 'terminal.id = ?', (terminal['id'],))
+
+
+async def reserve_before_replacement(db, request_id, environment_id, now):
+    # Env prepares the replacement after stopping the old lifetime. The independently
+    # drained terminal output can report that exit after the replacement starts polling.
+    await _reserve(db, 'Terminal ended before the channel bridge claimed the run.', now,
+                   'l.id = ? AND terminal.environment_id = ?', (request_id, environment_id))
+
+
+async def _reserve(db, reason, now, scope, params):
+    await db.execute(f"""
+        INSERT INTO dispatch_events(run_id, event_type, body, created_at)
+        SELECT r.id, ?, json_object('requestId', l.id, 'oldTerminalId', old.terminal_id, 'reason', ?), ?
+        FROM lifecycle_launches old
+        JOIN terminal_sessions terminal ON (terminal.id, terminal.environment_id, terminal.session_id) =
+            (old.terminal_id, old.environment_id, old.session_id)
+            AND terminal.status IN ({_ACTIVE}) AND terminal.runtime = 'claude-code'
+        JOIN agent_lifecycle_requests birth ON birth.id = old.request_id
+        JOIN agent_lifecycle_requests l ON l.agent_id = birth.agent_id
+          AND l.machine_id = birth.machine_id AND l.store_id = birth.store_id
+          AND l.expected_incarnation = birth.expected_incarnation
+          AND l.expected_lifetime = json_extract(old.attachment_json, '$.lifetime')
+        JOIN dispatch_runs r ON r.target_agent = l.agent_id
+        WHERE {scope} AND terminal.agent_id = birth.agent_id
+          AND birth.status = 'done' AND birth.result_lifetime = l.expected_lifetime
+          AND json_extract(old.attachment_json, '$.terminalId') = old.terminal_id
+          AND l.action = 'restart' AND l.status = 'claimed' AND l.fresh_context = 0
+          AND EXISTS (SELECT 1 FROM bridge_instances b WHERE b.agent_id = l.agent_id
+              AND b.bridge_kind = 'channel-sidecar' AND b.runtime = 'claude-code'
+              AND b.session_mode = 'managed' AND b.terminal_id = old.terminal_id AND b.superseded_by = '')
+          AND r.from_agent = r.target_agent AND r.queue_if_busy = 1 AND r.execution_mode = 'channel'
+          AND r.status = 'queued' AND r.dispatch_mode != 'message_only'
+          AND COALESCE(r.result_message_id, '') = ''
+          AND r.claimed_at IS NULL AND r.started_at IS NULL
+          AND COALESCE(r.claim_bridge_id, '') = '' AND COALESCE(r.claim_machine_id, '') = ''
+          AND NOT EXISTS (SELECT 1 FROM dispatch_events e WHERE e.run_id = r.id AND e.event_type = ?)
+    """, (RESERVATION, reason, now, *params, RESERVATION))
+
+
+async def finish_queued_run(db, run_id, terminal_id, reason, now):
+    changed = await db.execute("""
+        UPDATE dispatch_runs SET status = 'failed',
+            summary = COALESCE(NULLIF(summary, ''), ?), error_text = COALESCE(NULLIF(error_text, ''), ?),
+            finished_at = COALESCE(finished_at, ?)
+        WHERE id = ? AND status = 'queued'
+    """, (reason, reason, now, run_id))
+    if changed.rowcount:
+        await _append_dispatch_event(db, run_id, 'terminal_closed', f'{reason} terminalId={terminal_id}')
+    return bool(changed.rowcount)
+
+
+async def fail_released_runs_at_replacement_exit(db, terminal_id, agent_id, reason, now):
+    rows = await (await db.execute(f"""
+        SELECT r.id FROM dispatch_runs r {RESERVATION_JOIN}
+        WHERE r.target_agent = ? AND r.status = 'queued'
+          AND restart.status = 'done' AND replacement_terminal.id = ?
+    """, (agent_id, terminal_id))).fetchall()
+    failed = 0
+    for row in rows:
+        failed += await finish_queued_run(db, row['id'], terminal_id, reason, now)
+    return failed
+
+
+async def fail_lost_replacements(db, now):
+    """A reconciled terminal loss is proof too. No result means no settlement."""
+    rows = await (await db.execute(f"""
+        SELECT r.id, r.target_agent, replacement.terminal_id
+        FROM dispatch_runs r {RESERVATION_JOIN}
+        WHERE r.status = 'queued' AND restart.status = 'done'
+          AND NOT COALESCE(({_REPLACEMENT_READY}), 0)
+    """)).fetchall()
+    for row in rows:
+        if await finish_queued_run(db, row['id'], row['terminal_id'],
+                                   'Restart replacement ended before the channel bridge claimed the run.', now):
+            await invalidate_agent_live_state(db, row['target_agent'])
+
+
+async def settle_restart_result(db, request_id, now):
+    """The exact receipt releases its reservation, or applies the old terminal's failure."""
+    rows = await (await db.execute(f"""
+        SELECT r.id, r.target_agent, json_extract(reserved.body, '$.oldTerminalId') AS old_terminal,
+               json_extract(reserved.body, '$.reason') AS reason, ({_REPLACEMENT_READY}) AS ready
+        FROM dispatch_runs r {RESERVATION_JOIN}
+        WHERE r.status = 'queued' AND restart.id = ?
+    """, (request_id,))).fetchall()
+    for row in rows:
+        if row['ready']:
+            # Eligibility moved, not status. The existing commit scope wakes dispatch claims.
+            await db.execute("UPDATE dispatch_runs SET status = status WHERE id = ? AND status = 'queued'", (row['id'],))
+        elif await finish_queued_run(db, row['id'], row['old_terminal'], row['reason'], now):
+            await invalidate_agent_live_state(db, row['target_agent'])

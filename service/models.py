@@ -378,6 +378,7 @@ class DispatchClaimRequest(_MachineIdNormalizingModel):
     # can distinguish them from a wrapper-PTY child (which registers as
     # bridge_kind="managed-wrapper-child"). See _bridge_claim_block_reason.
     bridgeKind: Optional[str] = None
+    terminalId: Optional[str] = None
 
 
 class DispatchRunUpdate(BaseModel):

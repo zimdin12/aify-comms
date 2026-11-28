@@ -39,6 +39,7 @@ from service.api_core.live_process_probes import (
     _resident_bridge_is_fresh,
 )
 from service.api_core.managed_env import _has_pending_or_booting_spawn_request
+from service.api_core.restart_continuations import BACKSTOP_FENCE, fail_lost_replacements
 from service.api_core.runtime import _normalize_runtime, _normalize_session_mode
 from service.api_core.settings import DEFAULT_SETTINGS, _load_settings
 from service.clock import now as _now
@@ -190,16 +191,18 @@ async def _reap_undeliverable_queued_runs(db, *, backstop_seconds: Optional[int]
         backstop_seconds = int(settings.get("queued_run_backstop_seconds", DEFAULT_SETTINGS["queued_run_backstop_seconds"]) or 180)
     backstop_seconds = max(30, int(backstop_seconds))
     cutoff_param = f"-{backstop_seconds} seconds"
+    now = _now()
+    await fail_lost_replacements(db, now)
     # A run that was just requeued from an orphaned claim (_requeue_orphaned_claimed_runs)
     # keeps its original (old) requested_at, so it would trip this backstop in the
     # SAME reconcile pass and defeat the requeue. Such a run HAD a live claimer
     # once; give it a fresh backstop window to be re-claimed by excluding any
     # queued run with a `requeued_orphaned_claim` event newer than the cutoff.
     cursor = await db.execute(
-        """
+        f"""
         SELECT id, target_agent, from_agent, subject, message_id, priority, requested_at
         FROM dispatch_runs r
-        WHERE r.status = 'queued'
+        WHERE r.status = 'queued' AND {BACKSTOP_FENCE}
           AND datetime(COALESCE(r.requested_at, '')) <= datetime('now', ?)
           AND NOT EXISTS (
             SELECT 1 FROM dispatch_events de
@@ -214,7 +217,6 @@ async def _reap_undeliverable_queued_runs(db, *, backstop_seconds: Optional[int]
     )
     rows = await cursor.fetchall()
     reaped: list[dict[str, str]] = []
-    now = _now()
     for row in rows:
         run_id = str(row["id"] or "").strip()
         target_agent = str(row["target_agent"] or "").strip()
@@ -269,12 +271,12 @@ async def _reap_undeliverable_queued_runs(db, *, backstop_seconds: Optional[int]
             f"console; resident: relaunch its *-aify wrapper), then resend."
         )
         cur = await db.execute(
-            """
-            UPDATE dispatch_runs
+            f"""
+            UPDATE dispatch_runs AS r
             SET status = 'failed',
                 error_text = ?,
                 finished_at = COALESCE(finished_at, ?)
-            WHERE id = ? AND status = 'queued'
+            WHERE id = ? AND status = 'queued' AND {BACKSTOP_FENCE}
             """,
             (reason, now, run_id),
         )

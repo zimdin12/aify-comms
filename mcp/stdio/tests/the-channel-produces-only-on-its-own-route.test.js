@@ -63,15 +63,16 @@ function world() {
 }
 
 /** A child's environment in this world: sealed from the live session, pointed at `url`, on `route` (unset when undefined). */
-const worldEnv = (w, url, route) => sealedChildEnv({
+const worldEnv = (w, url, route, terminalId) => sealedChildEnv({
+  AIFY_TERMINAL_ID: terminalId,
   TEMP: w.temp, TMP: w.temp, XDG_STATE_HOME: w.state, HOME: w.home, USERPROFILE: w.home,
   AIFY_SERVER_URL: url, CLAUDE_MCP_SERVER_URL: url, AIFY_CLAIM_WAIT_MS: "0", AIFY_COMMS_CHANNEL_POLL_MS: "100",
   AIFY_CHANNEL_ROUTE: route,
 });
 
 /** Start one entry as Claude would, and speak MCP to it. */
-function start(entry, w, url, route) {
-  const child = spawn(process.execPath, [entry], { env: worldEnv(w, url, route), cwd: w.dir, stdio: ["pipe", "pipe", "pipe"] });
+function start(entry, w, url, route, terminalId) {
+  const child = spawn(process.execPath, [entry], { env: worldEnv(w, url, route, terminalId), cwd: w.dir, stdio: ["pipe", "pipe", "pipe"] });
   const messages = [];
   let buffer = "";
   child.stdout.on("data", (chunk) => {
@@ -125,7 +126,8 @@ for (const [name, entry, route, produces] of [
   test(`${name}: ${produces ? "produces" : "has no effect"}`, async () => {
     const svc = await service();
     const w = world();
-    const server = start(entry, w, svc.url, route);
+    const terminalId = route === PLUGIN_ROUTE ? "life_term_worker" : undefined;
+    const server = start(entry, w, svc.url, route, terminalId);
     try {
       // A producer is done when its run is marked delivered; a non-producer, once it has answered and then stayed
       // quiet for 15 of the producer's poll periods.
@@ -137,7 +139,9 @@ for (const [name, entry, route, produces] of [
       if (produces) {
         const beat = svc.requests.find((r) => r.url === `/api/v1/agents/${AGENT}/heartbeat` && r.body.liveness === true);
         assert.ok(beat, "the producer's liveness beat never arrived");
-        assert.ok(svc.requests.some((r) => r.url === "/api/v1/dispatch/claim"), "the producer never claimed");
+        const claim = svc.requests.find((r) => r.url === "/api/v1/dispatch/claim");
+        assert.ok(claim, "the producer never claimed");
+        assert.equal(claim.body.terminalId, terminalId, "the claim carries only the launch terminal, if one was supplied");
         assert.equal(w.markers().length, 1, "the producer wrote no runtime marker");
         const events = server.channelEvents();
         assert.equal(events.length, 1, JSON.stringify(server.messages));
