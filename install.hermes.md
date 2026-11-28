@@ -10,6 +10,12 @@ Hermes plugin, turn hooks and skills. The service must already be running (see
   executable before installing; the installer and `hermes-aify` both read it.
 - **Node.js 22 or newer** where `hermes-aify` runs: the Hermes TUI's gateway client uses the global
   `WebSocket`, which older Node lacks, and fails as `gateway exited`.
+- For the **guided install**, export `HERMES_HOME` as the absolute path of the intended profile
+  in the shell that will run the install. For the default Linux or WSL profile, that is
+  `export HERMES_HOME="$HOME/.hermes"` if that is the profile you actually use. Env looks for
+  the checkout at `$HERMES_HOME/hermes-agent`; if the actual checkout is elsewhere, also export
+  `AIFY_HERMES_AGENT` with its absolute path. This lets Env use Hermes' own Python to check the
+  skill roots. An unset shell environment does not inherit a profile from a running Hermes.
 
 ## Install
 

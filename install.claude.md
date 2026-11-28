@@ -24,6 +24,17 @@ revision before consenting. An unattended run refuses instead of approving for y
 digest, rerun with `AIFY_INSTALL_APPROVE='<printed-digest>' bash install.sh --client claude http://<service-host>:8800`.
 This approves that exact tuple only; keep the API key out of the command.
 
+### Channel policy on Linux and WSL
+
+If an existing managed policy admits the aify channel, no policy preparation is needed. If the
+managed policy is absent on Linux or WSL, a non-root guided install asks to run a policy-only
+`sudo` command to create `/etc/claude-code/managed-settings.json`. Check the command before
+consenting. Declining stops the chain with exit 78. With no terminal, give the printed command to
+the operator, then rerun the installer as the original user after the policy is in place.
+`AIFY_INSTALL_APPROVE` does not approve this separate action. If an existing admin policy refuses
+the channel, ask its owner to admit it; the installer will not replace it. Do not run the full
+installer under `sudo` to get past this step.
+
 Restart Claude Code afterwards: a running session keeps the MCP servers it loaded.
 
 ## Run agents on this host

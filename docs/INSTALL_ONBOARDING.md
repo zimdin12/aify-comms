@@ -52,25 +52,45 @@ for its exact versions and gaps.
    installation at its source, using the named refusal rather than overwriting it. Have the operator
    stop the old agents and legacy environment bridge before the cutover; verify the old bridge no
    longer runs. Starting the new Env and relaunching agents are separate decisions.
-3. **Move the legacy skill trees aside.** For each selected client, confirm its actual skill root and
+3. **Verify the upgraded service before installing any client.** After the backup and approved
+   interruption, on the service host run `bash scripts/stamp.sh && docker compose up -d --build`
+   from the selected Comms checkout. If the selected build is already running, skip the rebuild.
+   From the client shell, check that `<endpoint>/health` is healthy and its `build` matches the
+   selected commit. Check that `<endpoint>/.well-known/aify-service` returns a spec declaring
+   `comms-bridge` and `comms-skills`. A pre-split service cannot supply that spec. Stop before the
+   client pass if either check fails; have the service owner complete the upgrade first.
+4. **Move the legacy skill trees aside.** For each selected client, confirm its actual skill root and
    identify the old Comms trees using [the migration names below](#migrating-skills-copied-by-an-older-installer).
    The operator moves those trees intact to a backup outside every skill search root. Preserve
    unrelated skills and Env-managed trees. If Env reports another conflict, stop and resolve the
    named path before retrying; do not delete trees or edit receipts.
-4. **Run one guided pass per selected client.** Use `bash install.sh --client <runtime> <endpoint>`
-   from the selected Comms checkout, once for Claude and once for Hermes if both are selected. Use
-   a real terminal to review each artifact approval and any separate Claude channel-policy prompt.
-   Without a terminal, an unapproved artifact stops the run; pass only the reviewed digest in
-   `AIFY_INSTALL_APPROVE=<digest>`. Address Comms by IP, `localhost`, or `host.docker.internal`.
-   Other hostnames need `TRUSTED_HOSTS`; Docker Engine clients may also need a `host-gateway` mapping.
-5. **Verify the install, then verify what is running.** Check the installed paths, launchers, skill
-   placement and both doctors. Keep unrelated MCP configuration in place. After the approved Env
-   start and agent relaunches, read back the running revisions and confirm the old bridge is still
-   absent. For a runtime that has never been set up, finish its first-run setup before a managed
-   launch. On Linux and WSL use `herdr-aify env` from a real terminal if panes were selected;
+5. **Run one guided pass per selected client.** Use `bash install.sh --client <runtime> <endpoint>`
+   from the selected Comms checkout, once for Claude and once for Hermes if both are selected. For
+   Hermes, export the [profile and checkout settings](../install.hermes.md#prerequisites-beyond-the-readmes)
+   in that same shell before running the installer. Address Comms by IP, `localhost`, or
+   `host.docker.internal`. Other hostnames need `TRUSTED_HOSTS`; Docker Engine clients may also need
+   a `host-gateway` mapping.
+
+   Use a real terminal to review each artifact approval and the separate [Claude channel policy
+   step](../install.claude.md#channel-policy-on-linux-and-wsl). Without a terminal, an unapproved
+   artifact stops the run. `AIFY_INSTALL_APPROVE=<digest>` covers only the reviewed artifact, not
+   the policy step. If the policy file is absent on Linux or WSL, an unattended run stops and prints
+   the policy-only command for the operator to review and run before retrying as the original user.
+6. **Start Env and import the managed definitions before relaunching agents.** After checking the
+   installed launchers and skills, have the operator start the selected Env from the intended
+   workspace root. On Linux and WSL use `herdr-aify env` from a real terminal if panes were selected;
    `aify-env herdr` is Windows-only. Run without a terminal, `herdr-aify env` leaves a herdr server and an
    aify-env running; `herdr-aify env --stop` cleans up. The herdr server fetches herdr.dev/agent-detection
-   at runtime, which a work network may block. Do not treat this upgrade as proof of a fresh install.
+   at runtime, which a work network may block.
+
+   Run `aify-env agents import` without flags first. Compare the proposed definitions with the
+   managed agents this host should own. After the operator approves the plan, run
+   `aify-env agents import --write` and check that those definitions are published to Comms.
+   Comms cannot start managed agents with no owning definition. Finish any runtime's first-run
+   setup before asking the operator to relaunch its agents.
+7. **Verify what is running.** Run both doctors, read back the running revisions, and confirm the
+   old bridge is still absent. Keep unrelated MCP configuration in place. A healthy upgrade does
+   not prove a fresh install.
 
 For Claude, the installer removes the old `aify-comms` tool entry and the launcher adds Streamable
 HTTP per launch. Hermes uses Streamable HTTP for the tools as well. Codex still uses the local stdio
