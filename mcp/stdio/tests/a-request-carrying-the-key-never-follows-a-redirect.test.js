@@ -179,9 +179,7 @@ test("DEFEAT 2: the population does not depend on how a header is spelled", () =
   // HTTP headers are case-insensitive, so `x-api-key` is the same header -- and keying the judged set
   // on `X-API-Key` let a file leave the population by being renamed. Every fetch is judged now.
   //
-  // Asked of fixtures, not of the tree. It used to require more bridge files with a fetch than files
-  // naming the header, which held only while claude-stop-gate.js posted with a bare fetch and no key --
-  // the defect that was then fixed. A real improvement must not be what turns this red.
+  // Fixtures keep both request shapes covered even when every bridge caller uses the same header.
   assert.equal(fetchCallArguments('await fetch(url, { method: "POST" })').length, 1,
     "a fetch that names no header at all must still be judged");
   const [lowercase] = fetchCallArguments('fetch(url, { headers: { "x-api-key": key } })');

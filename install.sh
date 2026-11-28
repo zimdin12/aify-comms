@@ -1633,18 +1633,8 @@ install_claude_turn_start_hook() {
 }
 
 install_claude_turn_end_hook() {
-  # Architectural turn-end signal for resident claude-aify sessions.
-  # claude-channel.js delivers dispatches but has no native turn-end
-  # signal (unlike codex's turn/completed, pi's agent_end, hermes's
-  # process exit). Without it, "working" status in the dashboard
-  # waits out the 120s turn_busy stale window even when claude is
-  # actually idle. Claude Code's Stop hook fires exactly when the
-  # assistant turn ends (after all tool calls + final text), so it's
-  # the canonical signal. The hook command no-ops if AIFY_AGENT_ID
-  # isn't set, so a regular `claude` session (no aify wrapper) is
-  # unaffected.
-  # StopFailure replaces Stop on an API error; PermissionRequest fires as soon as an approval waits
-  # (Claude Code 2.1.270). Esc-interrupt fires no hook, so it is not covered.
+  # Stop and StopFailure end the turn without reading the transcript, which may not have flushed yet.
+  # A continuing turn reopens on its next PostToolUse. Esc fires no Stop hook.
   local settings_file="$HOME/.claude/settings.json"
   mkdir -p "$(dirname "$settings_file")"
   if [ ! -f "$settings_file" ]; then
@@ -1652,16 +1642,9 @@ install_claude_turn_end_hook() {
   fi
   local node_settings_file
   node_settings_file="$(path_for_node "$settings_file")"
-  # SECONDARY pure-event fix (2026-06-19): route the Stop hook through claude-stop-gate.js, which
-  # SUPPRESSES a premature/duplicate Stop fired mid-turn (it reads the transcript tail and only
-  # posts /turn-end when the turn is NOT still in-flight). The gate posts through
-  # agent-state-event.mjs, so it carries the key.
-  local gate_path="$AIFY_BRIDGE_DIR/claude-stop-gate.js"
-  local gate_command
-  gate_command='if [ -n "${AIFY_AGENT_ID:-}" ] && { [ -n "${AIFY_COMMS_URL:-}" ] || { [ -n "${AIFY_ENV_INSTANCE:-}" ] && [ -n "${AIFY_LIFETIME:-}" ]; }; }; then AIFY_HOOK_FIRED_AT="${EPOCHREALTIME:-$(date +%s.%N 2>/dev/null)}" node "'"$gate_path"'" >/dev/null 2>&1 || true; fi'
   MSYS_NO_PATHCONV=1 node -e "
     const fs = require('fs');
-    const [settingsPath, gateCommand, endCommand, blockedCommand] = process.argv.slice(1);
+    const [settingsPath, endCommand, blockedCommand] = process.argv.slice(1);
     let settings = {};
     try {
       settings = JSON.parse(fs.readFileSync(settingsPath, 'utf-8'));
@@ -1680,7 +1663,7 @@ install_claude_turn_end_hook() {
     if (!settings || typeof settings !== 'object') settings = {};
     if (!settings.hooks) settings.hooks = {};
     const OURS = ['/api/v1/agents/\${AIFY_AGENT_ID}/turn-end', 'claude-stop-gate.js', 'agent-state-event.mjs'];
-    const wireTurnEnd = (eventKey, matcher = '', command = gateCommand, alongside = false) => {
+    const wireTurnEnd = (eventKey, matcher = '', command = endCommand, alongside = false) => {
       if (!Array.isArray(settings.hooks[eventKey])) settings.hooks[eventKey] = [];
       if (!alongside) settings.hooks[eventKey] = settings.hooks[eventKey].filter(h => !OURS.some(m => JSON.stringify(h).includes(m)));
       const group = {
@@ -1695,13 +1678,12 @@ install_claude_turn_end_hook() {
     // "compact". Clear the old turn there; if Claude continues the same logical
     // turn, the next real PostToolUse re-asserts /turn-start immediately.
     wireTurnEnd('SessionStart', 'compact');
-    // A started/resumed/cleared session is idle. Ungated: a resumed-after-kill tail reads in flight to the gate.
+    // A started/resumed/cleared session is idle. Keep that matcher alongside compact.
     wireTurnEnd('SessionStart', 'startup|resume|clear', endCommand, true);
-    // An API error ends the turn with StopFailure and no Stop. No transcript gate: the turn is over.
-    wireTurnEnd('StopFailure', '', endCommand);
+    wireTurnEnd('StopFailure');
     wireTurnEnd('PermissionRequest', '', blockedCommand);
     fs.writeFileSync(settingsPath, JSON.stringify(settings, null, 2) + '\n');
-  " "$node_settings_file" "$gate_command" "$(agent_state_hook_command turn-end)" "$(agent_state_hook_command blocked)"
+  " "$node_settings_file" "$(agent_state_hook_command turn-end)" "$(agent_state_hook_command blocked)"
 }
 
 install_claude_hook() {

@@ -59,13 +59,11 @@ kept as evidence. Last reviewed 2026-10-13.
     over, can repeat a cue and can let a stale holder replace the seen/cue record. The holder's ownership checks
     before printing and writing are best-effort, and several hooks can take over one lock. Extent and frequency
     are unmeasured (`notify-check.js`).
-- **A turn-end can be posted for a turn that continues** (since 5ad9594f, source-traced; occurrence and frequency
-  unmeasured). The Stop gate (`claude-stop-gate.js`) now trusts the payload's `last_assistant_message`, because Claude
-  can run Stop before it writes the turn's final line and the gate used to hold residents at `working` indefinitely.
-  But another Stop hook can block the stop (this host also runs unlazy's), and our hook runs asynchronously, so its
-  turn-end may land for a turn that goes on. The agent then reads idle, and the claim (`dispatch_claim.py`, the busy
-  hold) can release queue-if-busy work mid-turn until the next turn-start reopens it. That is an availability trade,
-  not a time-bounded one: no maximum delay is established, and a continuation need not call a tool promptly.
+- **A turn-end can be posted for a turn that continues.** On 2026-11-28, a mid-turn compact closed a live
+  Claude turn 66 seconds before `Stop`; it finished without another tool call. The agent can read idle and
+  the claim (`dispatch_claim.py`, the busy hold) can release queued work before the next turn-start.
+  `PostToolUse` reopens a continuing turn if it fires. There is no established maximum delay.
+  See [the Stop decision](DECISIONS.md#claude-stop-posts-turn-end-without-a-transcript-gate).
 
 ## Deferred by the 0.9.1 review (2026-10-13)
 

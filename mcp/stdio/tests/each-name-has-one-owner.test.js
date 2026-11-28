@@ -121,7 +121,7 @@ const KNOWN_FORKS = {
   colorize: ["hermes-acp-protocol.js", "pi-terminal-frame.mjs"],
   httpCall: ["aify-service-endpoint.mjs", "claude-channel.js"],
   idleTimeoutFor: ["codex-session.js", "hermes-session.js", "pi-session-timeouts.mjs"],
-  main: ["bridge-main.mjs", "claude-session-hook.js", "claude-stop-gate.js", "codex-hook-trust.mjs"],
+  main: ["bridge-main.mjs", "claude-session-hook.js", "codex-hook-trust.mjs"],
   normalizeRuntime: ["runtime-markers.js", "runtimes.js"],
   readBoundAgentId: ["claude-channel.js", "doctor-predicates.js", "hermes-managed-host.js"],
   reportResidentRuntimeLost: ["resident-runtime-lost.mjs", "server.js"],

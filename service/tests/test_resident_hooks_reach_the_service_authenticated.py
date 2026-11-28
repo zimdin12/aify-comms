@@ -232,7 +232,7 @@ class _Stub:
         self.server.server_close()
 
 
-def _run_hook(command: list | str, stub: _Stub, home: Path, agent_id="installed-hook", extra_env=None) -> float:
+def _run_hook(command: list | str, stub: _Stub, home: Path, agent_id="installed-hook", extra_env=None, payload=None) -> float:
     env = {k: v for k, v in os.environ.items() if not k.startswith(("AIFY_", "CLAUDE_MCP_"))}
     env.update({
         "HOME": _posix(home),
@@ -246,7 +246,8 @@ def _run_hook(command: list | str, stub: _Stub, home: Path, agent_id="installed-
     env.update(extra_env or {})
     argv = [_bash(), "-c", command] if isinstance(command, str) else command
     started = time.monotonic()
-    result = subprocess.run(argv, input='{"hook_event_name":"x"}', capture_output=True, text=True, env=env, timeout=10)
+    hook_input = json.dumps(payload if payload is not None else {"hook_event_name": "x"})
+    result = subprocess.run(argv, input=hook_input, capture_output=True, text=True, env=env, timeout=10)
     assert result.returncode == 0, result.stderr
     assert result.stdout == "", "codex parses a hook's stdout; it must stay empty"
     return time.monotonic() - started
@@ -291,7 +292,7 @@ def _one_aify(commands: list, needle: str) -> str:
 CLAUDE_WIRING = {
     "UserPromptSubmit": 'agent-state-event.mjs" turn-start',
     "PostToolUse": 'agent-state-event.mjs" turn-start',
-    "Stop": "claude-stop-gate.js",
+    "Stop": 'agent-state-event.mjs" turn-end',
     "StopFailure": 'agent-state-event.mjs" turn-end',
     "PermissionRequest": 'agent-state-event.mjs" blocked',
 }
@@ -317,15 +318,42 @@ def test_claude_hooks_replace_the_curl_entries_once_and_keep_the_users(installed
         _one_aify(_commands(hooks.get(event)), needle)
         # In the background, so a prompt and a tool call never wait on the service (hook_event_order.py).
         assert _aify_hook(hooks[event]).get("async") is True, event
-    # Compaction may continue the turn, so it is gated; a started, resumed or cleared session is idle, and a
-    # session resumed after a kill ends on a user message the gate would read as a turn in flight (2026-10-13).
     starts = {g.get("matcher"): _commands([g]) for g in hooks["SessionStart"]}
     assert set(starts) == {"compact", "startup|resume|clear"}, starts
-    _one_aify(starts["compact"], "claude-stop-gate.js")
+    _one_aify(starts["compact"], 'agent-state-event.mjs" turn-end')
     _one_aify(starts["startup|resume|clear"], 'agent-state-event.mjs" turn-end')
     assert all(h.get("async") is True for g in hooks["SessionStart"] for h in g["hooks"])
     assert "echo mine" in _commands(hooks["PostToolUse"])
     assert "echo mine" in _commands(hooks["PermissionRequest"])
+
+
+def test_claude_stop_posts_when_the_last_transcript_line_is_a_tool_result(installed, tmp_path):
+    transcript = tmp_path / "turn.jsonl"
+    transcript.write_text(json.dumps({"type": "user", "message": {"role": "user", "content": [
+        {"type": "tool_result", "tool_use_id": "tool-1", "content": "done"},
+    ]}}) + "\n", encoding="utf-8")
+    hooks = json.loads((installed / ".claude/settings.json").read_text())["hooks"]
+    stub = _Stub(host="127.0.0.1")
+    try:
+        lifetime = "7f3c9e2a-5555-4555-8555-555555555555"
+        extra = _bind_env(installed, stub, lifetime)
+        _run_hook(_one_aify(_commands(hooks["StopFailure"]), "turn-end"), stub, installed, extra_env=extra)
+        assert [json.loads(body)["kind"] for _, body, _ in stub.requests] == ["turn-end"], "positive transport control"
+        stub.requests.clear()
+        _run_hook(_aify_hook(hooks["Stop"])["command"], stub, installed, extra_env=extra,
+                  payload={"hook_event_name": "Stop", "transcript_path": _posix(transcript)})
+        assert [(route, json.loads(body)["kind"], json.loads(body)["lifetime"]) for route, body, _ in stub.requests] == [
+            ("/agents/installed-hook/turn-event", "turn-end", lifetime)]
+    finally:
+        stub.close()
+
+
+def test_claude_upgrade_replaces_the_old_stop_gate_once(installed):
+    hooks = json.loads((installed / ".claude/settings.json").read_text())["hooks"]
+    end = _one_aify(_commands(hooks["StopFailure"]), "turn-end")
+    assert _commands(hooks["Stop"]) == [end]
+    compact = [group for group in hooks["SessionStart"] if group.get("matcher") == "compact"]
+    assert _commands(compact) == [end]
 
 
 def test_codex_hooks_replace_the_curl_entries_once_and_keep_the_users(installed):
@@ -774,13 +802,13 @@ def test_the_written_commands_reach_aify_env_only_even_with_a_comms_url(installe
 
 @pytest.mark.parametrize("mode", ["resident", "managed"])
 def test_g5_rendered_hooks_report_to_env_without_a_comms_url(installed, mode):
-    """Execute installed hooks for all residents and managed Claude/Hermes, including Claude's Stop gate."""
+    """Execute installed hooks for all residents and managed Claude/Hermes."""
     claude = json.loads((installed / ".claude" / "settings.json").read_text())["hooks"]
     codex = json.loads((installed / ".codex/hooks.json").read_text())["hooks"]
     hermes = _hermes_hooks((installed / ".hermes/config.yaml").read_text())
     cases = [(_one_aify(_commands(claude[event]), needle), kind)
              for event, needle, kind in (("UserPromptSubmit", "turn-start", "turn-start"),
-                                        ("Stop", "claude-stop-gate.js", "turn-end"),
+                                        ("Stop", "turn-end", "turn-end"),
                                         ("PermissionRequest", "blocked", "blocked"))]
     if mode == "resident":
         cases += [(_one_aify(_commands(codex[event]), needle), kind)

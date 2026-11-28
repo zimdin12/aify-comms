@@ -152,9 +152,6 @@ test("a `/*` inside a LINE comment must not swallow the code after it", () => {
   // which ate the real `export const SERVICE_RUNTIME_PATHS` below it. The detector therefore could
   // not see the export whose missing import crashed `aify-comms doctor`, and my first mutation run
   // reported this gate as NOT catching its own founding defect.
-  //
-  // Two bridge modules are affected by the order today (`claude-turn-end-detector.js` loses 1,198
-  // characters, `doctor-predicates.js` 200), so it is a live property rather than a fixture worry.
   const prose = [
     "export const KEEP = 1;",
     "// a scan of `service/**` and other globs",

@@ -26,13 +26,8 @@ import { fileURLToPath } from "node:url";
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
 const MODULE_DIRS = ["mcp/stdio", "service/new_dashboard"];
-// Test files live in two shapes: a `tests/` directory under mcp/stdio, and `*.test.mjs` beside the module
-// in service/new_dashboard. `mcp/stdio` itself is listed because this gate once counted top-level
-// `*.test.mjs` files there — see `isRunByTheSuite`, which now refuses them. That widening was made to
-// stop `claude-stop-gate.js` reporting as untested, and it worked by crediting two files that NO runner
-// executed. Keeping the directory in the list with the runner check beside it is what makes the
-// distinction visible rather than re-litigated.
-const TEST_DIRS = ["mcp/stdio/tests", "mcp/stdio", "service/new_dashboard"];
+// The suites run bridge tests under tests/ and dashboard tests beside their modules.
+const TEST_DIRS = ["mcp/stdio/tests", "service/new_dashboard"];
 
 //: MEASURED 2026-08-14. ONE LEFT, and the note that stood here said why the last two could not be
 //: import-tested: both were scripts whose top level did the work, so importing one RAN it. It also
@@ -85,14 +80,7 @@ function testSources() {
       // the gate silently exonerating exactly the modules it exists to track. Test 3 caught it: entry-is-
       // still-untested disagreed with no-unexpected-untested, and only one of them could be right.
       if (name === SELF) continue;
-      // A TEST FILE ONLY COUNTS IF SOMETHING RUNS IT. `mcp/stdio/claude-stop-gate.test.mjs` and its
-      // e2e sibling sat at the TOP LEVEL as `*.test.mjs`, and `run-all.mjs` reads `tests/`,
-      // `tests/adapters/` and `tests/controllers/` for `*.test.js` — so neither had EVER executed.
-      // This gate counted them anyway and reported `claude-stop-gate.js` as covered; the comment
-      // above TEST_DIRS records widening the collection to reach them, without anyone checking that
-      // the runner could. Both files have since moved into `tests/` and both passed on their first
-      // real run, but the rule is the point: crediting coverage to a file nothing executes is the
-      // same false green this gate exists to prevent, one level up.
+      // A test counts only if the suite runs it.
       if (!isRunByTheSuite(dir, name)) continue;
       if (dir.endsWith("/tests") || /\.test\.(js|mjs)$/.test(name)) {
         out.push(readFileSync(path.join(REPO, dir, name), "utf-8"));
@@ -190,10 +178,10 @@ test("a test file only counts if a runner would actually execute it", () => {
     "run-all filters on .test.js — an .mjs in tests/ would sit there unrun",
   );
   assert.equal(
-    isRunByTheSuite("mcp/stdio", "claude-stop-gate.test.mjs"), false,
+    isRunByTheSuite("mcp/stdio", "x.test.mjs"), false,
     "THE ORPHAN SHAPE: a test beside its module in mcp/stdio is discovered by nothing",
   );
-  assert.equal(isRunByTheSuite("mcp/stdio", "claude-stop-gate.test.js"), false, "…either extension");
+  assert.equal(isRunByTheSuite("mcp/stdio", "x.test.js"), false, "…either extension");
   assert.equal(
     isRunByTheSuite("service/new_dashboard", "x.test.mjs"), true,
     "the dashboard suite is `node --test *.test.mjs`",

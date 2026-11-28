@@ -152,9 +152,9 @@ rm -f "$HOME/.local/bin/claude-aify" "$HOME/.local/bin/claude-aify.cmd"
 ```
 
 The installer always adds turn hooks to `~/.claude/settings.json`: the entries whose command runs
-`agent-state-event.mjs` or `claude-stop-gate.js` (`UserPromptSubmit`, `Stop`, `StopFailure`,
-`PermissionRequest`, `PostToolUse`, and `SessionStart` with matcher `compact` and with matcher
-`startup|resume|clear`). With `--with-hook` it
+`agent-state-event.mjs` (`UserPromptSubmit`, `Stop`, `StopFailure`, `PermissionRequest`, `PostToolUse`,
+and `SessionStart` with matcher `compact` or `startup|resume|clear`). Old installs may still have
+`claude-stop-gate.js` entries; remove those too. With `--with-hook` it
 also adds a `notify-check.js` entry. Remove those entries and keep any others:
 
 ```text

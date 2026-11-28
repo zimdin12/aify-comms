@@ -802,13 +802,31 @@ failed, stale-either-way failed, undatable trusted — so the set cannot be narr
 
 ## Turn state is re-asserted from process truth in BOTH directions — KEEP-FRESH and KEEP-CLEARED (2026-07-13)
 
+Historical for Claude: the transcript detector was retired. See [the current Stop decision](#claude-stop-posts-turn-end-without-a-transcript-gate).
+
 Edge-triggered turn events are necessary but not sufficient: turn state can also be written by paths the detector never observed (a hook, the channel sidecar), and an event can be lost. So the detector **re-asserts** what the process truth currently proves, on a cadence, in both directions: while the transcript/gateway proves IN-FLIGHT it re-POSTs `/turn-start` every 45s (KEEP-FRESH, so a server-side clear can't make a working agent read `online`); while it proves ENDED and the detector is not mid-turn it re-POSTs `/turn-end` every 45s (KEEP-CLEARED, so a stray `in_turn` the detector never saw start cannot latch `working` until the 30-min ceiling).
 
 **This is not a time-based rule, and the distinction matters.** Nothing here infers a state from elapsed time — the *proof* (transcript tail structure / gateway session status) decides, and elapsed time only governs how often that same proof is restated. The rejected alternative was lowering the in-turn backstop, which would have been a genuine time-assumption (guessing a turn is over because it is old) and would have false-cleared long turns. Consistent with the project-wide rule: status is **PROVEN, not time-assumed**.
 
 Safety: KEEP-CLEARED cannot false-clear a live turn (claude requires `classify(tail) === "ended"` — a live turn is never structurally *ended*; hermes requires a sustained gateway-idle read plus `!inFlight`; unknown/unreadable reads are no-ops), and `/turn-end` is idempotent and can never re-arm `working`. It does **not** rescue an agent-id-less bridge — that detector never arms at all (see "An agent session must never start without an identity").
 
+## Claude Stop posts turn-end without a transcript gate
+
+`Stop`, `StopFailure`, and `SessionStart` on compact use the same turn-end command. Claude can fire
+`Stop` before it writes the final transcript line. When the final message has no text, the Stop
+payload can omit `last_assistant_message`, leaving the same visible tail as a turn that will
+continue. The old gate could suppress a real end, leave aify-env's turn open, and block queued work.
+
+If an end arrives early, the next `PostToolUse` posts turn-start again. Until then, queued work can
+be released mid-turn. In a live check on 2026-11-28, `SessionStart` on compact closed a turn 66 seconds
+before `Stop`. Claude finished the turn without another tool call. That is one measured interval, not
+a maximum. We accept this because an end suppressed by the gate has no later hook to repair it.
+Comms #64 records the live reproduction.
+
 ## Turn hooks use each runtime's own events, and claude's PostToolUse re-asserts turn-start (2026-06-18)
+
+Historical: the [unconditional Stop decision](#claude-stop-posts-turn-end-without-a-transcript-gate)
+supersedes the Claude transcript gate described here.
 
 `install.sh` wires the turn hooks on every install, not behind `--with-hook`. Each is a no-op in a
 session without `AIFY_AGENT_ID` and `AIFY_COMMS_URL`.

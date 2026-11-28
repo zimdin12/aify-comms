@@ -95,10 +95,10 @@ const proc = spawn(command, {…})            // piped stdio when node-pty is un
 
 **That is aify-env.** Beside it sit the files that are not:
 
-    claude-console-prompts.js        claude-stop-gate.js
+    claude-console-prompts.js        agent-state-event.mjs
     hermes-gateway-turn-detector.js  hermes-turn-detector-callbacks.mjs
 
-Turn detection, stop gating, steering. Hermes' `prompt.submit` interrupts where `session.steer`
+Turn events, turn detection, steering. Hermes' `prompt.submit` interrupts where `session.steer`
 queues, and getting that backwards was a real bug here. **None of it is running a command.** It is
 knowing when an agent stopped thinking.
 

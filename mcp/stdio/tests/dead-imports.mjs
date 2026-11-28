@@ -27,8 +27,6 @@
 // line comment, and that glob's `/*` swallowed the next 2,023 characters — including the real
 // `export const SERVICE_RUNTIME_PATHS`. So this module could not see an export that was plainly
 // there, and the file it was hiding is the one whose missing import crashed `aify-comms doctor`.
-// Two bridge modules are affected today (`claude-turn-end-detector.js` loses 1,198 chars, this one
-// 200); both hold analysis-relevant code inside the swallowed span.
 function strip(text) {
   return text.replace(/^.*?\/\/.*$/gm, (line) => line.split("//")[0]).replace(/\/\*[\s\S]*?\*\//g, "");
 }
