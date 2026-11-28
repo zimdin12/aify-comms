@@ -24,7 +24,7 @@ and carries keystrokes back. The `aify-comms` command on a host only verifies (`
 
 ```bash
 cd /path/to/aify-comms
-bash install.sh --client codex http://<service-host>:8800 --with-hook   # registers the service
+bash install.sh --standalone --client codex http://<service-host>:8800 --with-hook   # registers the service
 
 git clone https://github.com/zimdin12/aify-env
 cd aify-env && ./install.sh          # asks for the service key this host is missing
@@ -32,6 +32,10 @@ cd aify-env && ./install.sh          # asks for the service key this host is mis
 cd /path/to/workspaces
 aify-env
 ```
+
+A guided install (`install.sh --client <runtime> <url>`, without `--standalone`) installs aify-env if
+it is missing and stores the service key, so it needs no clone. Clone and install aify-env after a
+guided install only to move to a chosen checkout: that links the global `aify-env` to the clone.
 
 Then `aify-env doctor` (its `terminal` row says whether this host can open a terminal), and the
 **Environments** page. Leave aify-env running while you use the dashboard; stopping it stops the

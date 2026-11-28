@@ -65,16 +65,21 @@ for its exact versions and gaps.
    unrelated skills and Env-managed trees. If Env reports another conflict, stop and resolve the
    named path before retrying; do not delete trees or edit receipts.
 5. **Run one guided pass per selected client.** Use `bash install.sh --client <runtime> <endpoint>`
-   from the selected Comms checkout, once for Claude and once for Hermes if both are selected. For
-   Hermes, export the [profile and checkout settings](../install.hermes.md#prerequisites-beyond-the-readmes)
+   from the selected Comms checkout, once for each of Claude, Codex and Hermes that is selected. A
+   guided Codex pass needs a Codex whose `codex debug prompt-input` prints a skill-roots table, 0.160
+   or later. It refreshes an existing Codex notification hook; only adding a new one needs
+   `--standalone --with-hook`, which never replaces an existing skill tree. For Hermes, export the
+   [profile and checkout settings](../install.hermes.md#prerequisites-beyond-the-readmes)
    in that same shell before running the installer. Address Comms by IP, `localhost`, or
    `host.docker.internal`. Other hostnames need `TRUSTED_HOSTS`; Docker Engine clients may also need
    a `host-gateway` mapping.
 
    Use a real terminal to review each artifact approval and the separate [Claude channel policy
    step](../install.claude.md#channel-policy-on-linux-and-wsl). Without a terminal, an unapproved
-   artifact stops the run. `AIFY_INSTALL_APPROVE=<digest>` covers only the reviewed artifact, not
-   the policy step. If the policy file is absent on Linux or WSL, an unattended run stops and prints
+   artifact stops the run. It stops at the first one, and the service has two (`comms-bridge` and
+   `comms-skills`), so repeat until no refusal remains. `AIFY_INSTALL_APPROVE='<digest> <digest>'`
+   takes several reviewed digests separated by spaces. It covers only those artifacts, not the
+   policy step. If the policy file is absent on Linux or WSL, an unattended run stops and prints
    the policy-only command for the operator to review and run before retrying as the original user.
 6. **Start Env and import the managed definitions before relaunching agents.** After checking the
    installed launchers and skills, have the operator start the selected Env from the intended
@@ -165,7 +170,10 @@ lookup means the latest version is unknown. Do not invent an update verdict.
   installer refuses an older handoff before it resolves the service key. Standalone creates
   missing skill directories and leaves existing ones alone; it reports and preserves anything
   different, linked or unreadable. Re-running standalone does not upgrade those skill trees.
-- **Environment tier:** follow the reviewed [aify-env checkout](https://github.com/zimdin12/aify-env)
+- **Environment tier:** a guided client install installs aify-env if it is missing and stores the
+  service key. Run aify-env's own installer only after a `--standalone` client install, or to move
+  to a chosen checkout: it links the global `aify-env` to that checkout, so later guided installs
+  run it. Then follow the reviewed [aify-env checkout](https://github.com/zimdin12/aify-env)
   README and `install.sh`. Register the selected service through the comms client installer first,
   so env can check its registered-service credentials. In the aify-env checkout:
 

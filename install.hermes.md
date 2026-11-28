@@ -6,8 +6,10 @@ Hermes plugin, turn hooks and skills. The service must already be running (see
 
 ## Prerequisites beyond the README's
 
-- **Hermes Agent**, with `hermes` on PATH. If it lives elsewhere, set `AIFY_HERMES_COMMAND` to the
-  executable before installing; the installer and `hermes-aify` both read it.
+- **Hermes Agent**, with `hermes` on PATH. The guided chain looks for Hermes only on PATH; without it,
+  the chain skips the Hermes assets as `pending (CLI absent)`, and an interactive run still ends with
+  `chain: complete`. `AIFY_HERMES_COMMAND` names an executable elsewhere for `--standalone` and for
+  `hermes-aify`.
 - **Node.js 22 or newer** where `hermes-aify` runs: the Hermes TUI's gateway client uses the global
   `WebSocket`, which older Node lacks, and fails as `gateway exited`.
 - For the **guided install**, export `HERMES_HOME` as the absolute path of the intended profile
@@ -18,6 +20,9 @@ Hermes plugin, turn hooks and skills. The service must already be running (see
   skill roots. An unset shell environment does not inherit a profile from a running Hermes.
 
 ## Install
+
+Stop every Hermes agent on this host first, and relaunch them after the install: Hermes reloads
+`mcp_servers` when `config.yaml` changes, so a running agent's MCP connection is swapped mid-session.
 
 ```bash
 git clone https://github.com/zimdin12/aify-comms.git ~/aify-comms
@@ -49,18 +54,20 @@ from an ordinary terminal: from an Administrator one it can relaunch a gateway e
 cleanup can stop it.
 
 The guided chain asks before using an artifact tuple that is not already approved. Review the shown source and
-revision before consenting. An unattended run refuses instead of approving for you. After reviewing its printed
-digest, rerun with `AIFY_INSTALL_APPROVE='<printed-digest>' bash install.sh --client hermes http://<service-host>:8800`.
-This approves that exact tuple only; keep the API key out of the command.
-
-Restart Hermes afterwards: a running session keeps the MCP server it loaded.
+revision before consenting. An unattended run refuses instead of approving for you, at the first unapproved
+artifact, and the service has two (`comms-bridge` and `comms-skills`). After reviewing each printed digest, rerun
+with `AIFY_INSTALL_APPROVE='<printed-digest>' bash install.sh --client hermes http://<service-host>:8800`. Repeat
+until no refusal remains, separating several digests with spaces. This approves those exact tuples only; keep the
+API key out of the command.
 
 ## Run agents on this host
 
-Managed agents are started by [aify-env](https://github.com/zimdin12/aify-env), a separate repo. After
-the install above, clone it, run its `./install.sh` (it asks for the service key this host is
-missing; `npm install -g` installs the command and cannot notice one), then start it in the directory
-that holds your workspaces:
+Managed agents are started by [aify-env](https://github.com/zimdin12/aify-env), a separate repo. The
+guided install above installs it if it is missing and stores this host's service key. After a
+`--standalone` install, or to move to a chosen aify-env checkout, clone it and run its `./install.sh`
+(it asks for the service key this host is missing; `npm install -g` installs the command and cannot
+notice one). That links the global `aify-env` to the clone, so later guided installs run the clone.
+Start it in the directory that holds your workspaces:
 
 ```bash
 cd /path/to/workspaces
@@ -160,8 +167,8 @@ restart that `hermes-aify`, and register again from inside it. Gateway host logs
   [install.claude.md](install.claude.md#windows). `hermes-aify` exports `AIFY_COMMS_URL` and loads
   `integrations/hermes-aify-plugin`.
 - Skills in the Hermes skills tree.
-- The bridge runtime, copied to `~/.aify-comms` (`AIFY_HOME` overrides). An edit under `mcp/stdio/`
-  reaches agents only after `install.sh` re-runs and the agents relaunch.
+- The bridge runtime, copied to `~/.aify-comms` (`AIFY_HOME` is honoured only with `--standalone`).
+  An edit under `mcp/stdio/` reaches agents only after `install.sh` re-runs and the agents relaunch.
 - Shell hooks under Hermes' own config root, in `agent-hooks/`: `aify-turn-start.sh` on
   `pre_llm_call`, `aify-turn-end.sh` on `on_session_end`, and `aify-blocked.sh` / `aify-unblocked.sh`
   on `pre_approval_request` / `post_approval_response`, posting through `agent-state-event.mjs`, which

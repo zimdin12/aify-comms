@@ -133,7 +133,8 @@ The installer:
 - loads the durable Hermes shim from `integrations/hermes-aify-plugin`
 - removes the `post_tool_call` notify hook (`agent-hooks/aify-notify.sh`) an earlier `--with-hook` install added
 
-Relaunch any running Hermes terminals after updating.
+Stop every Hermes agent before updating, then relaunch them: Hermes reloads `mcp_servers` when
+`config.yaml` changes, so a running agent's MCP connection is swapped mid-session.
 
 `hermes-aify` is a wrapper around the real Hermes Agent executable. The bridge
 advertises Hermes as available only when it can resolve `hermes` from its own

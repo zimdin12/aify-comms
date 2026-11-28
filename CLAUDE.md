@@ -51,15 +51,16 @@ What you edited decides how it reaches the running system:
 |---|---|
 | `service/`, `mcp/` outside `mcp/stdio/`, `config/` | `bash scripts/stamp.sh && docker compose up -d --build`, then `curl http://localhost:8800/health` |
 | `mcp/stdio/` (the bridge) | re-run `install.sh --client <runtime>` (it copies the bridge into `~/.aify-comms`), then relaunch each `*-aify` agent |
-| `.claude/skills/` | re-run `install.sh`: it copies the skill trees out to `~/.claude/skills` |
+| `.claude/skills/` | push, rebuild the service at that commit, re-run `install.sh` (aify-env places skills from the service's stamped revision); or move the installed tree aside and run `--standalone` |
 | `install.sh` | re-run it |
 | docs | nothing |
 
 - The Dockerfile copies all of `mcp/` into the image, so a new file beside `mcp/sse_server.py` is
   container runtime. `service/tests/test_service_runtime_boundary.py` keeps host-side bridge code out.
-- The bridge runs from the native copy under `~/.aify-comms` (override with `AIFY_HOME`), not from the
-  checkout: a 9p/WSL bind mount loaded it in about 5 s, past hermes' 0.75 s MCP-discovery window. So a
-  bridge edit is live only after `install.sh` **and** a relaunch.
+- The bridge runs from the native copy under `~/.aify-comms` (override with `AIFY_HOME`, honoured
+  only with `--standalone`), not from the checkout: a 9p/WSL bind mount loaded it in about 5 s, past
+  hermes' 0.75 s MCP-discovery window. So a bridge edit is live only after `install.sh` **and** a
+  relaunch.
 - Build with `scripts/stamp.sh` first. An unstamped image reports `0.0.0-dev` and the doctor's
   `service` row reads `unknown-build`.
 - Codex threads on Windows need a forward-slash `cwd`, or a later `thread/resume` fails.
@@ -131,7 +132,7 @@ Neither reads ok.
 | `bridge-running` | a running bridge started before the last install, so it runs old code; names the agents to relaunch. Linux only (reads `/proc`) |
 | `agent-identity` | a registered agent whose process has no `AIFY_AGENT_ID`, so its status cannot be proven. Linux only |
 | `bridge-current` | a live bridge (`GET /bridges`) whose self-reported `bridgeBuild` is behind; `unknown-all` when no live bridge reports one |
-| `skills-installed` | a skill edited in the checkout that `install.sh` has not copied out yet |
+| `skills-installed` | a skill whose installed copy differs from the checkout |
 | `spawn-delegation` | the aify-env serving this host is not answering, so spawns fail with no cause attached |
 | `tier-version` | the aify-env serving this host is older than `MINIMUM_AIFY_ENV_VERSION` (`tier-version-check.mjs`) |
 | `definitions-fresh` | a host whose agent definitions still govern here has not pushed them for 10 minutes; prints the service's `definitions.notice` (`definitions-fresh-check.mjs`) |

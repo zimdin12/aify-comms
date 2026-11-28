@@ -31,8 +31,9 @@ def _skill_text() -> str:
 def _install_flags() -> set[str]:
     """The long options `install.sh` actually accepts, read from its own `case` arms."""
     source = INSTALL_SH.read_text(encoding="utf-8")
-    # Each arm is `    --name)` at the start of a line, optionally with alternatives.
-    return set(re.findall(r"^\s*(--[a-z][a-z0-9-]*)\)", source, re.MULTILINE))
+    # Each arm is `    --name)` at the start of a line, or `--one|--two)` with alternatives.
+    arms = re.findall(r"^\s*(--[a-z][a-z0-9-]*(?:\|--[a-z][a-z0-9-]*)*)\)", source, re.MULTILINE)
+    return {flag for arm in arms for flag in arm.split("|")}
 
 
 def test_the_parser_is_readable_at_all():
@@ -41,6 +42,7 @@ def test_the_parser_is_readable_at_all():
     flags = _install_flags()
     assert len(flags) >= 4, f"only found {flags}; the argument parser is not being read"
     assert "--client" in flags
+    assert "--standalone" in flags, "an arm that lists alternatives is not being read"
 
 
 def test_every_install_flag_the_skill_names_is_real():

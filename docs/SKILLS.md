@@ -15,8 +15,11 @@ is in CLAUDE.md, "Writing a skill".
 
 ## Where they install
 
-`install.sh` copies the trees out; editing them in the checkout changes nothing for the fleet until it
-is re-run (the doctor's `skills-installed` row catches that):
+A guided `install.sh` has aify-env place the trees from the `comms-skills` package at the service's
+stamped git revision, not from the checkout. So an edited skill reaches the fleet only through a
+service rebuilt at a pushed commit and a guided install, or by moving the installed tree aside and
+running `--standalone`, which creates only missing trees. The doctor's `skills-installed` row
+compares the installed copies with the checkout:
 
 | client | from | to |
 |---|---|---|
@@ -25,7 +28,7 @@ is re-run (the doctor's `skills-installed` row catches that):
 | Hermes | `.agents/skills/` | `<hermes-home>/skills/autonomous-ai-agents/` |
 
 ```bash
-bash install.sh --client claude http://192.0.2.10:8800 --with-hook
+bash install.sh --client claude http://192.0.2.10:8800
 ```
 
 After an install, relaunch the `*-aify` agents that should see the new text; a running agent keeps the

@@ -14,29 +14,37 @@ bash install.sh --standalone --client codex http://<service-host>:8800 --with-ho
 
 Codex uses the standalone command here to install its unread-message notification hook. The guided
 chain does not carry `--with-hook` yet; a plain chain install does not add that hook on a fresh host.
+Standalone creates only missing skill trees and never replaces one, so update an existing install
+through the guided chain: the same command without `--standalone` and `--with-hook`. A guided pass
+refreshes an existing notification hook. It needs a Codex whose `codex debug prompt-input` prints a
+skill-roots table: 0.160 or later.
 
 - On Windows from PowerShell or cmd, run `.\install.cmd` with the same arguments: a bare `bash` there is
   WSL's and installs into WSL. `install.cmd` finds Git Bash and runs `install.sh` with it.
 - With no URL, `install.sh` asks for one when run in a terminal and otherwise uses
   `http://127.0.0.1:8800`.
 - It writes the service into `~/.aify/services.json`, which is how aify-env learns the service exists.
-- Running it again is how you update. `install.sh --help` lists the flags.
+- `install.sh --help` lists the flags.
 - If Codex lives in WSL, install from WSL: a Windows Codex and a WSL Codex keep separate thread stores.
 
 The standalone command above does not enter guided artifact approval. If a separate guided-chain install refuses
-an unapproved artifact, review its shown source, revision and digest before consenting. For an unattended rerun,
-set `AIFY_INSTALL_APPROVE='<printed-digest>'` on the same guided invocation that refused. This approves that exact
-tuple only; keep the API key out of the command. A guided rerun still does not add the unread-message hook, so use
+an unapproved artifact, review its shown source, revision and digest before consenting. An unattended run refuses
+at the first unapproved artifact, and the service has two (`comms-bridge` and `comms-skills`). For an unattended
+rerun, set `AIFY_INSTALL_APPROVE='<printed-digest>'` on the same guided invocation that refused. Repeat until no
+refusal remains, separating several digests with spaces. This approves those exact tuples only; keep the API key
+out of the command. A guided rerun still does not add the unread-message hook, so use
 the standalone hook command above when setting up Codex's notification path.
 
 Restart Codex afterwards: a running session keeps the MCP server it loaded.
 
 ## Run agents on this host
 
-Managed agents are started by [aify-env](https://github.com/zimdin12/aify-env), a separate repo. After
-the install above, clone it, run its `./install.sh` (it asks for the service key this host is
-missing; `npm install -g` installs the command and cannot notice one), then start it in the directory
-that holds your workspaces:
+Managed agents are started by [aify-env](https://github.com/zimdin12/aify-env), a separate repo. A
+guided install installs it if it is missing and stores this host's service key. After a
+`--standalone` install, or to move to a chosen aify-env checkout, clone it and run its `./install.sh`
+(it asks for the service key this host is missing; `npm install -g` installs the command and cannot
+notice one). That links the global `aify-env` to the clone, so later guided installs run the clone.
+Start it in the directory that holds your workspaces:
 
 ```bash
 cd /path/to/workspaces
@@ -107,8 +115,8 @@ every run for that agent.
 - Skills in `$CODEX_HOME/skills` (default `~/.codex`).
 - `codex-aify` and the `aify-comms` verifier in `~/.local/bin`; on Git Bash also `.cmd` shims, as in
   [install.claude.md](install.claude.md#windows).
-- The bridge runtime, copied to `~/.aify-comms` (`AIFY_HOME` overrides). An edit under `mcp/stdio/`
-  reaches agents only after `install.sh` re-runs and the agents relaunch.
+- The bridge runtime, copied to `~/.aify-comms` (`AIFY_HOME` is honoured only with `--standalone`).
+  An edit under `mcp/stdio/` reaches agents only after `install.sh` re-runs and the agents relaunch.
 - Turn hooks in `$CODEX_HOME/hooks.json`: `UserPromptSubmit` (start), `Stop`, `Interrupt` and `SessionStart` (end),
   `PermissionRequest` (blocked) and `PostToolUse` (unblocked), posting through
   `agent-state-event.mjs`, which carries the API key. Codex runs hooks only with `hooks = true` under

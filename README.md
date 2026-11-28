@@ -49,7 +49,7 @@ spawn agents into workspaces, and give them work by messaging them.
 | `aify-env attach <agent>` | take over an agent's terminal; `Ctrl+]` detaches and leaves it running |
 | `claude-aify --aify-agent <id>` | open a resident agent in this terminal (same for `codex-aify`, `hermes-aify`) |
 | `aify-comms doctor` | verify what is actually running matches what you installed (`--json`, `--strict`) |
-| `./redeploy.sh` | after `git pull`: re-run `install.sh` for every client installed here (it keeps the service URL and aify-env endpoint) |
+| `./redeploy.sh` | after `git pull`: re-run `install.sh --standalone` for every client installed here (it keeps the service URL and aify-env endpoint); it never replaces an existing skill tree, so a host installed through the guided chain updates with `install.sh --client <runtime>` per client |
 
 `aify-comms` itself only verifies (`doctor`, `--check`, `--version`, `--help`); any other invocation
 exits 2 and points at aify-env. Inside an agent, the everyday tools are `comms_send`, `comms_inbox`,
@@ -83,7 +83,7 @@ curl http://localhost:8800/health # {"status":"healthy"}
 
 bash install.sh --client claude http://localhost:8800   # once per coding-agent client
 .\install.cmd --client claude http://localhost:8800   # the same from PowerShell or cmd
-git clone https://github.com/zimdin12/aify-env  # agent hosts only; then its own ./install.sh
+git clone https://github.com/zimdin12/aify-env  # after --standalone only; then its own ./install.sh
 ```
 
 **Legacy notification hook (optional).** The plain client command uses the guided-install chain.
@@ -105,13 +105,15 @@ agent id, workspace), click **Spawn**, and message the new agent. To start an ag
 exists, press **Start agent** in the top bar or Ctrl+K and search for it: Enter starts a stopped
 managed agent, opens a live one's console, or says why not.
 
-**Order: service, then `install.sh --client` on each agent host, then aify-env's `install.sh`, then
-start `aify-env`.** The client install writes this service into `~/.aify/services.json`, and aify-env
-reads that registry once, when it starts: an aify-env started before the entry existed claims no
-spawns until it is restarted, and restarting it stops its managed agents. `install.sh` asks for the
-service URL when run in a terminal and otherwise uses `http://127.0.0.1:8800`; aify-env's installer
-asks for the service key it is missing. Running either again is how you update. Use aify-env's own
-`install.sh` rather than `npm install -g`, which cannot check the service credential.
+**Order: service, then `install.sh --client` on each agent host, then start `aify-env`.** The client
+install writes this service into `~/.aify/services.json`, and aify-env reads that registry once, when
+it starts: an aify-env started before the entry existed claims no spawns until it is restarted, and
+restarting it stops its managed agents. `install.sh` asks for the service URL when run in a terminal
+and otherwise uses `http://127.0.0.1:8800`. The guided client install also installs aify-env if it is
+missing and stores the service key. After a `--standalone` install, run aify-env's own `install.sh`,
+which asks for the service key it is missing, rather than `npm install -g`, which cannot check the
+service credential. Running a clone's `install.sh` links the global `aify-env` to that clone, so later
+guided installs run it.
 
 **Starting or restarting aify-env is a deliberate action.** A second instance supersedes the first,
 and the one it replaces stops its managed agents. Ask a running host with `aify-env doctor` instead of
@@ -127,7 +129,7 @@ has no status. So a flow is done when `aify-comms doctor` says `ok: true`, not w
 |---|---|---|
 | install a client | `bash install.sh --client <runtime> http://<service>:8800` | doctor `bridge-installed` green, then every agent that was running before the install relaunched |
 | install / update the service | `git pull && bash scripts/stamp.sh && docker compose up -d --build` | doctor `service` reads `build <sha> == repo HEAD` (`/health` alone does not say which build) |
-| update clients after `git pull` | `./redeploy.sh` (or `install.sh` per client; since 0.9.11 Claude and hermes always take the comms tools from the service's `/mcp/http`, and `--mcp-transport` is gone) | `bridge-installed` green, then every agent that was running before the install relaunched |
+| update clients after `git pull` | `install.sh --client <runtime>` per client (`./redeploy.sh` runs `--standalone`, which never replaces an existing skill tree; since 0.9.11 Claude and hermes always take the comms tools from the service's `/mcp/http`, and `--mcp-transport` is gone) | `bridge-installed` green, then every agent that was running before the install relaunched |
 
 `bridge-current` names any live bridge still running an older build, and reads `unknown-all` until
 bridges started on 0.7.0 or later report one; on Linux `bridge-running` also names running bridges started
@@ -144,10 +146,9 @@ Rules that cost real hours:
    prebuilt web bundle its console needs.
 5. **Upgrading to 0.8 moves agent definitions to aify-env.** With aify-env 0.8 running,
    `aify-env agents import` shows what it would define from this service's registry; `--write` defines
-   them, and `aify-env agents remove <id>` drops one you no longer run. Run this `install.sh` before
-   aify-wrapper's own installer: its 0.8 launchers need this bridge's definition reader. From 0.9 a
-   managed agent no host defines is not started at all, so run `--write` when you upgrade. A spawn
-   of a new id asks its host to define it first.
+   them, and `aify-env agents remove <id>` drops one you no longer run. From 0.9 a managed agent no
+   host defines is not started at all, so run `--write` when you upgrade. A spawn of a new id asks its
+   host to define it first.
 
 Some doctor rows watch the live fleet rather than an install and can turn red on a quiet day:
 `tier-version`, `spawn-queue`, `session-handles`, `usage-openai`,
@@ -286,7 +287,8 @@ roots is in [docs/BRIDGE_SETUP.md](docs/BRIDGE_SETUP.md); Hermes specifics in
 `VERSION` is the single release version. The dashboard header shows the running build and turns into
 a warning when that running build is behind `origin/main` on GitHub (the checkout is not read); `GET /version` and `aify-comms --version` report
 the same. Updating is always manual: `git pull`, `bash scripts/stamp.sh && docker compose up -d --build`,
-`./redeploy.sh`, then relaunch the agents that were running.
+`install.sh --client <runtime>` per client (`./redeploy.sh` on a `--standalone` host), then relaunch
+the agents that were running.
 
 0.7.0 removed two old paths, and neither is supported: the v1 JSON-volume to SQLite migration
 (`scripts/migrate-v1-to-v2.sh`, `service/export_v1.py`, `service/import_v2.py`), and the sub-service

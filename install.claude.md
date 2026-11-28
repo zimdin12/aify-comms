@@ -20,9 +20,11 @@ bash install.sh --client claude http://<service-host>:8800
 - Running it again is how you update. `install.sh --help` lists the flags.
 
 The guided chain asks before using an artifact tuple that is not already approved. Review the shown source and
-revision before consenting. An unattended run refuses instead of approving for you. After reviewing its printed
-digest, rerun with `AIFY_INSTALL_APPROVE='<printed-digest>' bash install.sh --client claude http://<service-host>:8800`.
-This approves that exact tuple only; keep the API key out of the command.
+revision before consenting. An unattended run refuses instead of approving for you, at the first unapproved
+artifact, and the service has two (`comms-bridge` and `comms-skills`). After reviewing each printed digest, rerun
+with `AIFY_INSTALL_APPROVE='<printed-digest>' bash install.sh --client claude http://<service-host>:8800`. Repeat
+until no refusal remains, separating several digests with spaces. This approves those exact tuples only; keep the
+API key out of the command.
 
 ### Channel policy on Linux and WSL
 
@@ -39,10 +41,12 @@ Restart Claude Code afterwards: a running session keeps the MCP servers it loade
 
 ## Run agents on this host
 
-Managed agents are started by [aify-env](https://github.com/zimdin12/aify-env), a separate repo. After
-the install above, clone it, run its `./install.sh` (it asks for the service key this host is
-missing; `npm install -g` installs the command and cannot notice one), then start it in the directory
-that holds your workspaces:
+Managed agents are started by [aify-env](https://github.com/zimdin12/aify-env), a separate repo. The
+guided install above installs it if it is missing and stores this host's service key. After a
+`--standalone` install, or to move to a chosen aify-env checkout, clone it and run its `./install.sh`
+(it asks for the service key this host is missing; `npm install -g` installs the command and cannot
+notice one). That links the global `aify-env` to the clone, so later guided installs run the clone.
+Start it in the directory that holds your workspaces:
 
 ```bash
 cd /path/to/workspaces
@@ -128,9 +132,9 @@ many start at once, leaving the channel server unregistered and messages undeliv
 - The `aify-channel` plugin, whose `aify-comms-channel` server delivers messages.
 - Skills in `~/.claude/skills` and slash commands in `~/.claude/commands/aify-comms`.
 - `claude-aify` and the `aify-comms` verifier in `~/.local/bin`.
-- The bridge runtime, copied to `~/.aify-comms` (`AIFY_HOME` overrides). Launchers and MCP config
-  point at that copy, so an edit under `mcp/stdio/` reaches agents only after `install.sh` re-runs and
-  the agents relaunch.
+- The bridge runtime, copied to `~/.aify-comms` (`AIFY_HOME` is honoured only with `--standalone`).
+  Launchers and MCP config point at that copy, so an edit under `mcp/stdio/` reaches agents only after
+  `install.sh` re-runs and the agents relaunch.
 - Turn hooks in `~/.claude/settings.json`, always: `UserPromptSubmit` and `PostToolUse` (turn start),
   `Stop`, `SessionStart` (compact, startup, resume, clear), and `StopFailure` (turn end), and
   `PermissionRequest` (blocked). They post to aify-env through `agent-state-event.mjs` and do nothing
@@ -168,8 +172,9 @@ The launchers claim their Herdr pane, so an agent started in a Herdr pane comes 
 after a reboot. It only acts when `HERDR_ENV` is set, can never fail a launch, and logs to
 `~/.aify/herdr/claim.log`. Nothing restores until the plugin is linked once with
 `aify-herdr-pane install`. That command, `herdr-aify` and `aify-wrapper-check` come from
-[aify-wrapper](https://github.com/zimdin12/aify-wrapper), which this install uses internally but does
-not put on PATH: run `npm link` once in an aify-wrapper checkout. Design and limits: its `HERDR.md`.
+[aify-wrapper](https://github.com/zimdin12/aify-wrapper). A guided install puts them on PATH: Env
+installs aify-wrapper globally at its pinned revision. A `--standalone` install does not. Design and
+limits: its `HERDR.md`.
 
 ## Troubleshooting
 
