@@ -26,6 +26,9 @@ const OK_BODIES = {
   "/dispatch/runs": { runs: [{ id: "r1" }] },
   "/sessions": { sessions: [{ id: "s1", agentId: "a1", terminalId: "t1" }] },
   "/environments": { environments: [{ id: "e1" }] },
+  "/agent-lifecycle-requests/history/spawns?view=latest-launches": {
+    requests: [{ agentId: "a1", action: "restart", status: "failed", outcome: "exit 78" }],
+  },
   "/agent-lifecycle-requests/history/spawns": { requests: [{ id: "sr1", action: "spawn" }] },
   "/stats": { total: 7 },
   "/settings": { dashboard_refresh_seconds: 15 },
@@ -133,17 +136,8 @@ async function cycle({ reject = [], extraDeps = {}, filesPage = null, environmen
 
 test("a clean cycle fetches every slice it still needs, and renders", async () => {
   const { calls, requested, chip } = await cycle();
-  // ELEVEN. Nine of the ten parallel slices plus the two sequential follow-ups the cycle also owns
-  // (chat channels and shared files), each wrapped in its own try/catch so it keeps prior data.
-  //
-  // It was twelve until the inbox stopped being fetched on a healthy cycle: it is the FALLBACK for
-  // /messages/recent and the primary wins whenever it returns messages, so the request was 300,154
-  // bytes fetched and discarded. Re-measured here rather than adjusted by arithmetic -- the whole
-  // point of pinning a count is that it is read off a run.
-  //
-  // TWELVE on a page that does not yet hold the settings declarations (/settings/schema, 2026-09-19);
-  // the test below pins that a page holding them is back to eleven.
-  assert.equal(requested.length, 12, `expected twelve fetches, got ${requested.length}`);
+  // Includes one fleet-wide launch read and the settings declarations on a cold page.
+  assert.equal(requested.length, 13);
   for (const path of ["/agents", "/sessions", "/settings", "/shared"]) {
     assert.ok(requested.some((r) => r.includes(path)), `${path} must be fetched each cycle`);
   }
@@ -294,13 +288,15 @@ test("the open Files page is still polled", async () => {
 
 test("the closed Environments page is not polled for spawn requests", async () => {
   const { requested } = await cycle({ environmentsPage: "closed" });
-  assert.equal(requested.filter((u) => u.includes("/history/spawns")).length, 0);
+  assert.deepEqual(requested.filter((u) => u.includes("/history/spawns")),
+    ["/agent-lifecycle-requests/history/spawns?view=latest-launches"]);
+  assert.deepEqual([...state.launchFailures], [["a1", "exit 78"]]);
 });
 
 test("the open Environments page is still polled", async () => {
   const { requested } = await cycle({ environmentsPage: "open" });
   assert.deepEqual(requested.filter((u) => u.includes("/history/spawns") || u.includes("/spawn-requests")),
-    ["/agent-lifecycle-requests/history/spawns"]);
+    ["/agent-lifecycle-requests/history/spawns", "/agent-lifecycle-requests/history/spawns?view=latest-launches"]);
   assert.deepEqual(state.spawnRequests.map((row) => row.id), ["sr1"]);
 });
 
@@ -409,7 +405,7 @@ test("the settings declarations are fetched until the page holds them, then neve
   assert.deepEqual(SETTINGS_SCHEMA.map((g) => g.group), ["Appearance"], "and adopt what it is given");
   const second = await cycle({ schemaHeld: true });
   assert.ok(!second.requested.some((r) => r.includes("/settings/schema")), "a page holding them must not ask again");
-  assert.equal(second.requested.length, 11);
+  assert.equal(second.requested.length, 12);
 });
 
 test("A FULL CYCLE NAMES THE SLICES WHOSE FETCH FAILED, so they can be retried", async () => {

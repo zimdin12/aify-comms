@@ -30,6 +30,7 @@ export const SLICE_TABLES = Object.freeze({
     'terminal_sessions', 'spawn_requests', 'spawn_specs', 'settings', 'definition_stores',
   ]),
   spawnRequests: Object.freeze(['agent_lifecycle_requests']),
+  launchFailures: Object.freeze(['agent_lifecycle_requests', 'agent_definitions']),
   stats: Object.freeze([
     'messages', 'dispatch_runs', 'dispatch_controls', 'agents', 'channels', 'shared_artifacts',
     'read_receipts', 'agent_sessions', 'agent_tombstones', 'environments', 'spawn_requests',

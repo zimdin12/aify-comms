@@ -36,6 +36,7 @@ export const state = {
   environments: [],
   spawnRequests: [], // Lifecycle spawn receipts on Environments; legacy history is read separately.
   spawnRequestsStatus: 'loading',
+  launchFailures: new Map(),
   stats: {},
   files: [],
   filesError: '', // why the last /shared read failed, so an empty Files page can say which empty it is

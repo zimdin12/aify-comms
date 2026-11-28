@@ -128,6 +128,7 @@ export function chatRailItems(state) {
       return {
         kind: 'dm', key: `dm:${a.id}`, id: a.id, status: a.status || 'unknown',
         statusNote: a.statusNote || '',
+        launchFailure: state.launchFailures?.get(a.id),
         role: a.role || '',
         runtime: a.runtime || a.runtimeId || '',
         preview: last ? (last.subject || last.preview || last.body || '') : '',

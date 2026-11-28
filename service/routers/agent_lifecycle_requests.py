@@ -1,4 +1,6 @@
 """HTTP lifecycle queue. The service accepts intent; only the host executes."""
+from typing import Literal
+
 from fastapi import HTTPException, Request
 from service import longpoll
 from service.api_core import agent_lifecycle_requests as core
@@ -40,10 +42,10 @@ async def list_lifecycle(agent_id: str):
 
 
 @router.get('/agent-lifecycle-requests/history/spawns')
-async def list_lifecycle_spawn_history():
+async def list_lifecycle_spawn_history(view: Literal['spawns', 'latest-launches'] = 'spawns'):
     db = await get_db()
     try:
-        return {'ok': True, 'requests': await core.lifecycle_spawn_history(db)}
+        return {'ok': True, 'requests': await core.lifecycle_spawn_history(db, latest_launches=view == 'latest-launches')}
     finally:
         await db.close()
 

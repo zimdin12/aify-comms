@@ -24,6 +24,7 @@ import { byId } from './ui.js';
 import { state } from './state.mjs';
 import { RECENT_PAGE_LIMIT } from './message-history.mjs';
 import { loadSpawnHistory } from './spawn-history.mjs';
+import { loadLaunchFailures } from './agent-launch-failures.mjs';
 
 export async function runRefreshCycle({
   armRefreshTimer,
@@ -63,13 +64,14 @@ export async function runRefreshCycle({
     api('/settings'),                                                     // 9
     // The panel's declarations never change while the service runs, so they are asked for until held.
     SETTINGS_SCHEMA.length ? Promise.resolve(null) : api('/settings/schema'), // 10
+    loadLaunchFailures(),                                                 // 11
   ]);
   const ok = (i) => settled[i].status === 'fulfilled';
   const val = (i) => (ok(i) ? settled[i].value : undefined);
   // WHICH SLICES DID NOT LAND, by the names change-refresh.mjs retries (slice-tables.mjs). Each keeps
   // its last-good value either way; naming it is what stops the caller recording it as current.
   const failed = [];
-  const SLOT_SLICES = { 0: 'agents', 1: 'contracts', 4: 'runs', 5: 'sessions', 6: 'environments', 7: 'spawnRequests', 8: 'stats', 9: 'settings', 10: 'settings' };
+  const SLOT_SLICES = { 0: 'agents', 1: 'contracts', 4: 'runs', 5: 'sessions', 6: 'environments', 7: 'spawnRequests', 8: 'stats', 9: 'settings', 10: 'settings', 11: 'launchFailures' };
   for (const [slot, slice] of Object.entries(SLOT_SLICES)) {
     if (!ok(Number(slot)) && !failed.includes(slice)) failed.push(slice);
   }

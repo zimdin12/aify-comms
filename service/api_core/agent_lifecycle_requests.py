@@ -13,7 +13,7 @@ from service.api_core.lifecycle_claim_capabilities import record_claim, supports
 from service.api_core.lifecycle_launch import settle_unstarted
 from service.api_core.agent_remove import remove_agent
 from service.lifecycle_models import (
-    ACTION_ADDED_IN, ACTIONS, AUTOMATIC_START_INTENT, OPEN_SQL, TERMINAL,
+    ACTION_ADDED_IN, ACTIONS, AUTOMATIC_START_INTENT, LAUNCHING_ACTIONS, OPEN_SQL, TERMINAL,
     UNDECLARED_HOST_ACTIONS,
 )
 
@@ -45,14 +45,28 @@ async def lifecycle_requests_for(db, agent_id):
     return [lifecycle_record(row) for row in rows]
 
 
-async def lifecycle_spawn_history(db):
-    """List spawn receipts across agents, without intent, brief or launch configuration."""
-    rows = await (await db.execute('''
+async def lifecycle_spawn_history(db, *, latest_launches=False):
+    """Project the existing fleet receipts without intent, brief or launch configuration."""
+    if latest_launches:
+        # Keep one candidate per action in the current definition. The dashboard picks the latest
+        # across actions, including a success or a pending attempt that supersedes a failure.
+        actions = tuple(action for action in LAUNCHING_ACTIONS if action != 'spawn')
+        slots = ','.join('?' for _ in actions)
+        candidates = f'''SELECT l.*, ROW_NUMBER() OVER (
+            PARTITION BY l.agent_id, l.action ORDER BY l.created_at DESC, l.id DESC) AS seq
+            FROM agent_lifecycle_requests l JOIN agent_definitions d
+            ON (d.agent_id, d.machine_id, d.store_id, d.incarnation) =
+               (l.agent_id, l.machine_id, l.store_id, l.expected_incarnation)
+            WHERE l.action IN ({slots})'''
+    else:
+        actions = ('spawn',)
+        candidates = 'SELECT *, 1 AS seq FROM agent_lifecycle_requests WHERE action = ?'
+    rows = await (await db.execute(f'''
         SELECT id, agent_id AS agentId, machine_id AS machineId, action, status, outcome,
                created_at AS createdAt, finished_at AS finishedAt
-        FROM agent_lifecycle_requests WHERE action = 'spawn'
+        FROM ({candidates}) WHERE seq = 1
         ORDER BY created_at DESC, id DESC
-    ''')).fetchall()
+    ''', actions)).fetchall()
     return [dict(row) for row in rows]
 
 

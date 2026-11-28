@@ -231,7 +231,7 @@ function scheduleRenderAll() {
 
 function renderAll() {
   const f = state.filter || '';
-  renderSection('chat', [_agentSig(), _msgSig(), _chatChanSig(), _chatConvSig(), state.chat.selected, state.chat.view, state.chat.filter, state.chat.identity, state.chat.liveOnly, state.chat.analytics.agent, !!state.chat.analytics.data], () => chatController.render());
+  renderSection('chat', [_agentSig(), _msgSig(), _chatChanSig(), _chatConvSig(), [...state.launchFailures], state.chat.selected, state.chat.view, state.chat.filter, state.chat.identity, state.chat.liveOnly, state.chat.analytics.agent, !!state.chat.analytics.data], () => chatController.render());
   renderSection('metrics', [_agentSig(), _contractSig().map((c) => [c[1], c[3]]), state.stats], renderMetrics);
   renderSection('attention', [_contractSig(), f], renderAttention);
   // Session workspace + console: not signature-gated (own internal guards preserve live state).

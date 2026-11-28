@@ -103,9 +103,11 @@ export function railItemHtml(item, selectedKey, drafts = {}, readOnly = false) {
   // `title` does not fix it. A title is a name of last resort, used only when there is no content;
   // with content present it lands as the DESCRIPTION instead, which is exactly what the tree showed.
   const label = `${item.kind === 'dm' ? 'Chat with' : 'Open channel'} ${item.id}${item.unread > 0 ? `, ${item.unread} unread` : ''}`;
-  return `<button class="chat-rail-item${active}${favClass}" data-chat-open="${esc(item.key)}" aria-label="${esc(label)}" title="${esc(item.id)}">
+  const failure = dotStatus && item.launchFailure ? esc(item.launchFailure) : '';
+  return `<button class="chat-rail-item${active}${favClass}" data-chat-open="${esc(item.key)}" aria-label="${esc(label)}" title="${esc(item.id)}${failure ? `: ${failure}` : ''}"${failure ? ` aria-description="${failure}"` : ''}>
     <span class="chat-rail-head">${fav}${dot}<span class="chat-rail-name clip">${esc(item.id)}</span>${awaitBadge}${draftBadge}${unread}</span>
     <span class="chat-rail-preview clip">${sub}</span>
+    ${failure ? `<span class="chat-rail-preview clip" title="${failure}">${failure}</span>` : ''}
   </button>`;
 }
 

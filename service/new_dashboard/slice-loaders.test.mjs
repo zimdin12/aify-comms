@@ -26,7 +26,9 @@ async function withStubs({ reject = [], pages = {} } = {}, run) {
     if (reject.some((p) => path.startsWith(p))) throw new TypeError('Failed to fetch');
     const body = path.startsWith('/agents') ? { agents: [{ id: 'fresh' }] }
       : path.startsWith('/environments') ? { environments: [{ id: 'env-fresh' }] }
-      : path === '/agent-lifecycle-requests/history/spawns' ? { requests: [{ id: 'sr-1', action: 'spawn' }] } : {};
+      : path === '/agent-lifecycle-requests/history/spawns' ? { requests: [{ id: 'sr-1', action: 'spawn' }] }
+      : path === '/agent-lifecycle-requests/history/spawns?view=latest-launches'
+        ? { requests: [{ agentId: 'fresh', action: 'start', status: 'failed', outcome: 'exit 78' }] } : {};
     return { ok: true, status: 200, statusText: 'OK', text: async () => JSON.stringify(body) };
   };
   setApiBase('');
@@ -102,11 +104,27 @@ test('a lifecycle commit refreshes the Environments spawn list', async () => {
   await withStubs({ pages: { environments: 'open' } }, async ({ requested, deps }) => {
     const slices = slicesReading(['agent_lifecycle_requests']);
     assert.deepEqual(await loadSlices(slices, deps), []);
-    assert.deepEqual(requested, ['/agent-lifecycle-requests/history/spawns']);
+    assert.deepEqual(requested, ['/agent-lifecycle-requests/history/spawns', '/agent-lifecycle-requests/history/spawns?view=latest-launches']);
     assert.deepEqual(state.spawnRequests.map((r) => r.id), ['sr-1']);
+    assert.deepEqual([...state.launchFailures], [['fresh', 'exit 78']]);
     assert.equal(state.spawnRequestsStatus, 'ready');
   });
   assert.ok(!slicesReading(['spawn_requests']).includes('spawnRequests'));
+});
+
+test('lifecycle invalidation asks once for the fleet without opening Environments', async () => {
+  await withStubs({ pages: { environments: 'closed' } }, async ({ requested, calls, deps }) => {
+    assert.deepEqual(await loadSlices(slicesReading(['agent_lifecycle_requests']), deps), []);
+    assert.deepEqual(requested, ['/agent-lifecycle-requests/history/spawns?view=latest-launches']);
+    assert.deepEqual([...state.launchFailures], [['fresh', 'exit 78']]);
+    assert.equal(calls.renderAll, 1);
+  });
+  await withStubs({ reject: ['/agent-lifecycle-requests'] }, async ({ calls, deps }) => {
+    state.launchFailures = new Map([['fresh', 'old exit 78']]);
+    assert.deepEqual(await loadSlices(['launchFailures'], deps), ['launchFailures']);
+    assert.equal(state.launchFailures.size, 0);
+    assert.equal(calls.renderAll, 1);
+  });
 });
 
 test('a failed lifecycle history refresh repaints the unavailable state and is retried', async () => {
