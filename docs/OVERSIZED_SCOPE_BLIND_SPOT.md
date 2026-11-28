@@ -16,7 +16,7 @@ sweep I have run since, covered `.py`, `.js` and `.mjs`. A sweep across **all** 
 | `service/new_dashboard/styles.css` | 1,844 | no | **no** |
 
 `install.sh` is the largest source file in the repo — larger than `app.js` — and it is a first-class
-product artifact: CLAUDE.md's repo-layout table lists it as "Client installer", and re-running it is a
+product artifact: the [repo layout table](DEVELOPMENT.md#repo-layout-what-matters) lists it as "Client installer", and re-running it is a
 required step in the release recipe.
 
 ## Why neither gate can see them

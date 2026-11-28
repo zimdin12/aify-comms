@@ -3,7 +3,7 @@
 This is the project `CLAUDE.md` as it stood at `c66f98d4`, kept as the record of the dated incident
 history, suite-count readings and per-check narratives that the 0.7.0 rewrite moved out of the
 always-loaded file. It is evidence, not instruction: where it disagrees with the live
-[CLAUDE.md](../../CLAUDE.md), the live file is right.
+[working rules](../../AGENTS.md), the current rules are right.
 
 ---
 

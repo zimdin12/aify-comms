@@ -11,7 +11,7 @@ The repo ships three skills, each in two byte-identical copies (`.claude/skills/
 
 The main `SKILL.md` stays small because it loads into every agent's context on every turn; anything
 only some runs need goes behind a pointer. How to write and size a skill, including the size ratchet,
-is in CLAUDE.md, "Writing a skill".
+is in [Writing a skill](../AGENTS.md#writing-a-skill).
 
 ## Where they install
 

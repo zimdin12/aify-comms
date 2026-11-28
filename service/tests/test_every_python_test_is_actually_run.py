@@ -2,7 +2,7 @@
 
 WHAT THIS CAUGHT, 2026-09-11. `scripts/tests/` held three files and 29 tests -- the installer
 inventory, the legacy-upgrade path and the onboarding guides -- and NOTHING RAN THEM. The documented
-invocation in CLAUDE.md is `python -m pytest service/tests`, which does not collect them, and the
+invocation in the development reference is `python -m pytest service/tests`, which does not collect them, and the
 only reference to that directory anywhere was one line of prose in `docs/INSTALL_ONBOARDING.md`
 pointing at a single file. They had been green-by-never-executing since the day they were written,
 and a regression added to them would have been invisible.
@@ -38,7 +38,7 @@ SKIP_DIRS = {"node_modules", "__pycache__", ".git", ".pytest_cache", ".venv", "v
 
 
 def documented_pytest_paths(claude_md: str) -> list[str]:
-    """The path arguments of the pytest invocation CLAUDE.md tells people to run.
+    """The path arguments of the pytest invocation the development reference tells people to run.
 
     Flags and their values are dropped; what remains is the population the command collects.
     """
@@ -80,8 +80,8 @@ def _repo_test_files() -> list[str]:
 
 class EveryPythonTestIsActuallyRunTests(unittest.TestCase):
     def test_the_documented_invocation_collects_every_test_file_in_the_repo(self):
-        documented = documented_pytest_paths((REPO_ROOT / "CLAUDE.md").read_text(encoding="utf-8"))
-        self.assertTrue(documented, "CLAUDE.md no longer states a pytest invocation this can read")
+        documented = documented_pytest_paths((REPO_ROOT / "docs/DEVELOPMENT.md").read_text(encoding="utf-8"))
+        self.assertTrue(documented, "Development reference no longer states a pytest invocation this can read")
         files = _repo_test_files()
         # POSITIVE CONTROL on the walk itself: a walk that silently stopped finding files would
         # report zero orphans forever, which is the same green as a healthy repo.

@@ -102,8 +102,8 @@ class ArchitectureDocNamesRealThings(unittest.TestCase):
 
     def test_the_doc_is_linked_from_the_entry_points(self):
         """A doc nobody is routed to is a doc nobody reads. README is the operator's entry point and
-        CLAUDE.md is the agent's; the whole purpose of this file is to be found from them."""
-        for entry in ("README.md", "CLAUDE.md"):
+        AGENTS.md is the agent's; the whole purpose of this file is to be found from them."""
+        for entry in ("README.md", "AGENTS.md"):
             with self.subTest(entry=entry):
                 self.assertIn(
                     "docs/ARCHITECTURE.md", (REPO / entry).read_text(encoding="utf-8"),

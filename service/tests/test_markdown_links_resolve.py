@@ -45,6 +45,8 @@ def test_the_scan_finds_the_files_it_claims_to_scan():
     assert len(files) > 100, f"implausibly few markdown files: {len(files)}"
     assert "README.md" in files
     assert "CLAUDE.md" in files
+    assert "AGENTS.md" in files
+    assert "docs/DEVELOPMENT.md" in files
 
 
 def test_the_link_pattern_can_say_both_yes_and_no(tmp_path):
@@ -63,6 +65,31 @@ def test_the_link_pattern_can_say_both_yes_and_no(tmp_path):
     assert dead_links_in("[mail](mailto:someone@example.com)", doc) == []
     # A fragment on a real file is still that file.
     assert dead_links_in("[section](exists.md#part)", doc) == []
+
+
+def test_working_rules_section_links_resolve():
+    targets = {REPO / "AGENTS.md", REPO / "docs/DEVELOPMENT.md"}
+    sections = {
+        path: {
+            re.sub(r"[^\w -]", "", title.lower()).replace(" ", "-")
+            for title in re.findall(r"^#{1,6} (.+)$", path.read_text(encoding="utf-8"), re.M)
+        }
+        for path in targets
+    }
+    broken = []
+    seen = set()
+    for name in tracked_markdown():
+        doc = REPO / name
+        text = doc.read_text(encoding="utf-8", errors="replace")
+        for relative, fragment in re.findall(r"\]\((?!https?:)([^)#\s]+\.md)#([^\s)]+)\)", text):
+            target = (doc.parent / relative).resolve()
+            if target not in sections:
+                continue
+            seen.add(target)
+            if fragment not in sections[target]:
+                broken.append(f"{name} -> {relative}#{fragment}")
+    assert seen == targets, "the scan must reach links into both working-rules documents"
+    assert not broken, broken
 
 
 def test_every_relative_link_in_tracked_markdown_resolves():

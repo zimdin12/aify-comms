@@ -1,11 +1,9 @@
-"""CLAUDE.md's doctor table names exactly the checks the doctor emits.
+"""The development reference's doctor table names exactly the checks the doctor emits.
 
-WHY THIS ONE EARNS A GATE, when most doc drift does not. CLAUDE.md loads into every Claude Code
-session on this repo, so a wrong row there is paid on every session — the same argument that justifies
-gating skill tool names. And `aify-comms doctor` is the tool this repo tells everyone to trust instead
-of assuming a deploy worked, so its map being wrong is worse than most maps being wrong.
+The shared working rules send agents here when they need to verify a deployment. The table must
+explain exactly what the doctor reports.
 
-The failure has happened here. CLAUDE.md records `bridge-current` vanishing from the output entirely —
+The failure has happened here. the development reference records `bridge-current` vanishing from the output entirely —
 "not a skip, not a failure, absent. An operator counting checks saw ten" — which is a check that the
 documentation promised and the run did not produce. This compares the two sets directly.
 
@@ -26,7 +24,7 @@ from pathlib import Path
 from doctor_sources import doctor_source_text
 
 ROOT = Path(__file__).resolve().parents[2]
-CLAUDE_MD = ROOT / "CLAUDE.md"
+DOCTOR_DOC = ROOT / "docs/DEVELOPMENT.md"
 
 #: How a check reports itself. Ids arrive as the first argument to these reporters.
 REPORTERS = ("add", "skip", "ok", "fail", "warn")
@@ -42,7 +40,7 @@ def emitted_check_ids() -> set[str]:
 
 def documented_check_ids() -> set[str]:
     """The first column of the doc's check table -- a row whose first cell is a backticked id."""
-    return set(re.findall(r"^\|\s*`([a-z][a-z0-9-]{2,30})`\s*\|", CLAUDE_MD.read_text(encoding="utf-8"), re.M))
+    return set(re.findall(r"^\|\s*`([a-z][a-z0-9-]{2,30})`\s*\|", DOCTOR_DOC.read_text(encoding="utf-8"), re.M))
 
 
 class TheDoctorTableListsTheRealChecks(unittest.TestCase):
@@ -62,7 +60,7 @@ class TheDoctorTableListsTheRealChecks(unittest.TestCase):
         missing = sorted(documented_check_ids() - emitted_check_ids())
         self.assertEqual(
             missing, [],
-            "CLAUDE.md documents these checks and the doctor no longer emits them, so an operator "
+            "the development reference documents these checks and the doctor no longer emits them, so an operator "
             "counting rows will wait for output that never comes: " + ", ".join(missing),
         )
 
@@ -70,7 +68,7 @@ class TheDoctorTableListsTheRealChecks(unittest.TestCase):
         undocumented = sorted(emitted_check_ids() - documented_check_ids())
         self.assertEqual(
             undocumented, [],
-            "the doctor emits these and CLAUDE.md's table explains none of them, so a red row arrives "
+            "the doctor emits these and the development reference's table explains none of them, so a red row arrives "
             "with no account of what it caught: " + ", ".join(undocumented),
         )
 

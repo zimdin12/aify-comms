@@ -2,7 +2,7 @@
 
 **What this file is.** How aify-comms is built, for someone (human or agent) about to change it.
 [DECISIONS.md](../DECISIONS.md) holds the *why* for individual non-obvious choices,
-[CLAUDE.md](../CLAUDE.md) the working rules for editing the repo, and
+[AGENTS.md](../AGENTS.md) the working rules for editing the repo, and
 [KNOWN_ISSUES.md](../KNOWN_ISSUES.md) what is known-broken. [ARCHITECTURE_PLAN.md](archive/ARCHITECTURE_PLAN.md)
 is a proposal from before the service existed; where it disagrees with this file, this file and the
 code win.
@@ -49,7 +49,7 @@ is a row, liveness is a process.
 **Editing the wrong tier is silent.** A container rebuild does nothing for `mcp/stdio/`, and
 `install.sh` does nothing for a bridge already running: it copies files into `~/.aify-comms/`, and
 every running agent keeps executing the copy it loaded at boot. `aify-comms doctor` exists because
-each of these paths fails without an error; see CLAUDE.md, "Verify a change took effect".
+each of these paths fails without an error; see [Verify a change took effect](DEVELOPMENT.md#verify-a-change-took-effect-aify-comms-doctor).
 
 **`aify-comms` is a verifier and starts nothing.** `doctor`, `--check`, `--version` and `--help`
 answer; anything else exits 2 and names aify-env. aify-env is the host tier and the only spawner, so
@@ -217,7 +217,7 @@ Each row is a rule you can break without any obvious symptom, followed by what w
 `oversized-allowlist.json` to turn a red test green is the move the gate exists to stop; it is a
 reviewer decision, not a fix.
 
-**The suites and how to run them are in CLAUDE.md, "Testing a change".** `node --check` only
+**See [Testing a change](DEVELOPMENT.md#testing-a-change) for the suite commands.** `node --check` only
 *parses*: it has passed on a module that referenced an undefined name and threw on its first real
 call.
 

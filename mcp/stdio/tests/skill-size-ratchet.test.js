@@ -111,6 +111,22 @@ const CEILINGS = {
 const ALWAYS_LOADED_LIMIT = 16_000;
 const isAlwaysLoaded = (rel) => rel.endsWith("/SKILL.md");
 
+// These root instructions also enter context automatically. Count with normalized newlines so
+// checkout policy cannot change the measured ceiling.
+const rootContext = (name) => readFileSync(path.join(REPO, name), "utf8").replace(/\r\n/g, "\n");
+const ROOT_CONTEXT_CEILINGS = { "AGENTS.md": 6_841, "CLAUDE.md": 139 };
+
+test("root context stays within its measured ceilings and hard limit", () => {
+  for (const [name, ceiling] of Object.entries(ROOT_CONTEXT_CEILINGS)) {
+    assert.ok(ceiling <= ALWAYS_LOADED_LIMIT, `${name} exceeds the always-loaded limit`);
+    assert.equal(rootContext(name).length, ceiling, `${name}: shrink the file or lower a slack ceiling`);
+  }
+});
+
+test("Claude imports the shared rules and adds only its bounded harness note", () => {
+  assert.match(rootContext("CLAUDE.md"), /^@AGENTS\.md\n\n## Claude Code\n\n[^\n]+\n$/);
+});
+
 function skillFiles(dir = SKILLS, acc = []) {
   for (const entry of readdirSync(dir)) {
     const full = path.join(dir, entry);

@@ -4,7 +4,7 @@ Most of `docs/` is a **record of work already finished**; a smaller part is **re
 do work now**. This index tells them apart. Nothing is deleted for being history: a finished-work
 record is evidence, and this project argues from evidence. It just needs a label.
 
-**How each file was placed:** its last commit date, whether an entry point (`README.md`, `CLAUDE.md`,
+**How each file was placed:** its last commit date, whether an entry point (`README.md`, `AGENTS.md`,
 `docs/ARCHITECTURE.md`) links it, and what its own first heading claims to be. Where those disagree
 the file is listed as UNCLASSIFIED rather than guessed at.
 
@@ -15,6 +15,7 @@ the file is listed as UNCLASSIFIED rather than guessed at.
 | file | what it answers |
 |---|---|
 | [`ARCHITECTURE.md`](ARCHITECTURE.md) | How it is built: the tiers and what reloads each, the service layering, the message-to-work path, and the layer rules with their gates. |
+| [`DEVELOPMENT.md`](DEVELOPMENT.md) | Deployment, versioning, doctor checks, tests and runtime contracts. Open the section that matches your change. |
 | [`TARGET_ARCHITECTURE.md`](TARGET_ARCHITECTURE.md) | The shape it is heading for, as the operator specified it. Anything disagreeing with this is the thing that is wrong. |
 | [`AGENT_GUIDE.md`](AGENT_GUIDE.md) · [`COMMUNICATION_GUIDE.md`](COMMUNICATION_GUIDE.md) | Using the thing as an agent. |
 | [`SESSION_MODEL.md`](SESSION_MODEL.md) | What a session, an agent and a handle actually are. Read before any lifecycle work. |

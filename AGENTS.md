@@ -1,164 +1,54 @@
-# aify-comms — Codex project notes
+# aify-comms working rules
 
-This repo is `aify-comms`. The product is a dashboard-driven headless agent control plane: run aify-env
-on each host, spawn persistent managed agents into selected workspaces, chat with agents and channels,
-monitor tracked work, and stop/restart/reset sessions without requiring manual `comms_register` from
-dashboard-spawned agents.
+This repo owns messaging, channels, dispatch and the agent dashboard. Keep those APIs stable. A run is an execution attempt attached to a message, not a second message type. Keep the dashboard the normal control surface: select an environment and workspace, start an agent, chat, inspect evidence and control sessions. Use inspectors for IDs, JSON and logs, not the primary view. Show cost and token data only where the adapter can report it.
 
-## Primary Documents
+## Primary entry points
 
-**Three repos, one stack.** This one owns messaging, dispatch and sessions;
-[aify-wrapper](https://github.com/zimdin12/aify-wrapper) owns the launchers and arrives here as a
-pinned npm dependency; [aify-env](https://github.com/zimdin12/aify-env) owns processes and terminals on
-a host and is the only spawner. Which concern lives where is
-[docs/AIFY_ENV_BOUNDARY.md](docs/AIFY_ENV_BOUNDARY.md).
+- [Architecture](docs/ARCHITECTURE.md): tiers, message-to-work path and the tests for the service layer rules. Read it before changing code.
+- [README](README.md), [target architecture](docs/TARGET_ARCHITECTURE.md) and [install guide](docs/INSTALL_ONBOARDING.md): usage, intended layout and operator procedures. Follow the [docs index](docs/README.md) to the per-runtime guides.
+- [Development reference](docs/DEVELOPMENT.md): repo layout, release steps, doctor checks, suite commands and runtime matrices. Open the relevant section when building, verifying or changing a harness.
+- [Session model](docs/SESSION_MODEL.md) and [operating modes](docs/OPERATING_MODES.md): managed backing, ownership and recovery.
+- [Decisions](DECISIONS.md) and [known issues](KNOWN_ISSUES.md): rationale and open limits. Dated notes live in [the archive](docs/archive/CLAUDE-history.md).
+- [Comms skill](.agents/skills/aify-comms/SKILL.md) and [debug skill](.agents/skills/aify-comms-debug/SKILL.md): messaging and troubleshooting. Use the debug skill before lifecycle or interruption work.
 
-This file stays high-level. Anything with a number in it (suite counts, file sizes, which gate fails
-on what, the release recipe) lives in [CLAUDE.md](CLAUDE.md). Read that before changing code; read this
-for what the product is trying to be.
+## Three repos, one product
 
-- [README.md](README.md) — repo overview, install and day-to-day use.
-- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — how it is built: the tiers, the service layering, the message-to-work path, and the layer rules with their gates.
-- [docs/TARGET_ARCHITECTURE.md](docs/TARGET_ARCHITECTURE.md) — the shape it is heading for, as the operator specified it.
-- [docs/SESSION_MODEL.md](docs/SESSION_MODEL.md) — backed managed-warm sessions and recovery rules.
-- [docs/OPERATING_MODES.md](docs/OPERATING_MODES.md) — managed and resident agents, delivery per runtime, runtime settings.
-- [docs/README.md](docs/README.md) — the index of `docs/`: which documents describe the system now and which are records of finished work.
+Comms stores records and routes work. [aify-env](https://github.com/zimdin12/aify-env) owns processes, PTYs, state and busy; it is the only spawner. [aify-wrapper](https://github.com/zimdin12/aify-wrapper) owns launchers and is a pinned dependency. See the [Env boundary](docs/AIFY_ENV_BOUNDARY.md). Keep **one uvicorn worker**: several tables are mirrored in process memory ([state inventory](docs/ARCHITECTURE.md#where-state-lives-and-the-constraint-that-follows)). Starting or restarting aify-env is the operator's action: a new process supersedes the old one and reaps its managed workers. Check with `aify-env doctor`, not a bare launch. Keep `.env` out of Git.
 
-## Current Product Thesis
+## Developing on this repo
 
-The user should be able to:
+| Changed | What makes it live |
+|---|---|
+| `service/`, `mcp/` outside `mcp/stdio/`, or `config/` | Stamp first (`bash scripts/stamp.sh`), then rebuild the service. Read back the running build. |
+| `mcp/stdio/` | Run `install.sh --client <runtime>` and relaunch each affected `*-aify` agent. The bridge runs from its installed native copy, not this checkout; a container rebuild cannot update it. |
+| Skills | Guided: push, rebuild the service at that commit, then run the installer so Env places the stamped revision. Standalone: move an existing tree aside before running `--standalone`. |
+| `install.sh` | Re-run the installer. |
+| Docs | No deployment. |
 
-- open the dashboard
-- see connected environments such as WSL, Windows, Linux host, Docker, or remote machines
-- spawn Claude/Codex/Hermes agents into a chosen environment and workspace
-- have spawned agents auto-register with stable identity/session metadata
-- have managed-warm agents backed by stored spawn spec, workspace, transcript/memory, runtime handles when available, and recovery policy
-- message agents in direct chats, group chats, and channels
-- watch run state, handoff state, session health, and available runtime output; token/cost telemetry should appear only when an adapter exposes it honestly
-- stop, restart, or resume agents from the dashboard
+These are rollout dependencies, not permission to install, rebuild, relaunch or tag. `AIFY_HOME` overrides the bridge root only with `--standalone`. Changes in `mcp/` must respect the container/host boundary checked by `test_service_runtime_boundary.py`. Keep Codex thread `cwd` in forward slashes on Windows; `thread/resume` otherwise fails. Re-registration refreshes agent state except `description`.
 
-Manual registration remains available for debugging and compatibility, but it is not the normal workflow.
+## Versioning
 
-## Developing
+Use `scripts/bump-version.sh` to change the one `VERSION` and its generated copies. Stamp before building. Keep `SERVICE_VERSION` out of `.env` and build identity out of `config/service.json`; config must not override the stamp. Before a release, follow the [release checks](docs/DEVELOPMENT.md#versioning) and verify the deployed and installed versions. Tag only with approval.
 
-```bash
-git status --short
-bash scripts/stamp.sh && docker compose up -d --build
-curl http://localhost:8800/health
-aify-comms doctor
-```
+## Verify a change took effect: aify-comms doctor
 
-Changes under `service/`, `mcp/` (except `mcp/stdio/`) and `config/` need a container rebuild. Changes
-under `mcp/stdio/` need `install.sh` re-run and the affected agent relaunched. Restarting aify-env is
-the operator's action: a second one supersedes the first and reaps its workers.
+Use `aify-comms doctor` to read back running service, installed bridge and running bridge. A healthy endpoint or installer exit 0 proves neither. `--json` distinguishes failed, skipped and unknown; a skip is not a pass and missing evidence fails `--strict`. Read the [doctor check table](docs/DEVELOPMENT.md#verify-a-change-took-effect-aify-comms-doctor) before diagnosing a named row. Wrapper and host checks belong to `aify-wrapper-check` and `aify-env doctor` respectively.
 
-## Engineering Constraints
+## Testing a change
 
-- Keep existing `aify-comms` message/channel/dispatch APIs working while adding lifecycle features.
-- Do not create a second message concept. Dispatch/run state attaches to messages.
-- Environments are first-class. The service container never spawns a process itself: aify-env on the target host claims each spawn request and runs it.
-- Spawning must be auditable: every spawned agent needs an environment ID, workspace, runtime, command/profile, process/session handle, lifecycle status, and owner.
-- Managed warm is the default teammate mode. Resident is for human-open CLI sessions like `codex-aify`, `claude-aify`, and `hermes-aify`. Pi is deprecated and managed OpenCode is unsupported; their resident registrations are presence/debug metadata only.
-- Persistent/backed does not imply CLI-attachable. Use capability flags.
-- Prefer adapters over hardcoded CLI assumptions. `claude -p`, `codex exec`, and similar flags can change; encapsulate them behind runtime adapter modules and tests.
-- Dashboard should be usable without reading docs: visible env selector, spawn form, agent list, chat, channels, worker/session controls, and clear run/session evidence.
-- Dashboard should be a real web application, not a raw operational table. Use compact primary views plus inspectors/drawers for IDs, logs, JSON, and long text.
+Use the [suite commands](docs/DEVELOPMENT.md#testing-a-change). Run the whole Python suite for service changes (`python -m pytest service/tests scripts/tests -q -n 8 --dist loadfile`) and include cross-tree readers. Use `npm test` for Env or Wrapper. For bridge or dashboard export changes, also run `mcp/stdio/tests/every-export-is-named-by-a-test.test.js`. `node --check` only parses. Strip inherited agent/Herdr variables for standalone tests, keep fixtures off the live host and report all skips. See the reference for sibling checkout paths and Windows test triage.
+
+### The 1000-line gate
+
+No product `.py`, `.js` or `.mjs` file reaches 1000 lines. `test_no_new_oversized_source_file.py` excludes tests and fixtures; the allowlist is empty and changing it belongs to review, not the fix. `install.sh` and `service/new_dashboard/styles.css` have separate measured ceilings in `no-unwatched-oversized-file.test.js`. Keep ceilings honest as files shrink. Take out a coherent subject and measure the receiving file too.
+
+## Writing a skill
+
+Keep the `.claude/skills/aify-comms*` and `.agents/skills/aify-comms*` mirrors byte-identical (`test_skill_mirror_parity.py`). `skill-size-ratchet.test.js` holds every skill file to its measured size: when it shrinks, lower the ceiling in the same patch. Always-loaded `SKILL.md` files have a hard limit of 16,000 characters. Put shared steps inline and conditional detail behind precise pointers. Keep each line that changes a decision, not a duplicate of another source. See [writing skills](docs/SKILLS.md).
 
 ## Runtime symmetry
 
-Adding or changing a harness follows two principles. Full rationale + per-runtime detail:
-[docs/superpowers/specs/2026-05-30-runtime-symmetry-and-session-governance-design.md](docs/superpowers/specs/2026-05-30-runtime-symmetry-and-session-governance-design.md).
+Prefer capability flags to runtime-name branches. The triad is adapter, controller or delivery sidecar, and service runtime class. Explain necessary deviations with `// ASYMMETRY(<runtime>): <why>` and run `adapter-contract-symmetry.test.js`; fix the adapter rather than weakening the contract. See [the realization matrix and lifecycle verbs](docs/DEVELOPMENT.md#runtime-symmetry) for the cases that differ.
 
-- **P1 — Symmetry is the default.** Every harness realizes the SAME triad and behavior
-  falls out. Code paths branch on **capabilities**, never on `if runtime == "x"`. Adding a
-  harness = implement the triad. The registry-driven symmetry-guard test
-  (`mcp/stdio/tests/adapter-contract-symmetry.test.js`) iterates every registered adapter and
-  fails loudly if one omits a contract method.
-- **P2 — Asymmetries are explicit and justified.** Where a runtime genuinely cannot be
-  symmetric, express it as a capability flag **and** carry a `// ASYMMETRY(<runtime>): <why>`
-  comment at the deviation. No silent special-casing.
-
-### The triad
-
-| Layer | File | Responsibility (symmetric across runtimes) |
-|------|------|--------------------------------------------|
-| **Adapter** (bridge) | `mcp/stdio/adapters/<rt>.js` | Capability flags (`supportsManaged/Resident/Interrupt/Steering`), `discoverSessionId()`, `sessionIdSource ∈ {pinned, captured, resume}`, `resumeCommand(sessionId)`, diagnostic env. |
-| **Controller / delivery** (bridge) | `mcp/stdio/controllers/<rt>-*.js` (+ a `*-channel.js` sidecar for channel runtimes) | Deliver a dispatched run to the agent and surface the reply. Two shapes: **sidecar-channel** (claude, hermes) and **controller** (codex). |
-| **Runtime class** (service) | `service/runtimes/<rt>.py` | Server-side execution-mode resolution, status/deliverability inputs, channel-enabled flag, resume-command metadata for the dashboard. |
-
-### Realization matrix (symmetry + documented asymmetries)
-
-| Concern | claude | hermes | codex |
-|--------|--------|--------|-------|
-| Session id source | `captured` (SessionStart hook) | `captured` (native session id via active-session file, stored as the handle) | `resume` |
-| Delivery shape | sidecar-channel | gateway-host (WS tui_gateway) | controller |
-| Reply author | agent self (`comms_send` + `inReplyTo`) | agent self (`comms_send`) | agent self |
-| Owns its own process | process per agent | `ASYMMETRY(hermes)`: hidden `hermes dashboard` gateway host (embedded chat via `HERMES_DASHBOARD_TUI=1`, `HERMES_YOLO_MODE=1` so gateway-hosted turns never prompt) + a visible `hermes --tui` PTY resuming the agent's real native session, rendered in the dashboard console | process per agent |
-| Wake mechanism | in-process MCP server-push | `ASYMMETRY(hermes)`: `hermes-managed-host.js` finds the real session in `session.active_list`, uses WS `prompt.submit` when idle and native `session.steer` for ordinary busy sends; explicit queue and a 4009 submit race wait for turn-end | controller inject |
-| Advertised mid-turn steering | yes | yes — ordinary busy sends use native `session.steer`; explicit queue waits for turn-end | yes |
-| Can be force-pinned | `ASYMMETRY(claude)`: mints its own id → `captured` not `pinned`; we capture+resume+guard | no — `captured` like claude: hermes uses its own native session id | partial (resume id) |
-
-Pi (deprecated) follows the codex column. Shrink the asymmetry column over time.
-
-### Session lifecycle verbs
-
-| Verb | Meaning |
-|------|---------|
-| Spawn | Create a fresh managed backing (no resume). |
-| Stop | Halt the running backing; keep spec/handle/identity. Reversible via Restart. |
-| Restart | Re-spawn and RESUME native context (`resume_policy=native_first`; carries `session_handle`). |
-| Reset (fresh context) | Re-spawn discarding native handle/state (`resume_policy=fresh_context`; the route action is `recreate`). |
-| Resume wake | Re-enable wake/dispatch for a stopped RESIDENT agent — `POST /agents/{id}/control` action=`resume` (no spawn). |
-| CLI takeover (API only, no dashboard button) | `cli_takeover` hands an UNDEFINED agent's session to the terminal: its `*-aify` launcher then registers and drives it. Restart is refused for an agent no host defines, so there is no return to managed without a definition. A defined agent's takeover is refused (409): flip its definition to resident in aify-env. |
-| Switch managed/resident | Ownership flip (see below). |
-| Edit… → Native session handle | Operator repair of the native resume target. |
-| Interrupt / Steer | Run-level control. |
-| Remove | Tombstone the identity. |
-| Forget environment | Hide an offline environment; identities, chats and records remain. |
-
-`POST /sessions/{id}/control` accepts exactly `restart`, `recreate`, `stop` and `cli_takeover`.
-
-### resident↔managed switch + session display status
-
-- **Full-duplex (both modes):** claude-code, codex, hermes. **Managed-only** (resident =
-  presence/debug metadata, not live-wakeable): pi, opencode. `managed→resident` is
-  **rejected** for them (`switch_agent_session_mode` guards on the adapter's
-  `supports_resident`; the dashboard hides their "Switch to resident" button).
-- **`resident→managed` carries the native `session_handle`** into the coldstart spawn, so the
-  managed worker resumes the same codex thread / hermes session / claude transcript instead
-  of starting fresh. Per-agent chat always carries over (keyed per agent). Binding a handle
-  another live agent already owns warns.
-- **Session display status is DERIVED from live truth** (`_compute_session_display_status`),
-  exactly like the agent dot: managed keys on the live `terminal_sessions` row, resident on a
-  fresh non-superseded bridge. The stored `agent_sessions.status`/`terminal_status` is a cache,
-  never the display source. One canonical `LIVE_SESSION_STATUSES`, one `_agent_liveness`
-  predicate.
-
-### Agent status
-
-The operator-facing status vocabulary, with what each state means and the normal action, is the
-table in [.claude/skills/aify-comms/references/operations.md](.claude/skills/aify-comms/references/operations.md)
-("Status Meanings"); `VALID_STATUSES` in `service/status_vocabulary.py` is the code's list. Status is
-proof-based and never time-decayed.
-
-Since the 0.9.8 switch, aify-env owns agent state and turn busy. Comms mirrors the host publications
-and serves an operational view with its own dispatch facts. It checks report freshness, not turn
-age. `_LIVE_STATE_CACHE` caches the served view. See the
-[single-worker constraint](docs/ARCHITECTURE.md#where-state-lives-and-the-constraint-that-follows).
-How the word is decided, and what to check when it is wrong:
-`.claude/skills/aify-comms-debug/references/status-model.md`.
-
-A resident bridge POSTs `/agents/{id}/resident-lost` on clean exit, so it drops to `stopped`
-without waiting out the resident lease (a crash is caught when the lease goes silent → `offline`).
-A **managed** agent hitting that same endpoint returns to `available` (cold-startable), not
-`stopped`.
-
-### Adding a new harness
-
-Implement the triad (adapter + controller/delivery + runtime class), advertise honest
-capability flags, mark any deviation with `// ASYMMETRY(<rt>): <why>`, and make
-`adapter-contract-symmetry.test.js` pass — fix the adapter, not the test.
-
-## Current Implementation Bias
-
-Preserve the existing message/channel/artifact APIs and keep the dashboard as the normal control surface. New work should reduce duplicate concepts, keep environment-backed managed agents as the default teammate path, and add tests around lifecycle edge cases before changing runtime behavior.
+Use environment-backed managed-warm agents by default; resident mode is for human-open CLI sessions. Pi is deprecated and managed OpenCode is unsupported. Backed does not mean CLI-attachable; use capability flags. Manual registration is for debugging and compatibility, not the dashboard spawn path. Keep environment, workspace, runtime, command/profile, process and session handles, lifecycle status and owner auditable. Preserve native context on restart unless the operator requests a reset. Comms serves the host's state, not a new timing rule.

@@ -23,7 +23,7 @@ So the rule is not "resolve" but "do not use". A symbol survives the refactor th
 number is the thing that did not survive the last one, and grep finds a symbol in less time than it
 takes to notice a pointer has drifted.
 
-DERIVED, not listed: the population is CLAUDE.md plus every .md it links from its Primary entry points
+DERIVED, not listed: the population is AGENTS.md plus every .md it links from its Primary entry points
 section, plus every file under `.claude/skills`. A doc promoted into that list is covered the same day.
 The skills are there for a stronger reason than the entry points: a SKILL.md loads into every agent's
 context every session, so a bad pointer there is paid by every agent on every turn.
@@ -76,7 +76,7 @@ def line_count(path: Path) -> int:
 
 
 def gated_docs() -> list[Path]:
-    """CLAUDE.md, every .md it links from Primary entry points, and every always-loaded skill file.
+    """Both root context files, AGENTS.md's entry points, and every skill document.
 
     The skills are in the population for a stronger reason than the entry points are. A SKILL.md is not
     read on demand: it loads into every agent's context every session, so a dead pointer there is paid
@@ -86,12 +86,12 @@ def gated_docs() -> list[Path]:
     gated as such by test_skill_mirror_parity, so checking one checks both -- and fixing one without the
     other reddens that gate rather than passing quietly.
     """
-    claude = REPO / "CLAUDE.md"
-    text = claude.read_text(encoding="utf-8", errors="replace")
+    agents = REPO / "AGENTS.md"
+    text = agents.read_text(encoding="utf-8", errors="replace")
     section = text.split("## Primary entry points", 1)
-    assert len(section) == 2, "CLAUDE.md no longer has a Primary entry points section"
+    assert len(section) == 2, "AGENTS.md no longer has a Primary entry points section"
     body = section[1].split("\n## ", 1)[0]
-    docs = [claude]
+    docs = [agents, REPO / "CLAUDE.md"]
     for match in re.finditer(r"\]\(([^)]+\.md)\)", body):
         candidate = REPO / match.group(1)
         if candidate.is_file():
@@ -106,7 +106,7 @@ class ProseLinePointersResolve(unittest.TestCase):
         docs = gated_docs()
         self.assertGreaterEqual(len(docs), 5, f"only {len(docs)} docs gated; the parse probably broke")
         names = {d.name for d in docs}
-        for expected in ("CLAUDE.md", "DECISIONS.md", "KNOWN_ISSUES.md"):
+        for expected in ("AGENTS.md", "CLAUDE.md", "DEVELOPMENT.md", "DECISIONS.md", "KNOWN_ISSUES.md"):
             self.assertIn(expected, names, f"{expected} dropped out of the gated set")
 
     def test_no_doc_an_agent_must_trust_cites_a_line_number(self):

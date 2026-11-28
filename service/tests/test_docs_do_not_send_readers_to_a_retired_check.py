@@ -142,22 +142,22 @@ def test_every_doc_line_naming_a_moved_check_names_its_new_owner():
 # ── The other direction: a check that exists and is documented nowhere ────────────────
 #
 # The rule above catches a doc naming a check that MOVED. It says nothing about a check that arrived
-# and was never written down, which is the quieter half: `skills-installed` shipped and CLAUDE.md's
+# and was never written down, which is the quieter half: `skills-installed` shipped and the development reference's
 # doctor table listed the other seven for months. Nobody looking at the table would know to run it,
 # and nobody reading the report would know the row was supposed to be there.
 #
 # The table is the reference an agent working on this repo reads, so it is the one held to the full
 # set. Other documents mention whichever checks their subject needs.
-DOCTOR_TABLE_DOC = ROOT / "CLAUDE.md"
+DOCTOR_TABLE_DOC = ROOT / "docs/DEVELOPMENT.md"
 
 
 def documented_check_ids() -> set[str]:
-    """The ids in CLAUDE.md's `| check | catches |` table."""
+    """The ids in the development reference's `| check | catches |` table."""
     lines = DOCTOR_TABLE_DOC.read_text(encoding="utf-8").splitlines()
     try:
         start = next(i for i, line in enumerate(lines) if line.startswith("| check | catches"))
     except StopIteration:  # pragma: no cover - the table is the subject of this test
-        raise AssertionError("CLAUDE.md no longer has a doctor table; this test is measuring nothing")
+        raise AssertionError("the development reference no longer has a doctor table; this test is measuring nothing")
     found = set()
     for line in lines[start + 1:]:
         if not line.startswith("|"):
@@ -177,4 +177,4 @@ def test_the_table_lists_no_check_the_doctor_does_not_run():
     """How the four moved checks lingered in that table. The other direction -- every emitted check
     is in the table -- is `test_the_doctor_table_lists_the_real_checks.py`."""
     phantom = documented_check_ids() - live_check_ids()
-    assert not phantom, f"CLAUDE.md's table lists checks that do not exist: {sorted(phantom)}"
+    assert not phantom, f"the development reference's table lists checks that do not exist: {sorted(phantom)}"

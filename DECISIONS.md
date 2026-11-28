@@ -560,7 +560,7 @@ keeps short-poll so one idle agent can't delay the others; (2) only the first cl
 drain-batch long-polls. `/dispatch/controls/claim` stays short-poll — it runs only DURING an
 active run (not idle volume) and governs steer/interrupt responsiveness. Activating the
 bridge half needs an `install.sh` re-run + wrapper restart (the native-copy rule). Validate
-with a two-session live round-trip (see CLAUDE.md "Testing a change").
+with a two-session live round-trip. See [Testing a change](docs/DEVELOPMENT.md#testing-a-change) for the maintained suite commands.
 
 ## Claim probes fast-fail; writes retry the lock before 503 (2026-07-01)
 
