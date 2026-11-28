@@ -15,6 +15,9 @@ RUN ln -s ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm && \
 # This Git configuration is image-local and contains no authentication material.
 RUN git config --global url.https://github.com/.insteadOf ssh://git@github.com/ && \
     git config --global --add url.https://github.com/.insteadOf git@github.com:
+# One npm cache for the image, filled by the installs below. Staging has no internet, so a fresh home's
+# offline install reads its git dependencies (aify-wrapper depends on aify-env at a commit) from here.
+ENV NPM_CONFIG_CACHE=/opt/npm-cache
 RUN test -n "$CODEX_VERSION" && test -n "$CLAUDE_VERSION" && \
     npm install --global --no-audit --no-fund \
       "@openai/codex@$CODEX_VERSION" "@anthropic-ai/claude-code@$CLAUDE_VERSION"
@@ -39,7 +42,7 @@ RUN for phase in baseline candidate; do \
       fi; \
     done
 RUN useradd --create-home --home-dir /home/staging --shell /bin/bash staging && \
-    mkdir -p /data /work && chown -R staging:staging /src /data /work
+    mkdir -p /data /work && chown -R staging:staging /src /data /work /opt/npm-cache
 ENV HOME=/home/staging
 ENV PYTHONUNBUFFERED=1
 USER staging
@@ -56,7 +59,7 @@ CMD ["python", "-m", "uvicorn", "service.main:app", "--host", "0.0.0.0", "--port
 
 FROM dependencies AS host
 USER root
-RUN printf '%s\n' 'staging ALL=(root) NOPASSWD: /usr/local/bin/node /src/candidate/wrapper/lib/channel-install.mjs prepare-policy --path /etc/claude-code/managed-settings.json' > /etc/sudoers.d/e1-policy && chmod 0440 /etc/sudoers.d/e1-policy && visudo -cf /etc/sudoers.d/e1-policy
+RUN printf '%s\n' 'staging ALL=(root) NOPASSWD: /usr/local/bin/node /home/staging/.local/lib/node_modules/aify-wrapper/lib/channel-install.mjs prepare-policy --path /etc/claude-code/managed-settings.json' > /etc/sudoers.d/e1-policy && chmod 0440 /etc/sudoers.d/e1-policy && visudo -cf /etc/sudoers.d/e1-policy
 USER staging
 ENV NPM_CONFIG_PREFIX=/home/staging/.local
 ENV PATH=/home/staging/.local/bin:$PATH

@@ -52,7 +52,9 @@ export async function run(s) {
         const path = inHost(s, host, 'command -v node && command -v npm && case ":$PATH:" in *:/home/staging/.local/bin:*) exit 1;; esac', freshEnv(home));
         s.check('fresh_codex_path_excludes_claude_prefix', path.status === 0, path);
       }
-      const prompts = [['approve comms-bridge from .* for aify-comms \\(tuple [0-9a-f]{64}\\)\\? \\[y/N\\]', 'y\n']];
+      // One prompt per artifact the service's spec carries: the bridge and the skills package.
+      const prompts = ['comms-bridge', 'comms-skills'].map(artifact =>
+        [`approve ${artifact} from .* for aify-comms \\(tuple [0-9a-f]{64}\\)\\? \\[y/N\\]`, 'y\n']);
       if (client === 'claude') prompts.push(['prepare only the channel policy with .*prepare-policy.*\\? \\[y/N\\]', 'y\n']);
       const installed = inHost(s, host, `mkdir -p "$HOME"; test ! -e "$HOME/.aify" && test ! -e "$HOME/.aify-comms" && python3 -I /work/tty-consent.py '${JSON.stringify(prompts)}' bash -c 'cd /src/candidate/comms && exec bash install.sh --client ${client} http://service:8800'`, freshEnv(home));
       s.save(`fresh-install-${client}.json`, installed);
