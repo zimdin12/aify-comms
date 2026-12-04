@@ -119,11 +119,11 @@ run is the authority, and a very different number means a wrong invocation befor
 else.
 
 ```bash
-python -m pytest service/tests scripts/tests -q -n 8 --dist loadfile # 5226 passed, 24 skipped
-cd mcp/stdio && node tests/run-all.mjs                 # 354 suites
-cd service/new_dashboard && node --test *.test.mjs     # 1989 tests
-cd ~/projects/aify-wrapper && npm test                 # 1179 tests, 65 skipped
-cd ~/projects/aify-env && npm test                     # 3050 tests, 4 skipped
+python -m pytest service/tests scripts/tests -q -n 8 --dist loadfile # 5268 passed, 34 skipped
+cd mcp/stdio && node tests/run-all.mjs                 # 367 suites
+cd service/new_dashboard && node --test *.test.mjs     # 2006 tests
+cd ~/projects/aify-wrapper && npm test                 # 2205 tests, 18 skipped
+cd ~/projects/aify-env && npm test                     # 4908 tests, 9 skipped
 ```
 
 - **Pi:** Tests for this deprecated runtime are off by default. Set `AIFY_TEST_DEPRECATED=pi` to run them.
