@@ -16,8 +16,8 @@ const publisher = new AgentStatePublisher({ machineId: 'test-host', instance: 'f
   incarnationId: 'fixture-boot', reportEveryMs: 60_000 });
 const publish = () => publisher.snapshot({ complete: true, inputs: {}, agents: [host.current('initial-hermes', given)] }).body;
 const fresh = publish();
-host.applyEvent({ agentId: 'initial-hermes', lifetime, kind: 'turn-start', firedAtUs: now - 2 });
+await host.applyEvent({ agentId: 'initial-hermes', lifetime, kind: 'turn-start', firedAtUs: now - 2 });
 const busy = publish();
-host.applyEvent({ agentId: 'initial-hermes', lifetime, kind: 'turn-end', firedAtUs: now - 1 });
+await host.applyEvent({ agentId: 'initial-hermes', lifetime, kind: 'turn-end', firedAtUs: now - 1 });
 const closed = publish();
 process.stdout.write(JSON.stringify({ fresh, busy, closed }));

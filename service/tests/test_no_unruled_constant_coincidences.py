@@ -32,6 +32,9 @@ already ruled below. A new group fails until someone decides which kind it is.
 from __future__ import annotations
 
 import ast
+import os
+import subprocess
+import tempfile
 import unittest
 from collections import defaultdict
 from pathlib import Path
@@ -66,15 +69,13 @@ RULINGS = {
 MIN_ELEMENTS = 3
 
 
-def _product_sources():
-    for base in ("service", "mcp"):
-        root = REPO / base
-        if not root.exists():
-            continue
-        for path in sorted(root.rglob("*.py")):
-            if "__pycache__" in path.parts or "tests" in path.parts:
-                continue
-            yield path
+def _product_sources(repo: Path):
+    # The index, not the directory contents, defines the product. npm installs Python files too.
+    names = subprocess.check_output(["git", "ls-files", "--cached", "-z", "--", "service", "mcp"], cwd=repo)
+    for name in names.split(b"\0"):
+        path = Path(os.fsdecode(name))
+        if path.suffix == ".py" and "__pycache__" not in path.parts and "tests" not in path.parts:
+            yield repo / path
 
 
 def _literal(node: ast.AST):
@@ -90,15 +91,15 @@ def _literal(node: ast.AST):
     return frozenset(value)
 
 
-def constant_groups() -> dict[frozenset, list[tuple[str, str, int]]]:
+def constant_groups(repo: Path = REPO) -> dict[frozenset, list[tuple[str, str, int]]]:
     """{value: [(module, name, line)]} for every top-level collection constant."""
     groups: dict[frozenset, list[tuple[str, str, int]]] = defaultdict(list)
-    for path in _product_sources():
+    for path in _product_sources(repo):
         try:
             tree = ast.parse(path.read_text(encoding="utf-8", errors="replace"))
         except SyntaxError:  # pragma: no cover - another test's failure
             continue
-        relative = path.relative_to(REPO).as_posix()
+        relative = path.relative_to(repo).as_posix()
         for node in tree.body:
             # BOTH binding forms. Walking `ast.Assign` alone missed `X: frozenset[str] = {...}`, and
             # the annotated form is not rare here — twelve module-level collection constants use it,
@@ -127,10 +128,10 @@ def holders(places: list[tuple[str, str, int]]) -> set[str]:
     return {f"{module}:{name}" for module, name, _ in places}
 
 
-def unruled() -> list[tuple[frozenset, list[tuple[str, str, int]]]]:
+def unruled(repo: Path = REPO) -> list[tuple[frozenset, list[tuple[str, str, int]]]]:
     """Cross-module value groups that no ruling covers, INCLUDING ones whose holders have changed."""
     out = []
-    for value, places in constant_groups().items():
+    for value, places in constant_groups(repo).items():
         if len({module for module, _, _ in places}) < 2:
             continue
         ruled = RULINGS.get(value)
@@ -204,6 +205,33 @@ class NoUnruledConstantCoincidencesTests(unittest.TestCase):
         joined = [(h.split(":")[0], h.split(":")[1], 1) for h in recorded]
         joined.append(("service/some_new_module.py", "_COPIED_STATUSES", 1))
         self.assertNotEqual(recorded, holders(joined), "a new holder must change the holder set")
+
+    def test_tracked_coincidences_are_reported_but_installed_dependencies_are_not(self):
+        value = frozenset({"first", "second", "third"})
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+
+            def git(*args):
+                return subprocess.check_output(["git", *args], cwd=repo)
+
+            git("init", "--quiet", "--template=")
+            (repo / ".gitignore").write_text("node_modules/\n", encoding="utf-8")
+            declarations = {
+                "service/first.py": "FIRST = {'first', 'second', 'third'}\n",
+                "mcp/second.py": "SECOND = {'third', 'second', 'first'}\n",
+                "mcp/stdio/node_modules/dependency/third.py": "THIRD = {'first', 'third', 'second'}\n",
+            }
+            for name, body in declarations.items():
+                file = repo / name
+                file.parent.mkdir(parents=True, exist_ok=True)
+                file.write_text(body, encoding="utf-8")
+            git("add", "--", "service/first.py")
+            self.assertEqual([], unruled(repo), "installed and untracked copies must not count")
+            git("add", "--", "mcp/second.py")
+            self.assertEqual(
+                [(value, [("mcp/second.py", "SECOND", 1), ("service/first.py", "FIRST", 1)])],
+                unruled(repo),
+            )
 
     def test_the_detector_reports_a_SYNTHETIC_coincidence(self):
         """Scanning a clean tree can never prove the rule fires. A broken detector looks identical."""

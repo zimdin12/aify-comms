@@ -132,7 +132,7 @@ async function envServer(receive = () => ({ status: 200, body: {} })) {
     for await (const chunk of req) text += chunk;
     const body = JSON.parse(text);
     requests.push({ url: req.url, headers: req.headers, body });
-    const result = receive(body);
+    const result = await receive(body);
     res.writeHead(result.status, { "content-type": "application/json", ...(result.headers || {}) });
     res.end(JSON.stringify(result.body));
   });
@@ -197,7 +197,8 @@ test("the real Env receiver refuses an old-instance end and the outbox retires i
   host.startManaged({ agentId, lifetime: LIFETIME, instance: "new", harness: "claude", pid: 123,
     launcher: "/owned/claude-aify", writtenAtUs: firedAtUs - 10 });
   const receiver = new AgentTurnEvents({ host, instance: "new" });
-  assert.equal(receiver.receive(agentId, { instance: "new", lifetime: LIFETIME, kind: "turn-start", firedAtUs }).body.applied, true);
+  const opened = await receiver.receive(agentId, { instance: "new", lifetime: LIFETIME, kind: "turn-start", firedAtUs });
+  assert.equal(opened.body.applied, true);
   const facts = { mode: "managed", definition: "valid", stoppedByOperator: false };
   const before = host.current(agentId, facts);
   assert.equal(before.state, "working");

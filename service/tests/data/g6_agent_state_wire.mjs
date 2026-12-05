@@ -26,7 +26,7 @@ const record = lifetime => ({ agentId: 'alpha', instance: 'fixture', lifetime, p
 const old = '11111111-1111-4111-8111-111111111111';
 const newer = '22222222-2222-4222-8222-222222222222';
 host.startManaged(record(old));
-host.applyEvent({ agentId: 'alpha', lifetime: old, kind: 'turn-start', firedAtUs: 1699999999000000 });
+await host.applyEvent({ agentId: 'alpha', lifetime: old, kind: 'turn-start', firedAtUs: 1699999999000000 });
 // B6: the build this process loaded, and the clock each body's turn ages are taken on (the host's, in ms).
 const publisher = new AgentStatePublisher({ machineId: 'offline-fixture', instance: 'fixture', generation: 1700000000000, incarnationId: 'synthetic-incarnation',
   build: 'fixture-b6', nowMs: () => 1700000000000, reportEveryMs: every });

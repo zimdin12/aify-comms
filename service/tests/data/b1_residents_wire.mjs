@@ -61,9 +61,9 @@ async function holder(dir, agents, nowUs = () => T2 + 10_000_000) {
   const residents = new DaemonResidents({ aifyHome: dir, url: 'http://127.0.0.1:1', pid: process.pid, probe, nowUs });
   residents.attachSender(capturing(captured, agents));
   if (!(await residents.acquire())) throw new Error(`no role: ${residents.report().reason}`);
-  return { residents, captured, apply: (agentId, n, kind, firedAtUs) => {
+  return { residents, captured, apply: async (agentId, n, kind, firedAtUs) => {
     const entered = residents.enter();
-    try { return entered.host.applyEvent({ agentId, lifetime: lifetimeOf(n), kind, firedAtUs }, { guard: entered.op.guard }); }
+    try { return await entered.host.applyEvent({ agentId, lifetime: lifetimeOf(n), kind, firedAtUs }, { guard: entered.op.guard }); }
     finally { entered.op.done(); }
   } };
 }
@@ -71,9 +71,9 @@ async function holder(dir, agents, nowUs = () => T2 + 10_000_000) {
 if (role === 'holder') {
   // A: publishes R working, then R blocked; the second body is the one the network will deliver late.
   const a = await holder(home('h1', 'res-r', 1, 100), [['res-r', 'resident']]);
-  a.apply('res-r', 1, 'turn-start', T2);
+  await a.apply('res-r', 1, 'turn-start', T2);
   const first = await publish(a.residents, a.captured);
-  a.apply('res-r', 1, 'blocked', T2 + 1);
+  await a.apply('res-r', 1, 'blocked', T2 + 1);
   const delayed = await publish(a.residents, a.captured);
   process.stdout.write(`${JSON.stringify({ first, delayed })}\n`);
   setInterval(() => {}, 1000);
@@ -87,21 +87,21 @@ if (role === 'holder') {
   await new Promise((resolve) => child.on('exit', resolve));
   // B: the successor for the same home restores R's open turn, then sees it end: R idle.
   const b = await holder(home('h1', 'res-r', 1, 100), [['res-r', 'resident']]);
-  b.apply('res-r', 1, 'turn-end', T2 + 5);
+  await b.apply('res-r', 1, 'turn-end', T2 + 5);
   const successor = await publish(b.residents, b.captured);
   // Two more homes on the SAME machine: one whose generation equals B's, one above it.
   const c = await holder(home('h2', 'res-r2', 2, Number(JSON.parse(successor).generation) - 1), [['res-r2', 'resident']]);
-  c.apply('res-r2', 2, 'turn-start', T2);
+  await c.apply('res-r2', 2, 'turn-start', T2);
   const equal = await publish(c.residents, c.captured);
   const d = await holder(home('h3', 'res-r3', 3, 500), [['res-r3', 'resident']]);
-  d.apply('res-r3', 3, 'turn-start', T2);
+  await d.apply('res-r3', 3, 'turn-start', T2);
   const unequal = await publish(d.residents, d.captured);
   // A non-holder's own managed key beside them: a managed lifetime of a daemon whose role is elsewhere.
   const managedHome = path.join(tmp, 'h1', '.aify');
   const own = new AgentStateHost({ aifyHome: managedHome, instance: 'default', probe, nowUs: () => T2 + 10_000_000, population: 'managed' });
   own.boot();
   own.startManaged({ agentId: 'worker-m', lifetime: lifetimeOf(9), instance: 'default', pid: 99, handle: 'p1' });
-  own.applyEvent({ agentId: 'worker-m', lifetime: lifetimeOf(9), kind: 'turn-start', firedAtUs: T2 });
+  await own.applyEvent({ agentId: 'worker-m', lifetime: lifetimeOf(9), kind: 'turn-start', firedAtUs: T2 });
   const managedCaptured = [];
   const managedSender = capturing(managedCaptured, [['worker-m', 'managed'], ['res-r', 'resident']])({ instance: 'default', generation: 7, stateHost: own });
   await managedSender.tick();
