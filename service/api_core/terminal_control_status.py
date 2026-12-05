@@ -28,6 +28,29 @@ from service.api_core.terminal_status import _TERMINAL_END_STATUSES
 from service.reconcilers.status_cache import invalidate_agent_live_state as _invalidate_agent_live_state
 from service.reconcilers.terminal_runs import _close_active_terminal_runs_for_terminal
 
+# WHAT A HOST MAY REPORT ABOUT A CONTROL IT HANDLED. `completed` and `failed` speak for the terminal
+# as described above. `refused` speaks only for the control: the host declined to run it (input or a
+# resize aimed at a terminal whose birth is not yet confirmed ready) and the terminal is exactly as
+# it was. A `failed` cannot say that, because a failed control with no terminalStatus fails the
+# terminal, closes its runs and clears its console.
+CONTROL_OUTCOMES = ("completed", "failed", "refused")
+TERMINAL_NEUTRAL_OUTCOMES = frozenset({"refused"})
+# A neutral report carries the reason and nothing else; any field that would write the terminal makes
+# it a contradiction, refused before anything is stored.
+_TERMINAL_FIELDS = ("terminalStatus", "output", "processId", "cols", "rows")
+
+
+def neutral_report_problem(req, status) -> str:
+    """Why a terminal-neutral report is malformed, or "" when it is not one or is well formed."""
+    if status not in TERMINAL_NEUTRAL_OUTCOMES:
+        return ""
+    if not str(req.error or "").strip():
+        return f'A "{status}" terminal control report must name its reason in error'
+    carried = [name for name in _TERMINAL_FIELDS if getattr(req, name) not in (None, "", 0)]
+    if carried:
+        return f'A "{status}" terminal control report leaves the terminal alone; it cannot carry {", ".join(carried)}'
+    return ""
+
 
 async def _apply_terminal_status_from_control(db, req, control, terminal, status, now):
         """Derive the terminal status this control implies, apply it, and hand it back.

@@ -179,7 +179,9 @@ class TerminalAndConsoleRefusalTests(FastApiTestCase):
 
     # ── terminal controls ────────────────────────────────────────────────────────────────────
 
-    def test_the_terminal_control_status_allowlist_is_exactly_completed_and_failed(self):
+    def test_the_terminal_control_status_allowlist_is_exactly_the_three_outcomes(self):
+        """completed, failed and the terminal-neutral refused (see
+        test_a_refused_control_leaves_the_terminal_alone.py); nothing else gets past the allowlist."""
         for status in ("pending", "claimed", "done", "", "complete"):
             with self.subTest(status=status):
                 response = self.client.patch(

@@ -27,7 +27,12 @@ from service.api_core.events import _append_terminal_event
 from service.api_core.host_proof import judge_host_proof, presented_proof
 from service.api_core.records import _terminal_session_to_dict
 from service.api_core.routing import domain_router
-from service.api_core.terminal_control_status import _apply_terminal_status_from_control
+from service.api_core.terminal_control_status import (
+    CONTROL_OUTCOMES,
+    TERMINAL_NEUTRAL_OUTCOMES,
+    _apply_terminal_status_from_control,
+    neutral_report_problem,
+)
 from service.api_core.terminal_controls_io import (
     _claim_terminal_controls_once,
     _terminal_control_to_dict,
@@ -69,8 +74,12 @@ async def claim_terminal_controls(req: TerminalControlClaim, request: Request):
 @router.patch("/terminals/controls/{control_id}")
 async def update_terminal_control(control_id: str, req: TerminalControlUpdate, request: Request):
     status = str(req.status or "").strip().lower()
-    if status not in {"completed", "failed"}:
+    if status not in CONTROL_OUTCOMES:
         raise HTTPException(400, f'Unsupported terminal control status "{req.status}"')
+    problem = neutral_report_problem(req, status)
+    if problem:
+        raise HTTPException(400, problem)
+    neutral = status in TERMINAL_NEUTRAL_OUTCOMES
     db = await get_db()
     try:
         # THE MACHINE THE CONTROL WAS QUEUED FOR SAYS WHAT HAPPENED TO IT, beyond the API key (independent review of
@@ -112,7 +121,9 @@ async def update_terminal_control(control_id: str, req: TerminalControlUpdate, r
                 "UPDATE terminal_sessions SET process_id = ? WHERE id = ?",
                 (report_pid, terminal["id"]),
             )
-        terminal_status = await _apply_terminal_status_from_control(db, req, control, terminal, status, now)
+        # A neutral report writes the control row above and the event below, and nothing about the terminal.
+        terminal_status = "" if neutral else await _apply_terminal_status_from_control(
+            db, req, control, terminal, status, now)
         # A3 real-cols (2026-07-02): a COMPLETED resize control means the bridge actually
         # applied these dims to the PTY — record them as the terminal's authoritative size.
         # GET /terminals prefers this over the infer_source_width heuristic, so the console
