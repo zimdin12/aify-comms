@@ -16,8 +16,10 @@ export class StagingSources {
     this.receipts = [];
   }
 
-  prepare() {
+  prepare({ mirrorComms = false } = {}) {
     fs.mkdirSync(this.directory, { recursive: false });
+    const packageGit = path.join(this.directory, 'package-git');
+    fs.mkdirSync(packageGit);
     const home = path.join(this.directory, 'git-home');
     const hooks = path.join(this.directory, 'empty-hooks');
     fs.mkdirSync(home);
@@ -32,6 +34,7 @@ export class StagingSources {
     try {
       this.resolveAll(tuples);
       const snapshots = this.copyAll(tuples);
+      if (mirrorComms) this.mirrorPackage(snapshots.candidate.comms, tuples.candidate.comms, packageGit);
       return Object.freeze(snapshots);
     } finally {
       fs.writeFileSync(path.join(this.directory, 'git-receipts.json'), JSON.stringify(this.receipts, null, 2) + '\n');
@@ -70,6 +73,20 @@ export class StagingSources {
       })));
     }
     return snapshots;
+  }
+
+  mirrorPackage(snapshot, ref, root) {
+    const origin = this.git(['-C', snapshot, 'remote', 'get-url', 'origin']).trim();
+    const repo = new URL(origin).pathname.slice(1).replace(/\.git$/, '');
+    if (!/^[\w-]+\/[\w-][\w.-]*$/.test(repo) || repo.endsWith('.')) {
+      throw new Error('the package mirror requires a portable owner/repo path');
+    }
+    const mirror = path.join(root, repo);
+    fs.mkdirSync(mirror, { recursive: true });
+    this.git(['-C', mirror, 'init', '--quiet', '--bare', '--template=']);
+    this.git(['-C', mirror, 'fetch', '--quiet', '--no-tags', '--depth=1', '--', snapshot, `${ref}:refs/heads/staged`]);
+    this.git(['-C', mirror, 'symbolic-ref', 'HEAD', 'refs/heads/staged']);
+    if (this.git(['-C', mirror, 'rev-parse', 'HEAD']).trim() !== ref) throw new Error('the staged package mirror does not match the candidate');
   }
 
   git(args) {

@@ -373,8 +373,10 @@ copy_bridge_to_native_dir() {
 }
 
 install_skill_tree() {
+  local linked=""; if is_git_bash_windows; then linked="$(bash "$SCRIPT_DIR/scripts/standalone-skill-target-link.sh" "$2")" || return 78; fi
   MSYS_NO_PATHCONV=1 node "$(path_for_node "$SCRIPT_DIR/scripts/install-skill-tree.mjs")" \
-    "$(path_for_node "$1")" "$(path_for_node "$2")"
+    "$(path_for_node "$1")" "$(path_for_node "$2")" "$(path_for_node "$HOME")" "$CLIENT" \
+    "$(git -C "$(path_for_node "$SCRIPT_DIR")" rev-parse --verify HEAD 2>/dev/null || true)" "$linked"
 }
 
 install_standalone_skills() {
@@ -1914,7 +1916,9 @@ echo "  Done."
 fi
 
 echo "[2/4] Installing agent guidance..."
-[ "$MODE" != standalone ] || install_standalone_skills
+standalone_status=0; standalone_notice=""
+# Keep skill progress on stdout and report its diagnostic after all other install steps.
+{ standalone_notice="$([ "$MODE" != standalone ] || install_standalone_skills 2>&1 >&3)" || standalone_status=$?; } 3>&1
 case "$CLIENT" in
   claude) copy_claude_assets ;;
   hermes) copy_hermes_assets ;;
@@ -2023,14 +2027,8 @@ elif [ "$CLIENT" = "hermes" ]; then
 fi
 
 echo ""
-# OPENAI USAGE PREFLIGHT. The ChatGPT/Codex quota pool fails SILENTLY — no token means the
-# collector quietly falls back to a stale codex rollout and the dashboard shows a number that
-# never updates. Nothing errors, so the panel can be dead for weeks and look healthy (it was).
-# Say it out loud at install time, and PROVE the connection rather than just finding a file (an
-# expired token passes a file check and fails for real). Advisory only: never fails the install.
-#
-# Note WHY codex matters even for a hermes-only user: hermes DELEGATES its OpenAI auth to the
-# codex CLI's store, so without codex installed + logged in there is no token to read anywhere.
+# The OpenAI usage preflight checks access, even for Hermes, which uses the Codex credential store.
+# It is advisory and never fails the install.
 if command -v node >/dev/null 2>&1 && [ -f "$AIFY_BRIDGE_DIR/usage-preflight.js" ]; then
   node "$(path_for_node "$AIFY_BRIDGE_DIR/usage-preflight.js")" 2>/dev/null || true
 fi
@@ -2053,7 +2051,7 @@ if [ "$MODE" = assets-only ] && [ "$CLIENT" = claude ]; then
   node "$(path_for_node "$AIFY_BRIDGE_DIR/node_modules/aify-wrapper/lib/channel-install.mjs")" install --bridge-dir "$(path_for_node "$AIFY_BRIDGE_DIR")"
 fi
 echo ""
-echo "=== Installation complete ==="
+[ "$standalone_status" -ne 0 ] || echo "=== Installation complete ==="
 # ALL THREE COMPONENTS, because this installer only ever installed one of them, and a host with no
 # aify-env cannot run a managed agent at all. The reader never RUNS what it measures: a bare
 # `aify-env` starts the host tier and reaps the workers of whichever instance it supersedes.
@@ -2065,3 +2063,5 @@ if is_git_bash_windows; then
   echo "  Windows shim installed at %USERPROFILE%\\.local\\bin\\aify-comms.cmd"
 fi
 bash "$SCRIPT_DIR/scripts/install-quickstart.sh" "$CLIENT" "$SERVER_URL" "$(is_git_bash_windows && printf 1 || printf 0)"
+[ "$standalone_status" -eq 0 ] || { printf '%s; doctor will report standalone skills as unverified.\n' "${standalone_notice:-Standalone skills could not be verified}" >&2; exit 78; }
+[ -z "$standalone_notice" ] || printf '%s\n' "$standalone_notice" >&2

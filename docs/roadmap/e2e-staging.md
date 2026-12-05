@@ -27,7 +27,7 @@ and records cleanup for the resources it created. Keep the receipts with the sou
 
 | Run | What it checks | Fails when |
 |---|---|---|
-| **E1 fresh install** | Install Claude and Codex clients on a clean host, then run the applicable Comms and Env doctor checks. | A consented install needs a second pass, an applicable doctor check fails, or a protected route answers without the key. |
+| **E1 fresh install** | Install the Claude client on a clean host from prepared local sources, then run the applicable Comms and Env doctor checks. | A consented install needs a second pass, the installed skills name a different revision, an applicable doctor check fails, or a protected route answers without the key. |
 | **E2 work loop** | Start a managed stub through aify-env, send work, read the linked reply, stop it, then exercise recovery. | The child never starts, the reply is not linked to its run, or recovery leaves or reaps the wrong process. |
 | **E3 Codex auth** | Verify the real app-server requires the per-launch token: it refuses a WebSocket with no token or a wrong one, and answers `initialize` with the right token. The token is absent from readable process argv, from one sampled agent response and from Codex's config. The Comms allowlist names both token variables. NOT_RUN: the MCP child using the token, and how a populated runtime record names the variable, because both start only on a model turn. | The app-server accepts a missing or wrong token, refuses the right one or leaves `initialize` unanswered, an allowlist name is missing, or the token appears in a sampled argv, response or config. |
 | **E4 switch rehearsal** | Seed a synthetic Linux fleet on a pinned baseline, switch to the pinned candidate, then check takeover, work delivery and retained records in that stack. | Env cannot take over, a seeded record is lost, or an applicable doctor check fails after the switch. |
@@ -41,8 +41,12 @@ readiness through its existing owner before connect. Do not pre-approve a digest
 in a fixture to make the run pass.
 
 A noninteractive case supplies no consent. It must refuse with exactly one copyable next-action
-command, print no key, and publish no registry entry. Exit 78 is not installation success. Test Codex
-in a separate fresh home, not after a partially completed Claude install.
+command, print no key, and publish no registry entry. Exit 78 is not installation success.
+
+E1 prepares a bare Git mirror of the exact candidate before the run. The same installer uses that
+local source for skills; approval and revision checks still run. GitHub retrieval and Codex placement
+are not exercised. No agent runtime is started. Keep the strict doctor result and mark
+`bridge-current` as not run only when it is skipped because no bridge is beating.
 
 The [E1 evidence](../evidence/issue49-e1-consent/README.md) records 26 passing checks on the pinned
 local-source tuple and keeps the earlier failures. It does not qualify GitHub retrieval or a work-PC

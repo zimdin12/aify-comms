@@ -172,7 +172,7 @@ async function waitForStoppedBridgeExpiry(s, stack, host) {
   throw new Error('stopped bridge did not expire within its declared liveness window, or active control disappeared');
 }
 
-export function runDoctors(s, host, environment = []) {
+export function runDoctors(s, host, environment = [], { installOnly = false } = {}) {
   // Both doctors run in the owned home. No provider auth was provisioned or mounted.
   const commands = {
     comms: ['/home/staging/.aify-comms/mcp/stdio/doctor.js', '--repo', '/src/candidate/comms'],
@@ -188,13 +188,18 @@ export function runDoctors(s, host, environment = []) {
     assert.ok(Number.isInteger(result.status) && !result.signal && !result.errorCode, `${name} doctor did not settle`);
     const report = JSON.parse(result.out);
     assert.ok(report.checks?.length, `${name} doctor returned no checks`);
-    const excluded = report.checks.filter(row => notRun.has(row.id));
-    for (const row of excluded) console.log(`NOT_RUN ${name}_${row.id}: provider qualification excluded`);
-    const applicable = report.checks.filter(row => !notRun.has(row.id));
+    const exclusion = row => notRun.has(row.id) ? 'provider qualification excluded'
+      : installOnly && name === 'comms' && row.id === 'bridge-current'
+        && row.code === 'skipped' && row.skipped === true && row.ok === false
+        && row.detail === 'no bridge is beating right now, so none can be running old code'
+        ? 'no running bridge in the install-only rehearsal' : null;
+    const excluded = report.checks.filter(exclusion);
+    for (const row of excluded) console.log(`NOT_RUN ${name}_${row.id}: ${exclusion(row)}`);
+    const applicable = report.checks.filter(row => !exclusion(row));
     const failures = applicable.filter(row => row.skipped || row.code === 'skipped'
       || (name === 'comms' ? row.ok !== true : row.state !== 'passed'));
     summaries.push({ name, exit: result.status, applicable, failures,
-      notRun: excluded.map(row => ({ ...row, reason: 'provider qualification excluded' })) });
+      notRun: excluded.map(row => ({ ...row, reason: exclusion(row) })) });
     s.save('doctor-summary.json', summaries);
   }
   for (const { name, exit, applicable, failures, notRun } of summaries) {

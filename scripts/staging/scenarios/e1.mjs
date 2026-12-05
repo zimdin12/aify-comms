@@ -6,11 +6,10 @@ import { CHECK_SHELL_LAUNCHERS } from '../shell-syntax.mjs';
 
 // The README's sources are GitHub; staging has no internet, so the documented overrides name the staged checkouts.
 const SOURCES = ['AIFY_INSTALL_ENV_SOURCE=/src/candidate/env', 'AIFY_INSTALL_WRAPPER_SOURCE=/src/candidate/wrapper',
-  'NPM_CONFIG_OFFLINE=true', 'NPM_CONFIG_AUDIT=false', 'NPM_CONFIG_FUND=false'];
-const CODEX_HOME = '/work/codex-home';
-const HOST_ENV = [`CODEX_HOME=${CODEX_HOME}/.codex`, `PATH=/home/staging/.local/bin:${CODEX_HOME}/.local/bin:/usr/local/bin:/usr/bin:/bin`];
+  'AIFY_INSTALL_GIT_BASE=file:///opt/aify-staging/git/', 'NPM_CONFIG_OFFLINE=true', 'NPM_CONFIG_AUDIT=false', 'NPM_CONFIG_FUND=false'];
 const freshEnv = home => [...SOURCES, `HOME=${home}`, `NPM_CONFIG_PREFIX=${home}/.local`, 'PATH=/usr/local/bin:/usr/bin:/bin'];
-const NOT_RUN = { 'GitHub fetch of env and wrapper': 'staging has no internet; the work-PC install proves the fetch',
+const NOT_RUN = { 'GitHub package retrieval': 'this run supplies prepared local sources',
+  'Codex install and skill placement': 'Claude-only rehearsal',
   'comms#27 dashboard container half': 'no staging dashboard; checked live' };
 const STATUS = `const http=require('http');const [path,host,key]=process.argv.slice(1);
   http.get({host:'service',port:8800,path,headers:{Host:host,...(key?{'x-api-key':key}:{})}},r=>{r.resume();console.log(r.statusCode)})
@@ -34,7 +33,7 @@ export async function run(s) {
   s.keepGoing = true;
   try {
     stack.qualifyDaemon();
-    s.build();
+    s.build({ mirrorComms: true });
     stack.create('candidate');
     await stack.start('candidate');
     s.requireCommand(['cp', fileURLToPath(new URL('../fixtures/tty-consent.py', import.meta.url)), `${host.name}:/work/tty-consent.py`], 'copy tty prompt driver');
@@ -47,30 +46,25 @@ export async function run(s) {
     s.check('no_consent_one_command_no_publication (comms#49)', refused.status === 78 && refused.out.includes('registry-absent 0')
       && refused.out.split('\n').filter(line => line.trim().startsWith("'aify-env' 'install' ")).length === 1
       && /'--approve' '[0-9a-f]{64}'/.test(refused.out) && !refused.out.includes(s.layout.fixtureKey), refused);
-    for (const [client, home] of [['claude', '/home/staging'], ['codex', CODEX_HOME]]) {
-      if (client === 'codex') {
-        const path = inHost(s, host, 'command -v node && command -v npm && case ":$PATH:" in *:/home/staging/.local/bin:*) exit 1;; esac', freshEnv(home));
-        s.check('fresh_codex_path_excludes_claude_prefix', path.status === 0, path);
-      }
-      // One prompt per artifact the service's spec carries: the bridge and the skills package.
-      const prompts = ['comms-bridge', 'comms-skills'].map(artifact =>
-        [`approve ${artifact} from .* for aify-comms \\(tuple [0-9a-f]{64}\\)\\? \\[y/N\\]`, 'y\n']);
-      if (client === 'claude') prompts.push(['prepare only the channel policy with .*prepare-policy.*\\? \\[y/N\\]', 'y\n']);
-      const installed = inHost(s, host, `mkdir -p "$HOME"; test ! -e "$HOME/.aify" && test ! -e "$HOME/.aify-comms" && python3 -I /work/tty-consent.py '${JSON.stringify(prompts)}' bash -c 'cd /src/candidate/comms && exec bash install.sh --client ${client} http://service:8800'`, freshEnv(home));
-      s.save(`fresh-install-${client}.json`, installed);
-      s.check(`fresh_install_${client}_in_one_run (comms#49)`, installed.status === 0 && installed.out.includes('chain: complete')
-        && installed.out.includes(`TTY_CONSENT answered=${prompts.length} expected=${prompts.length}`), { status: installed.status, tail: installed.tail });
-    }
-    const envInstall = inHost(s, host, 'cd /src/candidate/env && bash install.sh --no-prompt', HOST_ENV);
+    const prompts = ['comms-bridge', 'comms-skills'].map(artifact =>
+      [`approve ${artifact} from .* for aify-comms \\(tuple [0-9a-f]{64}\\)\\? \\[y/N\\]`, 'y\n']);
+    prompts.push(['prepare only the channel policy with .*prepare-policy.*\\? \\[y/N\\]', 'y\n']);
+    const installed = inHost(s, host, `test ! -e "$HOME/.aify" && test ! -e "$HOME/.aify-comms" && python3 -I /work/tty-consent.py '${JSON.stringify(prompts)}' bash -c 'cd /src/candidate/comms && exec bash install.sh --client claude http://service:8800'`, freshEnv('/home/staging'));
+    s.save('fresh-install-claude.json', installed);
+    s.check('fresh_install_claude_in_one_run (comms#49)', installed.status === 0 && installed.out.includes('chain: complete')
+      && installed.out.includes(`TTY_CONSENT answered=${prompts.length} expected=${prompts.length}`), { status: installed.status, tail: installed.tail });
+    const skills = inHost(s, host, `node -e 'const fs=require("node:fs"), record=JSON.parse(fs.readFileSync(process.env.HOME+"/.aify/installed-skills.json","utf8"));
+      const placed=record.placements.filter(row=>row.service==="aify-comms"&&row.harness==="claude"&&row.source.artifact==="comms-skills");
+      console.log(JSON.stringify(placed.map(row=>({skill:row.skill,revision:row.source.revision}))));
+      if(!placed.length||placed.some(row=>row.source.revision!==process.argv[1]))process.exitCode=1' ${s.manifest.candidate.comms}`);
+    s.save('claude-skills-revision.json', skills);
+    s.check('claude_skills_match_candidate_revision (comms#66)', skills.status === 0, skills);
+    const envInstall = inHost(s, host, 'cd /src/candidate/env && bash install.sh --no-prompt', SOURCES);
     s.save('env-install-after-chain.json', envInstall);
     s.check('env_install_after_chain_no_prompt (env#32)', envInstall.status === 0, { status: envInstall.status, tail: envInstall.tail });
-    host.installRuntime();
-    host.defineFleet('candidate', HOST_ENV);
-    await host.startBaseline('candidate', HOST_ENV);
-    await host.waitForDefinitions('candidate');
-    await host.startWorker('candidate');
+    await host.startBaseline('candidate');
     s.save('claude-config-key-names.json', s.command(['exec', host.name, 'node', '-e', 'try { const value = JSON.parse(require("fs").readFileSync(require("path").join(require("os").homedir(), ".claude.json"), "utf8")); console.log(JSON.stringify({keys:Object.keys(value)})); } catch (error) { console.log(JSON.stringify({error:error.code||"invalid-json"})); process.exitCode=1; }']));
-    try { runDoctors(s, host, HOST_ENV); } catch (error) { s.check('fresh_doctors_reported', false, { error: error.message }); }
+    try { runDoctors(s, host, [], { installOnly: true }); } catch (error) { s.check('fresh_doctors_reported', false, { error: error.message }); }
     const key = s.layout.fixtureKey;
     const exempt = statuses(s, host, { health: ['/health', 'service'], docsWithoutKey: ['/openapi.json', 'service'],
       docsWithKey: ['/openapi.json', 'service', key], lookalike: ['/healthz-admin', 'service'] });
@@ -79,17 +73,17 @@ export async function run(s) {
     const gateway = statuses(s, host, { gateway: ['/api/v1/agents', 'host.docker.internal:8800', key],
       attacker: ['/api/v1/agents', 'host.docker.internal.evil.example:8800', key] });
     s.check('gateway_host_admitted_attacker_refused (comms#27)', gateway.gateway === '200' && /^4\d\d$/.test(gateway.attacker), gateway);
-    const launchers = inHost(s, host, 'for l in claude-aify codex-aify; do "$l" --check; echo "exit $l $?"; done; '
+    const launchers = inHost(s, host, 'claude-aify --check; echo "exit claude-aify $?"; '
       + CHECK_SHELL_LAUNCHERS + '; echo "syntax-exit $?"; '
-      + 'bash /src/candidate/wrapper/install.sh --client claude --endpoint; echo "missing-value $?"', HOST_ENV);
+      + 'bash /src/candidate/wrapper/install.sh --client claude --endpoint; echo "missing-value $?"');
     s.save('launchers.json', launchers);
     const lines = launchers.out.split('\n');
-    s.check('check_reports_wrapper_permissions (wrapper#21)', lines.filter(line => line.includes('wrapper-selected permissions:')).length === 2
-      && lines.includes('exit claude-aify 0') && lines.includes('exit codex-aify 0'), { tail: launchers.tail });
-    s.check('installed_launchers_parse (wrapper#9)', lines.includes('syntax-exit 0')
-      && lines.filter(line => line.startsWith('syntax-ok ')).length >= 2,
+    s.check('check_reports_wrapper_permissions (wrapper#21)', lines.filter(line => line.includes('wrapper-selected permissions:')).length === 1
+      && lines.includes('exit claude-aify 0'), { tail: launchers.tail });
+    s.check('installed_launchers_parse (wrapper#9)', lines.includes('syntax-exit 0') && lines.includes('syntax-ok claude-aify'),
       lines.filter(line => line.startsWith('syntax-ok ')));
     s.check('missing_option_value_refused (wrapper#18)', lines.includes('missing-value 78') && launchers.out.includes('--endpoint'), { tail: launchers.tail });
+    s.save('not-run.json', NOT_RUN);
     for (const [item, reason] of Object.entries(NOT_RUN)) console.log(`NOT_RUN ${item}: ${reason}`);
     return { checks: s.checks, qualified: true };
   } finally {

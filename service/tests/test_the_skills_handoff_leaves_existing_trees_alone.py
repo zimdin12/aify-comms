@@ -98,8 +98,11 @@ def test_standalone_preserves_identical_different_and_linked_trees(tmp_path):
     link = dest / "linked"
     subprocess.run(["node", "-e", "require('node:fs').symlinkSync(process.argv[1],process.argv[2],"
                     "process.platform==='win32'?'junction':'dir')", str(outside), str(link)], check=True)
-    run = subprocess.run(["node", str(WRITER), str(source), str(dest)], capture_output=True, text=True, timeout=15)
+    run = subprocess.run(["node", str(WRITER), str(source), str(dest), str(tmp_path), "codex", "a" * 40],
+                         capture_output=True, text=True, timeout=15)
     assert run.returncode == 0, run.stderr
+    assert "doctor will report standalone skills as unverified" in run.stderr
+    assert not (tmp_path / ".aify-comms" / "standalone-skill-placements" / "codex.json").exists()
     assert (dest / "new" / "SKILL.md").read_bytes() == b"incoming\n"
     assert unchanged.stat().st_mtime_ns == stamp
     assert (dest / "different" / "SKILL.md").read_bytes() == b"owned\n"

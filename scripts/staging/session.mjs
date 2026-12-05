@@ -91,14 +91,14 @@ export class StagingSession {
     return parsed[0];
   }
 
-  build() {
+  build(options) {
     const root = path.resolve(fileURLToPath(new URL('../../', import.meta.url)));
     const repositories = { comms: root,
       env: this.options['env-repo'] ?? path.join(path.dirname(root), 'aify-env'),
       wrapper: this.options['wrapper-repo'] ?? path.join(path.dirname(root), 'aify-wrapper'),
       dashboard: this.options['dashboard-repo'] ?? path.join(path.dirname(root), 'aify-dashboard') };
     return new StagingBuild({ manifest: this.manifest, layout: this.layout, repositories,
-      directory: this.out, docker: args => this.command(args), resources: this.resources, environment: process.env }).run();
+      directory: this.out, docker: args => this.command(args), resources: this.resources, environment: process.env }).run(options);
   }
 
   composeArgs(phase, ...args) {

@@ -8,18 +8,18 @@ export class StagingBuild {
     Object.assign(this, { manifest, layout, repositories, directory: path.resolve(directory), docker, resources, environment });
   }
 
-  run() {
-    this.prepareContext();
+  run(options) {
+    this.prepareContext(options);
     this.buildImages();
     return { context: this.context, snapshots: this.snapshots, images: this.images };
   }
 
-  prepareContext() {
+  prepareContext(options) {
     this.context = path.join(this.directory, 'build-context');
     fs.mkdirSync(this.context, { recursive: false });
     const sources = new StagingSources({ manifest: this.manifest, repositories: this.repositories,
       directory: path.join(this.context, 'sources'), dataVolume: this.layout.dataVolume, environment: this.environment });
-    this.snapshots = sources.prepare();
+    this.snapshots = sources.prepare(options);
     fs.copyFileSync(new URL('./Dockerfile', import.meta.url), path.join(this.context, 'Dockerfile'));
     fs.writeFileSync(path.join(this.context, '.dockerignore'), '**/.git/index\n**/.git/logs\n**/.git/hooks\n**/.git/FETCH_HEAD\n');
     this.images = Object.freeze({ dependencies: `${this.layout.project}-dependencies`,

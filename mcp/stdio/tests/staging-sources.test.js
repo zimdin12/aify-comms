@@ -64,6 +64,7 @@ test('exact snapshots use each role and phase, exclude dirty bytes and preserve 
   const before = gitAt(repositories.comms, 'status', '--porcelain');
   const reader = sources(context);
   const snapshots = reader.prepare();
+  assert.deepEqual(fs.readdirSync(path.join(reader.directory, 'package-git')), [], 'only opted-in E1 prepares a package mirror');
   assertSnapshots(snapshots, manifest, (directory, role, phase) => {
     assert.equal(fs.readFileSync(path.join(directory, 'tracked.txt'), 'utf8'), `${role} ${phase}\n`);
     assert.ok(fs.existsSync(path.join(directory, '.git', 'shallow')), 'snapshot brought reachable history');
@@ -71,6 +72,18 @@ test('exact snapshots use each role and phase, exclude dirty bytes and preserve 
   assert.equal(gitAt(repositories.comms, 'status', '--porcelain'), before);
   assert.equal(fs.readFileSync(input, 'utf8'), 'dirty caller data\n');
   assert.ok(reader.receipts.some(item => item.command.includes('fetch') && item.status === 0));
+}));
+
+test('E1 prepares exactly the candidate package commit in a bare repo at the approved name', () => world(context => {
+  const reader = sources(context);
+  fs.writeFileSync(path.join(context.repositories.comms, 'tracked.txt'), 'dirty input must stay out\n');
+  reader.prepare({ mirrorComms: true });
+  const mirror = path.join(reader.directory, 'package-git', 'fixture', 'comms');
+  assert.ok(fs.existsSync(mirror), 'the package source must be ready before Docker sees the context');
+  assert.equal(context.gitAt(mirror, 'rev-parse', '--is-bare-repository'), 'true');
+  assert.equal(context.gitAt(mirror, 'rev-parse', 'HEAD'), context.manifest.candidate.comms);
+  assert.equal(context.gitAt(mirror, 'show', 'HEAD:tracked.txt'), 'comms candidate');
+  assert.ok(reader.receipts.some(row => row.command.includes('fetch') && row.command.includes(mirror)));
 }));
 
 test('the actual stamp binds a snapshot artifact rather than silently declaring it pending', () => world(context => {

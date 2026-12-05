@@ -168,8 +168,14 @@ lookup means the latest version is unknown. Do not invent an update verdict.
   The guided chain requires aify-env's skills handoff v1 and a service build that advertises
   `comms-skills`. Env places the approved package's skills before the Comms assets step. The
   installer refuses an older handoff before it resolves the service key. Standalone creates
-  missing skill directories and leaves existing ones alone; it reports and preserves anything
-  different, linked or unreadable. Re-running standalone does not upgrade those skill trees.
+  missing skill directories and leaves existing ones alone. It records the verified destination
+  and checkout revision in `~/.aify-comms/standalone-skill-placements/<client>.json`. Re-run
+  standalone to record a byte-identical install made before receipts. A different or linked tree
+  is preserved, as is any prior receipt. The installer finishes with exit 0 and names the unverified
+  skills; use `aify-comms doctor` to check the recorded placements. Untrusted placement evidence or
+  a receipt that cannot be published still gives exit 78. Source without a Git revision still installs
+  missing skills but warns that it cannot record the placement. Re-running standalone does not
+  upgrade existing skill trees.
 - **Environment tier:** a guided client install installs aify-env if it is missing and stores the
   service key. Run aify-env's own installer only after a `--standalone` client install, or to move
   to a chosen checkout: it links the global `aify-env` to that checkout, so later guided installs

@@ -2,6 +2,44 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { StagingHost } from '../../../scripts/staging/host.mjs';
+import { runDoctors } from '../../../scripts/staging/scenarios/e4.mjs';
+
+const noBeat = { id: 'bridge-current', ok: false, code: 'skipped', skipped: true,
+  detail: 'no bridge is beating right now, so none can be running old code' };
+for (const [label, installOnly, row, excluded, extra] of [
+  ['E1 with no beating bridge', true, noBeat, true],
+  ['E1 with no beating bridge and stale skills', true, noBeat, true, { id: 'skills-installed', ok: false, code: 'stale' }],
+  ['shared work loop with no beating bridge', false, noBeat, false],
+  ['E1 with service unavailable', true, { ...noBeat, code: 'unknown-all', skipped: false }, false],
+  ['E1 with stale bridge', true, { ...noBeat, code: 'stale', skipped: false }, false],
+  ['E1 with a different skip reason', true, { ...noBeat, detail: 'another skip reason' }, false],
+  ['E1 with inconsistent skip status', true, { ...noBeat, skipped: false }, false],
+  ['E1 with a different row', true, { ...noBeat, id: 'skills-installed' }, false],
+]) {
+  test(`${label} keeps the raw strict result`, () => {
+    const checks = new Map(), saved = new Map();
+    const rows = [{ id: 'bridge-installed', ok: true }, row, ...(extra ? [extra] : [])];
+    const session = {
+      layout: { fixtureKey: 'synthetic' },
+      command(args) {
+        assert.ok(args.includes('--strict'));
+        return args.some(arg => arg.endsWith('/doctor.js'))
+          ? { status: 1, out: JSON.stringify({ checks: rows }) }
+          : { status: 0, out: JSON.stringify({ checks: [{ id: 'code-current', state: 'passed' }] }) };
+      },
+      save(name, value) { saved.set(name, value); },
+      check(id, ok) { checks.set(id, ok); },
+    };
+    runDoctors(session, { name: 'fixture' }, [], { installOnly });
+    assert.equal(checks.get('env_doctor_applicable'), true);
+    assert.deepEqual(JSON.parse(saved.get('comms-doctor-output.json').out).checks, rows);
+    assert.equal(saved.get('comms-doctor-output.json').status, 1);
+    const { notRun, failures } = saved.get('doctor-summary.json')[0];
+    assert.deepEqual(notRun.map(({ reason, ...row }) => row), excluded ? [row] : []);
+    assert.deepEqual(failures, [...(excluded ? [] : [row]), ...(extra ? [extra] : [])]);
+    assert.equal(checks.get('comms_doctor_applicable'), excluded && !extra);
+  });
+}
 
 test('definition commands retain the independently installed client environment', () => {
   const commands = [];

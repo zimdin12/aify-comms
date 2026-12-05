@@ -19,7 +19,13 @@ A guided `install.sh` has aify-env place the trees from the `comms-skills` packa
 stamped git revision, not from the checkout. So an edited skill reaches the fleet only through a
 service rebuilt at a pushed commit and a guided install, or by moving the installed tree aside and
 running `--standalone`, which creates only missing trees. The doctor's `skills-installed` row
-compares the installed copies with the checkout:
+compares every recorded placement with the checkout. It reads Env's guided receipt and Comms'
+standalone client records, not the presence of a runtime home. If neither source records Comms
+skills, rerun the installer for the client that uses them. An unreadable or invalid record fails the
+check even when another placement is current.
+A recorded destination under a symbolic link or Windows junction is `unverified`; point the runtime at the real directory.
+
+Default locations:
 
 | client | from | to |
 |---|---|---|
