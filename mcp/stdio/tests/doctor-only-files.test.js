@@ -41,9 +41,9 @@ test("on this tree the doctor's own checks are doctor-only and the bridge's entr
   }
 });
 
-test("6143c3f9 changed only the doctor and its tests, so a bridge built before it is not behind", () => {
+test("132974e6 changed only the doctor and its tests, so a bridge built before it is not behind", () => {
   const repo = path.resolve(STDIO, "..", "..");
-  const count = (extra) => Number(execFileSync("git", ["rev-list", "--count", "6143c3f9^..6143c3f9", "--", "mcp/stdio",
+  const count = (extra) => Number(execFileSync("git", ["rev-list", "--count", "132974e6^..132974e6", "--", "mcp/stdio",
     ":(exclude)mcp/stdio/tests", ...extra], { cwd: repo, encoding: "utf8" }).trim());
   assert.equal(count([]), 1, "control: the commit is in mcp/stdio and counted without the doctor-only set");
   assert.equal(count(doctorOnlyFiles(STDIO).map((f) => `:(exclude)mcp/stdio/${f}`)), 0);
