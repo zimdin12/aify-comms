@@ -5,7 +5,6 @@
 
 set -euo pipefail
 
-SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 AIFY_SERVICE_REGISTRY="${AIFY_SERVICE_REGISTRY:-$HOME/.aify/services.json}"
 # Which aify-env 'aify-comms doctor' asks. aify-env is the only spawner since v0.6.1; this names where
 # it answers, and it binds 127.0.0.1:8802 with no --host, so the default is the one right answer.
@@ -123,7 +122,8 @@ case "$MODE:$SKILLS_PLACED" in
   assets-only:true|*:false) ;;
   *) echo 'install.sh: --skills-placed-v1 is only for --assets-only.' >&2; exit 64 ;;
 esac
-
+[ "$MODE" != assets-only ] || unset CLAUDE_MCP_API_KEY AIFY_API_KEY  # Withhold Comms' aliases even when the registry no longer names them.
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 # Default the server URL when none was passed positionally. Without this, a
 # documented invocation like `install.sh --client claude` (no URL) left
 # SERVER_URL empty, which made the claude gating below run remove_claude_wrapper

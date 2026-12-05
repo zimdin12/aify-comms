@@ -6,6 +6,8 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
+import { API_KEY_ENV_NAMES } from '../service-env-names.mjs';
+
 const repo = fileURLToPath(new URL('../../../', import.meta.url));
 const git = (...args) => execFileSync('git', ['-C', repo, ...args], { encoding: 'utf8' }).trim();
 const bash = process.platform === 'win32' ? path.resolve(git('--exec-path'), '../../../usr/bin/bash.exe') : 'bash';
@@ -188,24 +190,56 @@ function standaloneFlow(t, gitSource) {
   file(`${wrapper}/render.sh`, 'cp "${0%/*}/wrappers/$1" "$2"\n');
   const stub = (name, body) => fs.writeFileSync(path.join(bin, name), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
   stub('npm', 'case "$*" in "install --silent"|"root -g") exit 0;; *) exit 97;; esac');
-  stub('codex', 'test "$1" = mcp || exit 98; printf "%s\\n" "$*" >> "$INSTALL_CALLS"');
+  stub('codex', 'test "$1" = mcp || exit 98; printf "%s\\n" "$*" >> "$INSTALL_CALLS"; env > "$INSTALL_ENV"');
   for (const name of ['curl', 'powershell.exe', 'pwsh.exe', 'reg.exe', 'docker', 'aify-env']) stub(name, 'exit 98');
   const portable = file => file.replaceAll('\\', '/');
   const log = path.join(f.home, 'codex-cli.log');
-  const result = () => spawnSync(bash, ['-c', `
+  const envLog = path.join(f.home, 'codex-env.log');
+  const result = (mode = ['--standalone'], extraEnv = {}) => spawnSync(bash, ['-c', `
     set -eu
     b="$1"; if command -v cygpath >/dev/null 2>&1; then b="$(cygpath -u "$b")"; fi
     export PATH="$b:$PATH"
     [ "$HOME" -ef "$3" ] && [ "$(command -v codex)" = "$b/codex" ] && [ "$(command -v npm)" = "$b/npm" ] || exit 99
-    exec bash "$2" --standalone --client codex http://127.0.0.1:1
-  `, 'fixture', portable(bin), portable(path.join(source, 'install.sh')), portable(f.home)], {
+    installer="$2"; shift 3
+    exec bash "$installer" "$@" --client codex http://127.0.0.1:1
+  `, 'fixture', portable(bin), portable(path.join(source, 'install.sh')), portable(f.home), ...mode], {
     cwd: source, encoding: 'utf8', env: { ...platformEnv, HOME: portable(f.home), USERPROFILE: portable(f.home),
-      GIT_CEILING_DIRECTORIES: portable(f.home), AIFY_NO_PROMPT: '1', INSTALL_CALLS: portable(log),
+      GIT_CEILING_DIRECTORIES: portable(f.home), AIFY_NO_PROMPT: '1', INSTALL_CALLS: portable(log), INSTALL_ENV: portable(envLog),
       TMP: portable(f.home), TEMP: portable(f.home), TMPDIR: portable(f.home),
-      APPDATA: portable(f.home), LOCALAPPDATA: portable(f.home), XDG_CONFIG_HOME: portable(f.home) },
+      APPDATA: portable(f.home), LOCALAPPDATA: portable(f.home), XDG_CONFIG_HOME: portable(f.home), ...extraEnv },
   });
-  return { ...f, log, result };
+  return { ...f, source, log, envLog, result };
 }
+
+test('guided assets withhold both legacy key aliases even after keyEnv is gone', t => {
+  const f = standaloneFlow(t, false);
+  // Assets run after acquire has installed the bridge and its pinned Wrapper.
+  fs.cpSync(path.join(f.source, 'mcp', 'stdio'), path.join(f.home, '.aify-comms', 'mcp', 'stdio'), { recursive: true });
+  const registry = path.join(f.home, '.aify', 'services.json');
+  const original = JSON.stringify({ services: { 'aify-comms': { endpoint: 'http://127.0.0.1:1' } } });
+  fs.mkdirSync(path.dirname(registry), { recursive: true });
+  fs.writeFileSync(registry, original);
+  const planted = Object.fromEntries(API_KEY_ENV_NAMES.map((name, i) => [name, `synthetic-assets-key-${i}`]));
+  const config = path.join(f.home, '.codex', 'config.toml');
+  fs.mkdirSync(path.dirname(config), { recursive: true });
+  fs.writeFileSync(config, '[mcp_servers.aify-comms]\ncommand = "fixture"\n');
+  const result = f.result(['--assets-only', '--skills-placed-v1'], {
+    AIFY_SERVICE_REGISTRY: registry.replaceAll('\\', '/'), ...planted,
+  });
+  assert.ifError(result.error);
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  const argv = fs.readFileSync(f.log, 'utf8');
+  const env = fs.readFileSync(f.envLog, 'utf8');
+  assert.match(argv, /^mcp add aify-comms .*server\.js\r?$/m);
+  assert.match(env, /^INSTALL_CALLS=.+$/m, 'the runtime recorder captured its child environment');
+  for (const [name, value] of Object.entries(planted)) {
+    assert.ok(!env.includes(`${name}=`), `assets forwarded the retired ${name} to the runtime`);
+    for (const text of [argv, fs.readFileSync(config, 'utf8'), result.stdout, result.stderr]) {
+      assert.ok(!text.includes(value), `assets wrote the planted ${name}`);
+    }
+  }
+  assert.equal(fs.readFileSync(registry, 'utf8'), original);
+});
 
 function checkInstalled(f, result) {
   assert.ifError(result.error);
