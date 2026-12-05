@@ -12,7 +12,8 @@
 // liveness beat and its claim; the non-producer's request count and marker.
 
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
+import { promisify } from "node:util";
 import fs from "node:fs";
 import http from "node:http";
 import os from "node:os";
@@ -29,7 +30,7 @@ const PLUGIN = path.join(BRIDGE, "claude-channel-plugin.mjs");
 const AGENT = "route-witness";
 
 /** A stand-in service: records every request, hands one channel run to the first claim. */
-async function service() {
+async function service(onTurnEvent) {
   const requests = [];
   let pending = { id: "run-1", messageId: "msg-1", executionMode: "channel", from: "tester", subject: "s", body: "b", priority: "normal" };
   const server = http.createServer((req, res) => {
@@ -38,6 +39,7 @@ async function service() {
     req.on("end", () => {
       const parsed = body ? JSON.parse(body) : {};
       requests.push({ method: req.method, url: req.url, body: parsed });
+      if (onTurnEvent && req.url === `/agents/${AGENT}/turn-event`) return onTurnEvent(req, res);
       let answer = {};
       if (req.url === "/api/v1/dispatch/claim" && pending) { answer = { run: pending }; pending = null; }
       if (req.url === "/api/v1/dispatch/controls/claim") answer = { controls: [] };
@@ -71,8 +73,9 @@ const worldEnv = (w, url, route, terminalId) => sealedChildEnv({
 });
 
 /** Start one entry as Claude would, and speak MCP to it. */
-function start(entry, w, url, route, terminalId) {
-  const child = spawn(process.execPath, [entry], { env: worldEnv(w, url, route, terminalId), cwd: w.dir, stdio: ["pipe", "pipe", "pipe"] });
+function start(entry, w, url, route, terminalId, extraEnv = {}) {
+  const env = { ...worldEnv(w, url, route, terminalId), ...extraEnv };
+  const child = spawn(process.execPath, [entry], { env, cwd: w.dir, stdio: ["pipe", "pipe", "pipe"] });
   const messages = [];
   let buffer = "";
   child.stdout.on("data", (chunk) => {
@@ -168,6 +171,66 @@ for (const [name, entry, route, produces] of [
     }
   });
 }
+
+test("a dropped native end survives hook exit and only the configured channel replays it", async () => {
+  const w = world();
+  let posts = 0;
+  const svc = await service((req, res) => {
+    if (++posts === 1) return req.socket.destroy();
+    const current = svc.requests.at(-1).body.instance === "residents";
+    res.writeHead(current ? 200 : 409, { "content-type": "application/json" });
+    res.end(JSON.stringify({ agentId: AGENT, applied: current, reason: current ? "current:later" : "wrong-instance" }));
+  });
+  const life = "781eaebd-ef37-4634-9f4b-efc2e20937f1";
+  const newer = "dadabebd-ef37-4634-9f4b-efc2e20937f1";
+  const dir = path.join(w.home, ".aify", "env");
+  const queue = path.join(w.home, ".aify-comms", "turn-outbox");
+  const files = () => fs.existsSync(queue) ? fs.readdirSync(queue, { recursive: true }).filter(x => x.endsWith(".json")) : [];
+  const channels = [];
+  try {
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, "residents.json"), JSON.stringify({ url: svc.url, instance: "residents",
+      pid: process.pid, startedAt: "2026-09-27T00:00:00.000Z" }));
+    const env = { ...worldEnv(w, svc.url, "plugin"), AIFY_AGENT_ID: AGENT, AIFY_ENV_INSTANCE: "residents",
+      AIFY_LIFETIME: life, AIFY_HOOK_FIRED_AT: "1790451762.694110" };
+    const fire = overrides => promisify(execFile)(process.execPath,
+      [path.join(BRIDGE, "agent-state-event.mjs"), "turn-end", "--claude-native-end"], { env: { ...env, ...overrides } });
+    await fire({});
+    assert.equal(posts, 1, "the short-lived hook still tries the immediate post");
+    await fire({ AIFY_ENV_INSTANCE: "departed" });
+    assert.equal(files().length, 2, "the dropped and unroutable edges survive hook exit");
+    const launch = { ...env, AIFY_LIFETIME: newer, AIFY_SERVER_URL: "", CLAUDE_MCP_SERVER_URL: "" };
+    const noInstance = start(PLUGIN, w, undefined, "plugin", undefined, { ...launch, AIFY_ENV_INSTANCE: "" });
+    channels.push(noInstance);
+    let diagnostics = "";
+    noInstance.child.stderr.on("data", chunk => { diagnostics += chunk; });
+    await until(() => noInstance.initialize());
+    assert.ok(noInstance.initialize());
+    assert.equal(await noInstance.stop(), 0);
+    assert.equal(diagnostics.split("missing or invalid launch AIFY_ENV_INSTANCE").length, 2);
+    assert.equal(posts, 1, "a bound channel without a launch instance cannot replay");
+    assert.equal(files().length, 2);
+    fs.unlinkSync(path.join(w.temp, `aify-agent-${process.pid}`));
+    const inert = start(USER_SCOPE, w, undefined, "plugin", undefined, launch);
+    channels.push(inert);
+    await until(() => inert.initialize());
+    assert.ok(inert.initialize());
+    await settle(QUIET_MS);
+    assert.equal(posts, 1, "the inactive route must leave the outbox alone");
+    const channel = start(PLUGIN, w, undefined, "plugin", undefined, launch);
+    channels.push(channel);
+    await until(() => posts === 3 && files().length === 0, 5_000);
+    const ends = svc.requests.filter(r => r.url === `/agents/${AGENT}/turn-event`);
+    const expected = { instance: "residents", lifetime: life, kind: "turn-end", firedAtUs: 1790451762694110 };
+    assert.deepEqual(ends.map(r => r.body).sort((a, b) => a.instance.localeCompare(b.instance)),
+      [{ ...expected, instance: "departed" }, expected, expected]);
+    assert.deepEqual(files(), [], "only the matching receipt retires the retry");
+  } finally {
+    for (const channel of channels) { channel.child.kill(); await channel.exited; }
+    await svc.close();
+    fs.rmSync(w.dir, { recursive: true, force: true });
+  }
+});
 
 test("an opted-in session that starts unbound produces once it registers", async () => {
   // The route activates the channel; the identity arrives later, as `comms_register` writes the binding. Activation

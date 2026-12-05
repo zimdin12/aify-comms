@@ -350,10 +350,11 @@ def test_claude_stop_posts_when_the_last_transcript_line_is_a_tool_result(instal
 
 def test_claude_upgrade_replaces_the_old_stop_gate_once(installed):
     hooks = json.loads((installed / ".claude/settings.json").read_text())["hooks"]
-    end = _one_aify(_commands(hooks["StopFailure"]), "turn-end")
+    end = _one_aify(_commands(hooks["StopFailure"]), "turn-end --claude-native-end")
     assert _commands(hooks["Stop"]) == [end]
-    compact = [group for group in hooks["SessionStart"] if group.get("matcher") == "compact"]
-    assert _commands(compact) == [end]
+    for group in hooks["SessionStart"]:
+        command = _one_aify(_commands([group]), "turn-end")
+        assert "--claude-native-end" not in command, group.get("matcher")
 
 
 def test_codex_hooks_replace_the_curl_entries_once_and_keep_the_users(installed):

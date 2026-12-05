@@ -18,6 +18,7 @@ import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { sealedChildEnv } from "./_child-env.mjs";
 import { hookFiredAtUs, postAgentState } from "../agent-state-event.mjs";
+import { ClaudeTurnOutbox } from "../claude-turn-outbox.mjs";
 
 const SCRIPT = join(dirname(fileURLToPath(import.meta.url)), "..", "agent-state-event.mjs");
 
@@ -179,6 +180,49 @@ test("G5 first bound hook opens the real env host, blocks, unblocks and ends for
       }
     } finally { await env.close(); fs.rmSync(home, { recursive: true, force: true }); }
   }
+});
+
+test("the real Env receiver refuses an old-instance end and the outbox retires it without touching the current turn", async () => {
+  const sibling = siblingCheckout("aify-env", "lib/agent-turn-events.mjs");
+  assert.ok(sibling.dir, `Set AIFY_ENV_REPO: ${sibling.looked}`);
+  const { AgentStateHost } = await import(pathToFileURL(join(sibling.dir, "lib/agent-state-host.mjs")));
+  const { AgentTurnEvents } = await import(pathToFileURL(join(sibling.dir, "lib/agent-turn-events.mjs")));
+  const home = privateHome();
+  const agentId = "hook-agent";
+  const firedAtUs = 1790451762694110;
+  const env = privateEnv(home, { AIFY_AGENT_ID: agentId });
+  const host = new AgentStateHost({ aifyHome: join(home, ".aify"), instance: "new", nowUs: () => firedAtUs + 2,
+    probe: () => new Map() });
+  host.boot();
+  host.startManaged({ agentId, lifetime: LIFETIME, instance: "new", harness: "claude", pid: 123,
+    launcher: "/owned/claude-aify", writtenAtUs: firedAtUs - 10 });
+  const receiver = new AgentTurnEvents({ host, instance: "new" });
+  assert.equal(receiver.receive(agentId, { instance: "new", lifetime: LIFETIME, kind: "turn-start", firedAtUs }).body.applied, true);
+  const facts = { mode: "managed", definition: "valid", stoppedByOperator: false };
+  const before = host.current(agentId, facts);
+  assert.equal(before.state, "working");
+  const endpoint = await envServer(body => receiver.receive(agentId, body));
+  try {
+    const dead = await envServer();
+    await dead.close();
+    descriptor(home, dead.url, { instance: "closed-port" });
+    fs.renameSync(join(home, ".aify", "env", "test.json"), join(home, ".aify", "env", "closed-port.json"));
+    descriptor(home, endpoint.url, { instance: "new" });
+    fs.renameSync(join(home, ".aify", "env", "test.json"), join(home, ".aify", "env", "new.json"));
+    const outbox = new ClaudeTurnOutbox(env);
+    const events = ["missing", "closed-port"].map(instance => ({ agentId, instance,
+      lifetime: "7f3c9e2a-2222-4222-8222-222222222222", kind: "turn-end", firedAtUs: firedAtUs + 1 }));
+    const files = events.map(event => outbox.remember(event));
+    assert.ok(files.every(Boolean));
+    const log = [];
+    await outbox.drain(agentId, poster.claudeTurnEndPoster("new", env), line => log.push(line));
+    assert.deepEqual(endpoint.requests.map(({ body }) => body).sort((a, b) => a.instance.localeCompare(b.instance)),
+      events.map(({ agentId: _, ...body }) => body).sort((a, b) => a.instance.localeCompare(b.instance)),
+      "the current daemon must receive both immutable old ends, regardless of the old descriptors");
+    assert.ok(files.every(file => !fs.existsSync(file)));
+    assert.equal(log.filter(line => line.includes("obsolete:wrong-instance")).length, 2);
+    assert.deepEqual(host.current(agentId, facts), before);
+  } finally { await endpoint.close(); fs.rmSync(home, { recursive: true, force: true }); }
 });
 
 test("G5 rereads the descriptor per event and refuses malformed carriers without URL fallback", async () => {

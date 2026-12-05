@@ -1,23 +1,18 @@
 #!/usr/bin/env node
 // agent-state-event.mjs <turn-start|turn-end|blocked|unblocked>
+// agent-state-event.mjs turn-end --claude-native-end
 // agent-state-event.mjs resident-started claude < native-SessionStart.json
 //
-// What a runtime hook runs to tell the service a resident's turn started, ended, or is waiting for an
-// approval. The hooks used to curl the routes directly with no key header; once the service enforced
-// a key every one of those was answered 401 and swallowed by `|| true`, so no hook event landed.
-//
-// The endpoint and key come ONLY from `aify-service-endpoint.mjs`, the resolver every bridge process
-// uses (environment first, then the credential the registry names for that endpoint). Hooks carry
-// `AIFY_COMMS_URL`, which that module does not read, so it is copied into `AIFY_SERVER_URL` before the
-// module is imported -- the module resolves at import time. A name the module already reads wins.
-//
-// It runs inside hooks: never prints (codex parses a hook's stdout), always exits 0, gives up after
-// ~2s. Turn events drain stdin without waiting for it to close; startup requires bounded native JSON.
+// Hooks post turn state to Env's loopback descriptor, without Comms credentials. The native Claude
+// end also leaves an immutable record until a receipt; other edges keep the direct post only.
+// The hook is silent, exits 0 and bounds its POST. Turn events drain stdin without waiting for EOF;
+// startup requires bounded native JSON.
 
 import path from "node:path";
 import fs from "node:fs";
 import os from "node:os";
 import { fileURLToPath } from "node:url";
+import { ClaudeTurnOutbox, validTurnIdentity, validTurnInstance } from "./claude-turn-outbox.mjs";
 
 const EVENTS = new Set(["turn-start", "turn-end", "blocked", "unblocked"]);
 
@@ -45,27 +40,71 @@ export function hookFiredAtUs(env = process.env, fallback = STARTED_AT_US) {
 
 /** Descriptor-only routing, reread for every event. No service resolver or credential enters this post. */
 export async function postEnvAgentState(kind, { env = process.env, firedAtUs = hookFiredAtUs(env) } = {}) {
-  const instance = env.AIFY_ENV_INSTANCE;
-  const lifetime = env.AIFY_LIFETIME;
-  const agentId = String(env.AIFY_AGENT_ID || "").trim();
-  if (!EVENTS.has(kind) || !agentId || !/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(instance || "")
-      || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(lifetime || "")
-      || !Number.isSafeInteger(firedAtUs) || firedAtUs <= 0) return false;
+  const event = turnEvent(kind, env, firedAtUs);
+  if (!event) return false;
   try {
-    const endpoint = descriptorEndpoint(env, instance);
-    if (!endpoint) return false;
-    const response = await fetch(new URL(`/agents/${encodeURIComponent(agentId)}/turn-event`, endpoint), {
-      method: "POST", headers: { "content-type": "application/json" },
-      body: JSON.stringify({ instance, lifetime, kind, firedAtUs }),
-      redirect: "manual", credentials: "omit", signal: AbortSignal.timeout(TIMEOUT_MS),
-    });
-    await response.body?.cancel();
-    return response.ok;
+    const response = await sendTurnEvent(event, descriptorEndpoint(env, event.instance));
+    await response?.body?.cancel();
+    return response?.ok ?? false;
   } catch { return false; }
+}
+
+function turnEvent(kind, env, firedAtUs = hookFiredAtUs(env)) {
+  const event = { agentId: String(env.AIFY_AGENT_ID || "").trim(), instance: env.AIFY_ENV_INSTANCE,
+    lifetime: env.AIFY_LIFETIME, kind, firedAtUs };
+  return EVENTS.has(kind) && validTurnIdentity(event) ? event : null;
+}
+
+function sendTurnEvent({ agentId, instance, lifetime, kind, firedAtUs }, endpoint) {
+  if (!endpoint) return null;
+  return fetch(new URL(`/agents/${encodeURIComponent(agentId)}/turn-event`, endpoint), {
+    method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ instance, lifetime, kind, firedAtUs }),
+    redirect: "manual", credentials: "omit", signal: AbortSignal.timeout(TIMEOUT_MS),
+  });
+}
+
+const OBSOLETE = new Set(["out-of-order", "not-current", "wrong-instance"]);
+
+// One destination per pass, resolved when the first record is sent and reread on the next pass.
+// A replay's receiver is the channel's launch instance, not the instance inside the event.
+export function claudeTurnEndPoster(receiverInstance, env = process.env) {
+  let endpoint;
+  return async event => {
+    if (!validTurnIdentity(event) || event.kind !== "turn-end") return { outcome: "pending", reason: "invalid-event" };
+    if (endpoint === undefined) {
+      try { endpoint = descriptorEndpoint(env, receiverInstance); }
+      catch { endpoint = null; }
+    }
+    if (!endpoint) return { outcome: "pending", reason: "no-descriptor" };
+    return postClaudeTurnEnd(event, endpoint);
+  };
+}
+
+async function postClaudeTurnEnd(event, endpoint) {
+  let response;
+  try { response = await sendTurnEvent(event, endpoint); }
+  catch { return { outcome: "pending", reason: "no-response" }; }
+  const body = await response.json().catch(() => null);
+  if (body?.agentId !== event.agentId) return { outcome: "pending", reason: `no-receipt-${response.status}` };
+  const reason = typeof body.reason === "string" && /^[a-z][a-z:-]{0,63}$/.test(body.reason) ? body.reason : "unrecognised";
+  if (response.status === 200 && body.applied === true) return { outcome: "applied", reason };
+  if (response.status === 409 && body.applied === false && OBSOLETE.has(reason)) return { outcome: "obsolete", reason };
+  return { outcome: "pending", reason };
+}
+
+async function postNativeClaudeEnd(env = process.env) {
+  const event = turnEvent("turn-end", env);
+  if (!event) return;
+  const outbox = new ClaudeTurnOutbox(env);
+  const file = outbox.remember(event);
+  const { outcome } = await claudeTurnEndPoster(event.instance, env)(event);
+  if (file && (outcome === "applied" || outcome === "obsolete")) outbox.retire(file);
 }
 
 /** Reread the descriptor, keeping the raw endpoint guard ahead of URL normalization. */
 function descriptorEndpoint(env, instance) {
+  if (!validTurnInstance(instance)) return null;
   const home = process.platform === "win32" ? env.USERPROFILE : env.HOME;
   const descriptor = JSON.parse(fs.readFileSync(path.join(home || os.homedir(), ".aify", "env", `${instance}.json`), "utf8"));
   if (!descriptor || typeof descriptor !== "object" || Array.isArray(descriptor)
@@ -153,6 +192,9 @@ if (isEntrypoint) {
   } else {
     process.stdin.on("data", () => {});
     process.stdin.on("error", () => {});
-    postAgentState(process.argv[2]).finally(() => process.exit(0));
+    // ASYMMETRY(claude): only native Stop and StopFailure explicitly opt into replay.
+    const post = process.argv[2] === "turn-end" && process.argv[3] === "--claude-native-end"
+      ? postNativeClaudeEnd() : postAgentState(process.argv[2]);
+    post.finally(() => process.exit(0));
   }
 }

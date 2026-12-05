@@ -1424,7 +1424,7 @@ agent_state_hook_command() {
   # One resident state change, posted with the key the bridge resolves; the guard keeps plain sessions
   # from starting node, and aify-env orders the background hooks by the fired time.
   local script="$AIFY_BRIDGE_DIR/agent-state-event.mjs"
-  printf '%s' 'if [ -n "${AIFY_AGENT_ID:-}" ] && { [ -n "${AIFY_COMMS_URL:-}" ] || { [ -n "${AIFY_ENV_INSTANCE:-}" ] && [ -n "${AIFY_LIFETIME:-}" ]; }; }; then AIFY_HOOK_FIRED_AT="${EPOCHREALTIME:-$(date +%s.%N 2>/dev/null)}" node "'"$script"'" '"$1"' >/dev/null 2>&1 || true; fi'
+  printf '%s' 'if [ -n "${AIFY_AGENT_ID:-}" ] && { [ -n "${AIFY_COMMS_URL:-}" ] || { [ -n "${AIFY_ENV_INSTANCE:-}" ] && [ -n "${AIFY_LIFETIME:-}" ]; }; }; then AIFY_HOOK_FIRED_AT="${EPOCHREALTIME:-$(date +%s.%N 2>/dev/null)}" node "'"$script"'" '"$1${2:+ $2}"' >/dev/null 2>&1 || true; fi'
 }
 
 install_codex_turn_hooks() {
@@ -1644,7 +1644,7 @@ install_claude_turn_end_hook() {
   node_settings_file="$(path_for_node "$settings_file")"
   MSYS_NO_PATHCONV=1 node -e "
     const fs = require('fs');
-    const [settingsPath, endCommand, blockedCommand] = process.argv.slice(1);
+    const [settingsPath, endCommand, blockedCommand, nativeEndCommand] = process.argv.slice(1);
     let settings = {};
     try {
       settings = JSON.parse(fs.readFileSync(settingsPath, 'utf-8'));
@@ -1672,7 +1672,7 @@ install_claude_turn_end_hook() {
       if (matcher) group.matcher = matcher;
       settings.hooks[eventKey].push(group);
     };
-    wireTurnEnd('Stop');
+    wireTurnEnd('Stop', '', nativeEndCommand);
     // Claude does not reliably emit Stop when a turn ends at compaction. Its
     // post-compaction lifecycle event is SessionStart with source/matcher
     // "compact". Clear the old turn there; if Claude continues the same logical
@@ -1680,10 +1680,10 @@ install_claude_turn_end_hook() {
     wireTurnEnd('SessionStart', 'compact');
     // A started/resumed/cleared session is idle. Keep that matcher alongside compact.
     wireTurnEnd('SessionStart', 'startup|resume|clear', endCommand, true);
-    wireTurnEnd('StopFailure');
+    wireTurnEnd('StopFailure', '', nativeEndCommand);
     wireTurnEnd('PermissionRequest', '', blockedCommand);
     fs.writeFileSync(settingsPath, JSON.stringify(settings, null, 2) + '\n');
-  " "$node_settings_file" "$(agent_state_hook_command turn-end)" "$(agent_state_hook_command blocked)"
+  " "$node_settings_file" "$(agent_state_hook_command turn-end)" "$(agent_state_hook_command blocked)" "$(agent_state_hook_command turn-end --claude-native-end)"
 }
 
 install_claude_hook() {

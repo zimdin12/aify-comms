@@ -11,6 +11,8 @@ import { loadSettingsEnv } from "./load-env.js";
 import { defaultMachineId } from "./machine-id.mjs";
 import { writeRuntimeMarker, removeRuntimeMarker } from "./runtime-markers.js";
 import { startLivenessHeartbeat } from "./liveness-heartbeat.js";
+import { ClaudeTurnOutbox, validTurnAddress, validTurnInstance } from "./claude-turn-outbox.mjs";
+import { claudeTurnEndPoster } from "./agent-state-event.mjs";
 import { BRIDGE_BUILD_TAG } from "./bridge-build.mjs";
 import { AIFY_VERSION } from "./version.js";
 import { boundAgentId } from "./bound-agent-id.mjs";
@@ -40,6 +42,9 @@ export const CHANNEL_PRODUCER_GATE = 1;
 
 // This belongs to the launched worker, not to service settings or the shared sidecar ID.
 const launchTerminalId = process.env.AIFY_TERMINAL_ID?.trim();
+const launchTurnAddress = { agentId: process.env.AIFY_AGENT_ID?.trim(), instance: process.env.AIFY_ENV_INSTANCE,
+  lifetime: process.env.AIFY_LIFETIME };
+const launchOutboxAgent = validTurnAddress(launchTurnAddress) ? launchTurnAddress.agentId : "";
 loadSettingsEnv();
 
 const SERVER_URL = coerceLoopbackToIPv4(
@@ -279,16 +284,18 @@ async function pollLoop(onParentGone) {
   // up front so both the liveness-beat gate (below) and the self-exit guard
   // (further down) read the same value.
   const ORIGINAL_PPID = process.ppid;
+  const receiverInstance = launchTurnAddress.instance;
+  const outbox = validTurnInstance(receiverInstance) ? new ClaudeTurnOutbox() : null;
+  if (!outbox) console.error("[aify-channel] turn outbox disabled: missing or invalid launch AIFY_ENV_INSTANCE");
   const stopLiveness = startLivenessHeartbeat({
     intervalMs: 30_000,
     beat: async () => {
-      if (!ACTIVE_SERVER_URL) return;
-      const id = readBoundAgentId();
-      if (!id) return;
-      // Orphan-sidecar liveness gate: if our controlling claude.exe is gone,
-      // stop beating immediately instead of misleading the server into showing
-      // a dead resident as online until the slow self-exit guard fires.
+      // Orphan-sidecar liveness gate: a dead Claude parent cannot beat or replay.
       if (shouldSkipBeatForDeadParent(ORIGINAL_PPID, pidIsAlive)) return;
+      const id = readBoundAgentId();
+      // The launcher already bound Env identity. Only dispatch waits for Comms registration.
+      if (outbox) void outbox.drain(id || launchOutboxAgent, claudeTurnEndPoster(receiverInstance));
+      if (!id || !ACTIVE_SERVER_URL) return;
       await httpCall("POST", `/agents/${encodeURIComponent(id)}/heartbeat`, {
         bridgeId: channelBridgeId(id),
         bridgeKind: "channel-sidecar",
