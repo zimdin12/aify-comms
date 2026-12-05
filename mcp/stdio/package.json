@@ -24,7 +24,7 @@
     "@modelcontextprotocol/sdk": "^1.28.0",
     "@opencode-ai/sdk": "^1.4.3",
     "aify-env": "github:zimdin12/aify-env#6030abd1b4d7a9a9784d4b3826606a23fd2f059a",
-    "aify-wrapper": "github:zimdin12/aify-wrapper#2e142c5c5c44707218a2b4d27aaa537e5e18a620",
+    "aify-wrapper": "github:zimdin12/aify-wrapper#b5056db2c8d7e6c7da27a3c50d7fb8a0a7385c2b",
     "node-pty": "^1.1.0",
     "ws": "^8.18.3"
   }
