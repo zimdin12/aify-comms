@@ -18,7 +18,7 @@ from fastapi import HTTPException, Request
 
 from service.api_core.definition_guard import DEFINED_SQL
 from service.api_core.request_body import json_object_body
-from service.api_core.operator_authz import recorded_operator_actor
+from service.api_core.operator_authz import operator_key_from, recorded_operator_actor
 from service.api_core.routing import domain_router
 from service.api_core.serialization import _json_loads_or
 from service.api_core.harness_defaults import defaulted_runtimes, defaults_for
@@ -28,6 +28,7 @@ from service.api_core.settings_spec import GROUPS, SETTINGS, SettingError, valid
 from service.api_core.ws import _get_ws
 from service.clock import now as _now
 from service.db import get_db
+from service.lifecycle_models import IRREVERSIBLE_ACTIONS
 
 logger = logging.getLogger("aify_comms.routers.settings")
 
@@ -99,8 +100,12 @@ async def get_settings(request: Request):
 
 @router.get("/settings/schema")
 async def get_settings_schema(request: Request):
-    """The declarations the dashboard draws its settings panel from, in panel order."""
-    return {"groups": list(GROUPS), "settings": [s.describe() for s in SETTINGS if s.shown]}
+    """Settings declarations and the effective operator-key policy for known lifecycle actions."""
+    return {
+        "groups": list(GROUPS),
+        "settings": [s.describe() for s in SETTINGS if s.shown],
+        "lifecycleActionsRequiringOperatorKey": list(IRREVERSIBLE_ACTIONS) if operator_key_from(request) else [],
+    }
 
 
 @router.put("/settings")

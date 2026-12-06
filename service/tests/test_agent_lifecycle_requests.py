@@ -5,6 +5,7 @@ import httpx
 from fastapi import HTTPException
 from service.api_core import agent_lifecycle_requests as lifecycle_core
 from service.api_core.operator_authz import LifecycleProof
+from service.lifecycle_models import ACTIONS
 from concurrent.futures import ThreadPoolExecutor
 from unittest.mock import AsyncMock, patch
 
@@ -298,6 +299,23 @@ class LifecycleRequests(FastApiTestCase):
         edit = self.client.post('/api/v1/agent-definitions/coder/requests',
             headers={'X-Aify-Operator-Key':'fixture-key'}, json={'patch':{'role':'other'}, 'requestedBy':'peer'})
         self.assertEqual(edit.status_code, 403)
+
+    def test_published_operator_key_actions_match_the_lifecycle_route(self):
+        for configured in ('', 'fixture-operator-key'):
+            with self.subTest(key_configured=bool(configured)):
+                self._app.state.config.operator_key = configured
+                schema = self.client.get('/api/v1/settings/schema')
+                self.assertEqual(schema.status_code, 200, schema.text)
+                refused = []
+                for action in ACTIONS:
+                    self.sql('DELETE FROM agent_lifecycle_requests')
+                    answer = self.ask(action=action, requestId=f'probe-{action}', requestedBy='peer')
+                    self.assertIn(answer.status_code, (200, 403), (action, answer.text))
+                    if answer.status_code == 403:
+                        self.assertIn('need a valid X-Aify-Operator-Key header', answer.text)
+                        refused.append(action)
+                self.assertEqual(bool(refused), bool(configured), refused)
+                self.assertEqual(schema.json().get('lifecycleActionsRequiringOperatorKey'), refused)
 
     def test_delete_and_spawn_are_queued_like_any_action(self):
         for action in ('delete', 'spawn'):
