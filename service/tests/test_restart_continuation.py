@@ -16,18 +16,20 @@ PROOF = {'bridgeId': HOST['bridge'], 'machineId': HOST['machine']}
 FINISHED = '2026-11-28T18:00:00Z'
 
 
-class RestartContinuation(FastApiTestCase):
+class RestartContinuationFixture(FastApiTestCase):
     sql = launch_fixture.LifecycleLaunch.sql
     push = launch_fixture.LifecycleLaunch.push
+    runtime = 'claude-code'
+    harness = 'claude'
 
     def setUp(self):
         super().setUp()
         self.client.post('/api/v1/environments/heartbeat', json={
             'id': HOST['env'], **PROOF, 'os': 'win32', 'kind': 'win32',
             'cwdRoots': ['/work'], 'runtimes': [],
-            'metadata': {'terminal': True, 'pty': True, 'terminalRuntimes': ['claude-code']},
+            'metadata': {'terminal': True, 'pty': True, 'terminalRuntimes': [self.runtime]},
         }).raise_for_status()
-        self.push()
+        self.push(harness=self.harness)
         self.queue('first-start', 'start', None)
         self.old_terminal = self.attach('first-start', 'old-lifetime', 4321)
         self.result('first-start', 'done', 'start', 'old-lifetime')
@@ -95,6 +97,8 @@ class RestartContinuation(FastApiTestCase):
     def publish_idle(self, lifetime):
         env_records.report(self, 'coder', records={'coder': env_records.record('coder', lifetime=lifetime)})
 
+
+class RestartContinuation(RestartContinuationFixture):
     def test_the_same_unclaimed_run_survives_a_bound_restart(self):
         self.begin_restart()
         self.assertEqual(self.run_status(), 'queued')
@@ -226,3 +230,32 @@ class RestartContinuation(FastApiTestCase):
         self.assertEqual(self.run_status(), 'queued')
         self.result('restart', 'refused', 'not-restarted', None)
         self.assertEqual(self.run_status(), 'failed')
+
+
+class HermesRestartContinuation(RestartContinuationFixture):
+    runtime = harness = 'hermes'
+
+    def test_only_the_exact_hermes_replacement_claims_the_queued_run(self):
+        self.begin_restart()
+        self.assertEqual(self.run_status(), 'queued', 'old Hermes exit must not drop the reserved run')
+        replacement = self.attach('restart', 'replacement', 4322)
+        self.publish_idle('replacement')
+        self.assertIsNone(self.claim(replacement), 'attachment alone does not release the reservation')
+        self.result('restart', 'done', 'restart', 'replacement')
+        self.assertIsNone(self.claim(), 'missing terminal ID must not take the reservation')
+        self.assertIsNone(self.claim(self.old_terminal), 'same bridge ID on an old terminal must not take it')
+        self.assertEqual((self.claim(replacement) or {}).get('id'), 'continuation')
+        self.assertIsNone(self.claim(replacement))
+        self.assertEqual(self.sql("SELECT event_type FROM dispatch_events WHERE run_id='continuation' AND event_type='claimed'"),
+                         [{'event_type': 'claimed'}])
+
+
+class CodexRestartContinuation(RestartContinuationFixture):
+    runtime = harness = 'codex'
+
+    def test_codex_claim_cannot_adopt_a_terminal_or_reserve_the_run(self):
+        self.begin_restart()
+        bindings = self.sql("SELECT COALESCE(terminal_id, '') AS terminal FROM bridge_instances WHERE bridge_kind='channel-sidecar'")
+        self.assertEqual(bindings, [{'terminal': ''}], 'Codex cannot adopt the claimed terminal as a sidecar')
+        self.assertEqual(self.run_status(), 'failed')
+        self.assertEqual(self.sql("SELECT id FROM dispatch_events WHERE event_type='restart_continuation_reserved'"), [])

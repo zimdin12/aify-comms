@@ -158,6 +158,7 @@ export async function runDeliveryLoop(agentId, deps = {}) {
     startResumeSync = startResumeMarkerSync,
   } = deps;
   const id = String(agentId || "").trim();
+  const terminalId = (process.env.AIFY_TERMINAL_ID || "").trim();
   // Cold-start grace anchor: the moment the delivery loop began. An empty
   // active_list before (now() - loopStartedAt) > noTuiGraceMs — and before the TUI
   // has EVER attached — is the expected cold-start window, not a dead launch.
@@ -594,6 +595,7 @@ export async function runDeliveryLoop(agentId, deps = {}) {
         rejectedConnects = 0;
         const result = await runPollCycle({
           agentId: id,
+          terminalId,
           httpCall,
           wsClient: ws,
           inFlight,

@@ -395,6 +395,7 @@ export async function runPollCycle({
   agentId,
   machineId = MACHINE_ID,
   bridgeId = channelBridgeId(agentId),
+  terminalId = "",
   httpCall,
   wsClient,
   maxBatch = 20,
@@ -434,6 +435,7 @@ export async function runPollCycle({
           agentId,
           machineId,
           bridgeId,
+          ...(terminalId ? { terminalId } : {}),
           // Standalone channel sidecar (NOT a wrapper-PTY child): the service gate
           // accepts a channel-sidecar claim for managed hermes the same way it
           // accepts claude's.

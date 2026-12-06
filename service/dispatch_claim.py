@@ -53,7 +53,7 @@ from service.api_core.dispatch_state import _get_dispatch_state_for_agent
 from service.api_core.events import _append_dispatch_event
 from service.api_core.claim_run_selection import _select_claimable_run
 from service.api_core.restart_continuations import (
-    CLAIM_FENCE, RESERVATION_JOIN, record_claude_claim_terminal, sidecar_claim_terminal,
+    CLAIM_FENCE, RESERVATION_JOIN, record_sidecar_claim_terminal, sidecar_claim_terminal,
 )
 from service.api_core.live_process_probes import ACTIVE_RUN_BRIDGE_STALE_SECONDS
 from service.api_core.message_view import _run_sender
@@ -217,7 +217,7 @@ async def _claim_dispatch_once(req: DispatchClaimRequest, request: Request):
                     session_mode=agent["session_mode"] or "managed",
                     now=_now(),
                 )
-                await record_claude_claim_terminal(db, req, claim_terminal)
+                await record_sidecar_claim_terminal(db, req, claim_terminal)
             else:
                 await db.execute(
                     "UPDATE bridge_instances SET last_seen = ? WHERE id = ? AND agent_id = ?",

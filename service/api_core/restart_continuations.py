@@ -1,4 +1,5 @@
-"""Keep an unclaimed Claude self-wake on an exact managed restart."""
+"""Keep an unclaimed channel self-wake on an exact managed restart."""
+from service.api_core.channel_delivery import _CHANNEL_CLAIM_RUNTIMES, _CHANNEL_SIDECAR_DELIVERY_RUNTIMES
 from service.api_core.events import _append_dispatch_event
 from service.api_core.terminal_status import _TERMINAL_ACTIVE_STATUSES
 from service.reconcilers.status_cache import invalidate_agent_live_state
@@ -6,12 +7,14 @@ from service.reconcilers.status_cache import invalidate_agent_live_state
 
 RESERVATION = 'restart_continuation_reserved'
 _ACTIVE = ', '.join(repr(s) for s in sorted(_TERMINAL_ACTIVE_STATUSES))
+_SIDECAR_RUNTIMES = ', '.join(repr(s) for s in sorted(_CHANNEL_CLAIM_RUNTIMES & _CHANNEL_SIDECAR_DELIVERY_RUNTIMES))
 
 RESERVATION_JOIN = f"""
     LEFT JOIN dispatch_events reserved ON reserved.id = (
         SELECT MAX(e.id) FROM dispatch_events e
         WHERE e.run_id = r.id AND e.event_type = '{RESERVATION}'
     )
+    LEFT JOIN lifecycle_launches original ON original.terminal_id = json_extract(reserved.body, '$.oldTerminalId')
     LEFT JOIN agent_lifecycle_requests restart
         ON restart.id = json_extract(reserved.body, '$.requestId') AND restart.agent_id = r.target_agent
     LEFT JOIN lifecycle_launches replacement ON replacement.request_id = restart.id
@@ -27,7 +30,8 @@ _REPLACEMENT_READY = f"""
     AND replacement_terminal.id = json_extract(replacement.attachment_json, '$.terminalId')
     AND restart.result_lifetime = json_extract(replacement.attachment_json, '$.lifetime')
     AND restart.result_lifetime != restart.expected_lifetime
-    AND replacement_terminal.runtime = 'claude-code'
+    AND replacement_terminal.runtime IN ({_SIDECAR_RUNTIMES})
+    AND replacement_terminal.runtime = json_extract(original.launch_json, '$.runtime')
     AND replacement_terminal.status IN ({_ACTIVE})
 """
 
@@ -48,19 +52,20 @@ def sidecar_claim_terminal(req, is_sidecar, session_mode):
     return ''
 
 
-async def record_claude_claim_terminal(db, req, terminal_id):
+async def record_sidecar_claim_terminal(db, req, terminal_id):
     """Record adoption from a real claim before the independent busy gate."""
     if not terminal_id:
         return
     await db.execute(f"""
         UPDATE bridge_instances SET terminal_id = ?
         WHERE id = ? AND agent_id = ? AND COALESCE(terminal_id, '') != ?
-          AND runtime = 'claude-code'
+          AND runtime IN ({_SIDECAR_RUNTIMES})
           AND NOT EXISTS (SELECT 1 FROM terminal_sessions old
               WHERE old.id = bridge_instances.terminal_id AND old.status IN ({_ACTIVE}))
           AND EXISTS (SELECT 1 FROM terminal_sessions t JOIN lifecycle_launches born
               ON (born.terminal_id, born.session_id, born.environment_id) = (t.id, t.session_id, t.environment_id)
               WHERE t.id = ? AND t.agent_id = bridge_instances.agent_id AND t.status IN ({_ACTIVE})
+                AND t.runtime = bridge_instances.runtime
                 AND json_extract(born.attachment_json, '$.terminalId') = t.id)
     """, (terminal_id, req.bridgeId, req.agentId, terminal_id, terminal_id))
 
@@ -85,7 +90,7 @@ async def _reserve(db, reason, now, scope, params):
         FROM lifecycle_launches old
         JOIN terminal_sessions terminal ON (terminal.id, terminal.environment_id, terminal.session_id) =
             (old.terminal_id, old.environment_id, old.session_id)
-            AND terminal.status IN ({_ACTIVE}) AND terminal.runtime = 'claude-code'
+            AND terminal.status IN ({_ACTIVE}) AND terminal.runtime IN ({_SIDECAR_RUNTIMES})
         JOIN agent_lifecycle_requests birth ON birth.id = old.request_id
         JOIN agent_lifecycle_requests l ON l.agent_id = birth.agent_id
           AND l.machine_id = birth.machine_id AND l.store_id = birth.store_id
@@ -97,7 +102,7 @@ async def _reserve(db, reason, now, scope, params):
           AND json_extract(old.attachment_json, '$.terminalId') = old.terminal_id
           AND l.action = 'restart' AND l.status = 'claimed' AND l.fresh_context = 0
           AND EXISTS (SELECT 1 FROM bridge_instances b WHERE b.agent_id = l.agent_id
-              AND b.bridge_kind = 'channel-sidecar' AND b.runtime = 'claude-code'
+              AND b.bridge_kind = 'channel-sidecar' AND b.runtime = terminal.runtime
               AND b.session_mode = 'managed' AND b.terminal_id = old.terminal_id AND b.superseded_by = '')
           AND r.from_agent = r.target_agent AND r.queue_if_busy = 1 AND r.execution_mode = 'channel'
           AND r.status = 'queued' AND r.dispatch_mode != 'message_only'

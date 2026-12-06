@@ -165,7 +165,7 @@ test("404 grace and 410 terminal handling remain unchanged", async () => {
 
 async function loop(serverUrl) {
   let asked = 0;
-  let claims = 0;
+  const claimBodies = [];
   let loggedBeforeGateway = false;
   const out = await capture((lines) => runDeliveryLoop("fixture-claim-diagnostic", {
     serverUrl, markerDir: MARKERS, maxIterations: 2, sleepImpl: async () => {},
@@ -176,21 +176,39 @@ async function loop(serverUrl) {
     fetchImpl: async () => ({ ok: true, text: async () => "" }),
     openWs: async () => ({ request: async () => ({ result: { sessions: [{ id: "fixture-session", status: "ready" }] } }), close() {} }),
     installTeardown() {}, startLivenessHeartbeat: () => () => {}, startEffort: () => () => {},
-    httpCall: async (method, endpoint) => {
-      if (endpoint === "/dispatch/claim") { claims++; return { ok: true, run: null }; }
+    httpCall: async (method, endpoint, body) => {
+      if (endpoint === "/dispatch/claim") { claimBodies.push(body); return { ok: true, run: null }; }
       assert.match(endpoint, /claimer-lease$/);
       return { ok: true };
     }, writeReady() {}, clearReady() {},
   }));
   assert.ok(asked > 0, "the real loop never asked for its gateway");
   assert.ok(loggedBeforeGateway, "the startup diagnostic must precede the gateway await");
-  return { ...out, claims };
+  return { ...out, claims: claimBodies.length, claimBodies };
 }
 
 test("the loop logs before its gateway wait so a started helper is not a zero-byte log", async () => {
   const out = await loop("http://127.0.0.1:1");
   assert.equal(out.claims, 2);
   assert.match(out.lines[0] || "", /started.*waiting for gateway.*dispatch\/claim/i);
+});
+
+test("the Hermes loop sends the launch terminal ID only when present", async t => {
+  const original = process.env.AIFY_TERMINAL_ID;
+  t.after(() => {
+    if (original === undefined) delete process.env.AIFY_TERMINAL_ID;
+    else process.env.AIFY_TERMINAL_ID = original;
+  });
+  const url = "http://127.0.0.1:1";
+  delete process.env.AIFY_TERMINAL_ID;
+  const legacy = await loop(url);
+  assert.equal(legacy.claims, 2);
+  assert.ok(legacy.claimBodies.every(body => !Object.hasOwn(body, "terminalId")));
+  process.env.AIFY_TERMINAL_ID = "life_term_hermes_fixture";
+  const managed = await loop(url);
+  assert.equal(managed.claims, 2);
+  assert.deepEqual(managed.claimBodies.map(body => body.terminalId),
+    ["life_term_hermes_fixture", "life_term_hermes_fixture"]);
 });
 
 test("the loop without a service URL reports why claims are disabled once", async () => {
