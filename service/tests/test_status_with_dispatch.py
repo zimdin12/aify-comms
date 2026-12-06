@@ -151,9 +151,8 @@ def test_the_protected_list_no_longer_DRIFTS_on_misconfigured():
     and `send_preflight` told a sender "agent is working" -- so they waited -- when the true answer
     was that a human must fix the config.
     """
-    from service.api_core.vocabulary import AGENT_STATUSES
 
-    assert "stale" not in AGENT_STATUSES, "if `stale` became canonical, this analysis needs redoing"
+    assert "stale" not in VALID_STATUSES, "if `stale` became canonical, this analysis needs redoing"
     assert _status_with_dispatch("misconfigured", state("running")) == "misconfigured"
 
 

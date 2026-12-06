@@ -1,84 +1,28 @@
-// Canonical status resolver for the Dashboard Next SPA (DASHBOARD_REBUILD_PLAN §5.2, F2):
-// ONE module that maps a raw status string to its display kind/tone/label, consumed by every
-// surface — never re-implemented per page. Pure (no DOM, no shared state) so it unit-tests
-// directly.
-//
-// The table covers BOTH the 6-state proof-based agent contract (working/online/available/
-// blocked/offline/stopped) AND run/contract statuses (queued/claimed/running/completed/failed/
-// cancelled/lost), since the resolver serves runs and contracts too. `active`/`ready`/`idle`/
-// `stale` are LEGACY aliases the proof-based engine no longer emits (idle/stale were time-decay
-// states, removed 2026-06-18); they normalize here (idle→online, stale→offline) so any
-// straggler from old data renders correctly instead of as a grey unknown.
+// Render agent states from the shared contract; keep run/contract states and legacy aliases here.
 import { esc, relTime } from './util.js';
 import { runTargetAgent, sessionAgentId, sessionEnvironmentId, sessionId, sessionRuntime } from './record-fields.mjs';
+import agentStatuses from './agent-status-data.mjs';
 
-// H1 (responsibility audit 2026-07-31): the agent status vocabulary now has ONE owner in JS.
-//
-// It is THE shared contract of this service — agents read it to decide whether to send, the
-// dashboard filters on it, the reconciler acts on it — and it was declared authoritatively in
-// `status_engine.py` (now `status_vocabulary.py`) and then hand-retyped in three more places: SESSION_FILTER_KINDS and
-// SESSION_LIVE_KINDS in app.js, and an independent `new Set([...])` of the same four values in
-// chat.js. Nothing bound any copy to the source, and the vocabulary is not served by the API, so
-// there was no runtime path by which the client could learn it either.
-//
-// The failure mode was silent by construction: `resolveStatus` ends `|| STATUS_KINDS.unknown`, so a
-// seventh server-side state would not throw — it would render as a muted grey "unknown" chip and
-// filter into nothing. Drift with a graceful face.
-//
-// MUST equal `service/status_vocabulary.py`'s VALID_STATUSES, in order. Pinned by
-// `service/tests/test_status_vocabulary_binding.py`, which fails the suite on drift rather than
-// letting the dashboard quietly mis-render.
-// `starting` (2026-08-11) is the managed boot window: a claimed spawn whose worker has not appeared
-// yet. It is LIVE — a send during boot queues and is delivered when the worker arrives — so it is
-// deliberately absent from NON_LIVE_AGENT_STATUSES below. Its chip already existed here for session
-// states, so the rendering needed no new design: dot 'working', tone 'warn', input disabled.
-export const AGENT_STATUSES = ['working', 'shell', 'online', 'available', 'blocked', 'offline', 'stopped', 'misconfigured', 'starting'];
+export const AGENT_STATUSES = Object.keys(agentStatuses);
+export const NON_LIVE_AGENT_STATUSES = AGENT_STATUSES.filter((s) => !agentStatuses[s].live);
+export const LIVE_AGENT_STATUSES = AGENT_STATUSES.filter((s) => agentStatuses[s].live);
+// Keep the legacy cache's active alias for the summary tile.
+export const ACTIVE_AGENT_STATUSES = [...AGENT_STATUSES.filter((s) => agentStatuses[s].workerPresent), 'active'];
+export const AGENT_STATUS_MEANINGS = Object.fromEntries(AGENT_STATUSES.map((s) => [s, agentStatuses[s].help]));
 
-// The subset that means "this agent can be reached right now". Derived from the list above rather
-// than retyped: `offline` and `stopped` are the only non-live states, so stating the exclusion keeps
-// the two definitions from drifting apart the way the two hand-typed copies did.
-// `misconfigured` is NON-LIVE: the identity exists but cannot be started until a human fixes the
-// config, so it must never be counted among agents you can send work to.
-export const NON_LIVE_AGENT_STATUSES = ['offline', 'stopped', 'misconfigured'];
-export const LIVE_AGENT_STATUSES = AGENT_STATUSES.filter((s) => !NON_LIVE_AGENT_STATUSES.includes(s));
-
-// Live, but with no worker attached yet: reachable in the sense that a send will land eventually,
-// which is not the same as being AT WORK. The summary tile counts the latter.
-/** Ends `text` with one full stop: service text often brings its own, and `${text}.` doubled it. PURE. */
 export const sentence = (text) => (/[.!?]$/.test(String(text).trimEnd()) ? String(text).trimEnd() : `${String(text).trimEnd()}.`);
-
-const LIVE_WITHOUT_A_WORKER = ['available', 'starting'];
-// `active` is the legacy cache's word for `online`; STATUS_KINDS still maps it, so an older payload
-// keeps counting. Everything else is derived, because the hand-typed copy of this set in
-// summary-tiles.mjs silently stopped counting an agent the moment `shell` was added to the
-// vocabulary (external review 2026-09-21, finding 3).
-export const ACTIVE_AGENT_STATUSES = [
-  ...LIVE_AGENT_STATUSES.filter((s) => !LIVE_WITHOUT_A_WORKER.includes(s)),
-  'active',
-];
 
 export const STATUS_KINDS = {
   active: { label: 'online', dotKind: 'online', tone: 'ok', inputEnabled: true },
   idle: { label: 'online', dotKind: 'online', tone: 'ok', inputEnabled: true },
-  available: { label: 'available', dotKind: 'available', tone: 'muted', inputEnabled: false },
-  starting: { label: 'starting', dotKind: 'working', tone: 'warn', inputEnabled: false },
   recovering: { label: 'recovering', dotKind: 'working', tone: 'warn', inputEnabled: false },
-  online: { label: 'online', dotKind: 'online', tone: 'ok', inputEnabled: true },
-  // An idle prompt with background shells still running (Claude Code's `· 1 shell` footer).
-  shell: { label: 'shell running', dotKind: 'shell', tone: 'ok', inputEnabled: true },
   ready: { label: 'online', dotKind: 'online', tone: 'ok', inputEnabled: true },
-  working: { label: 'working', dotKind: 'working', tone: 'warn', inputEnabled: false },
-  blocked: { label: 'blocked', dotKind: 'blocked', tone: 'bad', inputEnabled: false },
   stale: { label: 'offline', dotKind: 'offline', tone: 'muted', inputEnabled: false },
   queued: { label: 'queued', dotKind: 'queued', tone: 'muted', inputEnabled: false },
   claimed: { label: 'claimed', dotKind: 'working', tone: 'warn', inputEnabled: false },
   running: { label: 'running', dotKind: 'working', tone: 'warn', inputEnabled: false },
   completed: { label: 'completed', dotKind: 'ok', tone: 'ok', inputEnabled: true },
   delivered: { label: 'delivered', dotKind: 'ok', tone: 'ok', inputEnabled: true },
-  stopped: { label: 'stopped', dotKind: 'offline', tone: 'muted', inputEnabled: false },
-  // Not a transient absence — the identity cannot be started until a human fixes its config, so it
-  // is presented as a WARNING rather than a muted offline: the operator has something to do.
-  misconfigured: { label: 'misconfigured', dotKind: 'offline', tone: 'warn', inputEnabled: false },
   failed: { label: 'failed', dotKind: 'bad', tone: 'bad', inputEnabled: true },
   cancelled: { label: 'cancelled', dotKind: 'bad', tone: 'bad', inputEnabled: true },
   lost: { label: 'lost', dotKind: 'bad', tone: 'bad', inputEnabled: false },
@@ -90,23 +34,9 @@ export const STATUS_KINDS = {
   answered: { label: 'answered', dotKind: 'ok', tone: 'ok', inputEnabled: true },
   closed: { label: 'closed', dotKind: 'ok', tone: 'ok', inputEnabled: true },
   overdue: { label: 'overdue', dotKind: 'blocked', tone: 'bad', inputEnabled: false },
-  offline: { label: 'offline', dotKind: 'offline', tone: 'muted', inputEnabled: false },
   unknown: { label: 'unknown', dotKind: 'unknown', tone: 'muted', inputEnabled: false },
-};
-
-// What each agent status means to the operator, for the chips' titles and the Help legend (v0.7.7).
-// Keyed by status, and a test holds its keys to AGENT_STATUSES, so a new status without a meaning
-// is a red test rather than a chip that is missing.
-export const AGENT_STATUS_MEANINGS = {
-  working: 'live and in an active turn right now',
-  shell: 'idle prompt, background work still running',
-  online: 'live session, idle between turns',
-  available: 'no live session, but auto-starts on the next send',
-  blocked: 'in a turn but waiting on input or approval',
-  offline: 'no live session and not auto-startable',
-  stopped: 'explicitly disabled',
-  misconfigured: 'cannot start until its configuration is fixed',
-  starting: 'a spawn is booting; no worker yet',
+  ...Object.fromEntries(Object.entries(agentStatuses).map(([word, { label, dotKind, tone, inputEnabled }]) =>
+    [word, { label, dotKind, tone, inputEnabled }])),
 };
 
 /** The Chat rail's status filter chips, one per agent status. `syncChatChips` sets which are pressed. */

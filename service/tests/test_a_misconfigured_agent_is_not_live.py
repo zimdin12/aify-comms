@@ -136,10 +136,10 @@ class TheContractAgreesWithThePartition(unittest.TestCase):
         import json
 
         contract = json.loads(
-            (Path(__file__).resolve().parent.parent / "contracts" / "vocabulary.json")
+            (Path(__file__).resolve().parent.parent / "contracts" / "agent-status.json")
             .read_text(encoding="utf-8")
         )
-        values = contract["agentStatuses"]["values"]
+        values = list(contract["statuses"])
         self.assertTrue(values, "positive control: the contract declared no statuses")
         self.assertEqual(
             sorted(values), sorted(VALID_STATUSES),
@@ -154,10 +154,10 @@ class TheContractAgreesWithThePartition(unittest.TestCase):
         import json
 
         contract = json.loads(
-            (Path(__file__).resolve().parent.parent / "contracts" / "vocabulary.json")
+            (Path(__file__).resolve().parent.parent / "contracts" / "agent-status.json")
             .read_text(encoding="utf-8")
         )
-        meanings = contract["agentStatuses"]["meanings"]
+        meanings = {word: row["meaning"] for word, row in contract["statuses"].items()}
         self.assertIn("can never start", meanings["misconfigured"])
         self.assertIn("No current wake path", meanings["offline"])
         self.assertIn("disabled", meanings["stopped"].lower())

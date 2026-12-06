@@ -7,6 +7,7 @@ import re
 from service.api_core import agent_state_mirror as state_mirror, switched_view
 from service.api_core.report_age import is_report_interval
 from service.api_core.vocabulary import DEFINITION_STATES
+from service.status_vocabulary import ENV_TO_AGENT_STATUS
 
 _INGEST_LOCK = asyncio.Lock()
 import json
@@ -27,8 +28,8 @@ class ApplyResult:
 #: Why a publisher retires its key (B5): only a clean shutdown that proved every lifetime it published ended.
 RETIREMENT_REASONS = {'shutdown'}
 
-# Pinned agent-state.mjs deriveAgentState and AgentStateHost.current vocabulary.
-_STATES = {'unknown', 'stopped', 'misconfigured', 'working', 'blocked', 'shell', 'idle', 'starting', 'available', 'offline'}
+# Admit only Env wire states; legacy view aliases do not enter ingest.
+_STATES = frozenset(ENV_TO_AGENT_STATUS)
 _PROCESS_STATES = {'running', 'starting', 'exited', 'none', 'unknown'}
 _VERIFIED = {'yes', 'no', 'unknown'}
 _SAFE_INTEGER = 9007199254740991

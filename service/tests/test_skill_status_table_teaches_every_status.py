@@ -26,7 +26,7 @@ import re
 
 import pytest
 
-from service.api_core.vocabulary import AGENT_STATUSES
+from service.status_vocabulary import VALID_STATUSES
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
 
@@ -79,8 +79,8 @@ def test_the_status_table_teaches_exactly_the_canonical_statuses(relative):
     taught = _status_table(path)
     assert taught, f"no `| Status |` table found in {relative} — the table moved or changed shape"
 
-    missing = [status for status in AGENT_STATUSES if status not in taught]
-    extra = [status for status in taught if status not in AGENT_STATUSES]
+    missing = [status for status in VALID_STATUSES if status not in taught]
+    extra = [status for status in taught if status not in VALID_STATUSES]
 
     assert not missing, (
         f"{relative} does not teach {missing}. This is the 2026-06-18 incident: the skill taught six "
@@ -107,7 +107,7 @@ def test_the_extractor_finds_the_status_table_and_stops_at_its_end():
     only ONE such table, so it proved nothing. A synthetic file exercises it directly instead.
     """
     for relative in STATUS_DOCS:
-        assert len(_status_table(REPO / relative)) == len(AGENT_STATUSES), relative
+        assert len(_status_table(REPO / relative)) == len(VALID_STATUSES), relative
 
     import tempfile
 

@@ -9,11 +9,11 @@
 // ones still running. Offer `starting` and the keystroke kills a spawn that was already coming up.
 //
 // SO THE RULE TURNS ON MEANING, NOT ON THE WORD, and the meanings live here:
-// `service/contracts/vocabulary.json`, `agentStatuses`. aify-env cannot import that file at runtime
+// `service/contracts/agent-status.json`, `statuses`. aify-env cannot import that file at runtime
 // -- separate packages, separate processes, and it must work with no aify-comms checkout present --
 // so it holds a copy. This test is what keeps the copy honest.
 //
-// THE FAILURE IT CATCHES IS A STATUS ADDED HERE AND NOWHERE ELSE. A new `agentStatuses` value is one
+// THE FAILURE IT CATCHES IS A STATUS ADDED HERE AND NOWHERE ELSE. A new `statuses` value is one
 // line in a JSON file; nothing about adding it would prompt anyone to open another repository. On
 // aify-env's side an unjudged status FAILS CLOSED -- it is simply never offered -- so the fleet stays
 // safe and the feature quietly stops covering a state, which is a defect nobody would ever see. This
@@ -31,7 +31,7 @@ import { fileURLToPath } from "node:url";
 import { siblingCheckout } from "./_sibling-checkout.mjs";
 
 const REPO = fileURLToPath(new URL("../../..", import.meta.url));
-const CONTRACT = path.join(REPO, "service", "contracts", "vocabulary.json");
+const CONTRACT = path.join(REPO, "service", "contracts", "agent-status.json");
 const SIBLING = siblingCheckout("aify-env", path.join("lib", "startable-agents.mjs"));
 const AIFY_ENV = SIBLING.looked.join(" or ");
 const THEIRS = path.join(SIBLING.dir ?? SIBLING.looked[0], "lib", "startable-agents.mjs");
@@ -39,11 +39,21 @@ const THEIRS = path.join(SIBLING.dir ?? SIBLING.looked[0], "lib", "startable-age
 /** The statuses this service declares, from the file the service itself reads. */
 function ourStatuses() {
   const contract = JSON.parse(fs.readFileSync(CONTRACT, "utf8"));
-  const values = contract?.agentStatuses?.values;
+  const values = Object.keys(contract.statuses);
   assert.ok(Array.isArray(values) && values.length > 0,
-    `positive control: ${CONTRACT} declared no agentStatuses.values`);
+    `positive control: ${CONTRACT} declared no statuses`);
   return values.map((value) => String(value));
 }
+
+test("Comms ingress and Env's publication schema name the same wire states", () => {
+  const schemaFile = path.join(SIBLING.dir ?? SIBLING.looked[0], "docs", "agent-state", "schema.json");
+  const { definitions } = JSON.parse(fs.readFileSync(schemaFile, "utf8"));
+  const env = definitions.state.enum;
+  const ours = Object.keys(JSON.parse(fs.readFileSync(CONTRACT, "utf8")).envToComms);
+  assert.ok(env.includes("idle") && ours.includes("idle"), "both sides must expose Env wire states");
+  assert.deepEqual(env.filter(state => !ours.includes(state)), [], "Env declares wire states Comms does not map");
+  assert.deepEqual(ours.filter(state => !env.includes(state)), [], "Comms maps wire states Env does not declare");
+});
 
 test("aify-env judges EVERY agent status this service declares", async () => {
   assert.ok(fs.existsSync(THEIRS),
@@ -96,8 +106,7 @@ test("the one that would have cost a spawn: `starting` is on the REFUSED side", 
   assert.ok(fs.existsSync(THEIRS), `aify-env checkout not found at ${AIFY_ENV} (set AIFY_ENV_REPO).`);
   const { STARTABLE_STATUSES, NOT_STARTABLE_STATUSES } = await import(`file://${THEIRS.replace(/\\/g, "/")}`);
   const contract = JSON.parse(fs.readFileSync(CONTRACT, "utf8"));
-  const meanings = contract?.agentStatuses?.meanings || {};
-  assert.match(String(meanings.starting || ""), /Do NOT restart/i,
+  assert.match(String(contract.statuses.starting?.meaning || ""), /Do NOT restart/i,
     "positive control: the contract no longer warns against restarting a `starting` agent");
   assert.equal(STARTABLE_STATUSES.starting, undefined, "aify-env offers to restart an agent whose spawn is in flight");
   assert.ok(NOT_STARTABLE_STATUSES.starting, "aify-env does not say why `starting` is refused");

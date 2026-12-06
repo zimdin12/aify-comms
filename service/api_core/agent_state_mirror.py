@@ -6,7 +6,7 @@ from dataclasses import dataclass, replace
 from types import MappingProxyType
 
 from service.clock import now as clock
-from service.status_vocabulary import VALID_STATUSES
+from service.status_vocabulary import AGENT_STATUS_PROJECTION
 
 
 @dataclass(frozen=True)
@@ -138,7 +138,7 @@ def bind():
 
 def candidate_word(state):
     """aify-env's state as the service's word: its `idle` is `online` here, and a state outside the vocabulary is none."""
-    return 'online' if state == 'idle' else state if state in VALID_STATUSES else None
+    return AGENT_STATUS_PROJECTION.get(state) if isinstance(state, str) else None
 
 
 mirror = Mirror()

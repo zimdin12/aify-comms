@@ -109,11 +109,11 @@ class TheTwoAnalyticsEndpointsAgree(FastApiTestCase):
         """The dead half of the old condition. `stale` is not in the vocabulary -- the contract says
         "no time-decay states, no `idle`, no `stale`" -- so excluding it guarded nothing, while
         `stopped` and `misconfigured` went uncounted-for."""
-        from service.api_core.vocabulary import AGENT_STATUSES
+        from service.status_vocabulary import VALID_STATUSES
 
-        self.assertNotIn("stale", AGENT_STATUSES)
-        self.assertIn("stopped", AGENT_STATUSES)
-        self.assertIn("misconfigured", AGENT_STATUSES)
+        self.assertNotIn("stale", VALID_STATUSES)
+        self.assertIn("stopped", VALID_STATUSES)
+        self.assertIn("misconfigured", VALID_STATUSES)
 
 
 if __name__ == "__main__":

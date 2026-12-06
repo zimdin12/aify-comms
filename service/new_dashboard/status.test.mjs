@@ -9,8 +9,12 @@ import { test } from "node:test";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import generatedStatuses from './agent-status-data.mjs';
 import {
+  ACTIVE_AGENT_STATUSES,
   AGENT_STATUSES,
+  LIVE_AGENT_STATUSES,
+  NON_LIVE_AGENT_STATUSES,
   STATUS_KINDS,
   renderResolvedStatusChip,
   renderStatusChip,
@@ -20,18 +24,22 @@ import {
   statusWhyContext,
 } from './status.js';
 
-test("every status in the vocabulary renders as itself, never as unknown", () => {
-  // DERIVED from AGENT_STATUSES, which is bound to the Python owner and through it to
-  // service/contracts/vocabulary.json. This test used to hand-type its own eight names, and that list
-  // had drifted off the contract in both directions: it still checked `idle` and `stale`, which the
-  // contract's own comment records as removed, and it never checked `starting` or `misconfigured`.
-  // So the one test whose job was "no status renders as unknown" was not looking at two live statuses
-  // -- and `starting` missing from a hand-written map is exactly the bug fixed in chat-select.mjs.
-  assert.ok(AGENT_STATUSES.length >= 6, "the vocabulary came back empty, so this proves nothing");
-  for (const s of AGENT_STATUSES) {
-    assert.ok(STATUS_KINDS[s], `STATUS_KINDS must map the contract status '${s}'`);
-    assert.equal(resolveStatus(s).kind, s, `'${s}' must resolve to its own kind, not unknown`);
+test("the dashboard agent status lists and presentation come from the contract", () => {
+  const { statuses } = JSON.parse(fs.readFileSync(new URL("../contracts/agent-status.json", import.meta.url), "utf8"));
+  assert.deepEqual(generatedStatuses, statuses, "the generated module must contain the same status rows");
+  const words = Object.keys(statuses);
+  assert.ok(words.length >= 6, "the vocabulary came back empty, so this proves nothing");
+  assert.deepEqual(AGENT_STATUSES, words, "dashboard agent list differs from the canonical contract");
+  assert.deepEqual(LIVE_AGENT_STATUSES, words.filter(s => statuses[s].live));
+  assert.deepEqual(NON_LIVE_AGENT_STATUSES, words.filter(s => !statuses[s].live));
+  assert.deepEqual(ACTIVE_AGENT_STATUSES, [...words.filter(s => statuses[s].workerPresent), "active"]);
+  for (const [word, { label, dotKind, tone, inputEnabled }] of Object.entries(statuses)) {
+    assert.deepEqual(STATUS_KINDS[word], { label, dotKind, tone, inputEnabled });
+    assert.equal(resolveStatus(word).kind, word, `'${word}' must resolve to its own kind, not unknown`);
   }
+  assert.ok(LIVE_AGENT_STATUSES.includes("starting"));
+  assert.ok(!ACTIVE_AGENT_STATUSES.includes("starting"));
+  assert.ok(!AGENT_STATUSES.includes("unknown"));
 });
 
 test("the retired time-decay names still resolve, as aliases rather than as states", () => {

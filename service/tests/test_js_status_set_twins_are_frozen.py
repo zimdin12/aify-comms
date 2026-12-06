@@ -108,13 +108,6 @@ EXACT_TWINS: dict[tuple[str, str], list[str]] = {
     ("mcp/stdio/virtual-terminals.mjs", "VIRTUAL_RPC_RUNTIMES"): ["_NATIVE_MANAGED_RUNTIMES"],
     ("service/new_dashboard/notify.mjs", "NOTIFIABLE_EVENTS"): ["NOTIFIABLE_EVENTS"],
     ("service/new_dashboard/run-inspector-controls.mjs", "terminal"): ["_DISPATCH_TERMINAL_STATUSES"],
-    ("service/new_dashboard/status.js", "AGENT_STATUSES"): ["VALID_STATUSES"],
-    # ARRIVED THE SAME WAY `ENV_KNOWN_STATES` DID, and the note above is the precedent. The live/
-    # non-live partition had NO Python owner: `status.js` declared these three, and the analytics
-    # board counted the live fleet inline as "not offline and not stopped" -- so a MISCONFIGURED
-    # agent, which the contract defines as one that can never start, was counted as live AND put in
-    # the denominator of fleet utilization. Declaring `NON_LIVE_AGENT_STATUSES` made it bindable.
-    ("service/new_dashboard/status.js", "NON_LIVE_AGENT_STATUSES"): ["NON_LIVE_AGENT_STATUSES"],
     # One owner since 2026-09-25. It was AMBIGUOUS until then: four differently-named constants held
     # these six values, so which one the console chooser copied was not derivable. The other three
     # names are now aliases of this one, so the census sees one holder.

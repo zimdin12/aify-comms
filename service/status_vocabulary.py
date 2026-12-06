@@ -1,38 +1,20 @@
-"""The agent status vocabulary: the words, which ones are live, which mean a worker at rest.
-
-Every word comes from the operational view over aify-env's records; the view, the dashboard twins and the readiness
-gates read the vocabulary here. Until 0.9.9 this module was `status_engine`, and it also held the legacy derivation
-(`derive()`, deleted in S3b).
-"""
+"""Read the shared agent-status contract for the service and its Env projection."""
 from __future__ import annotations
 
-VALID_STATUSES = (
-    "working", "shell", "online", "available", "blocked", "offline", "stopped", "misconfigured", "starting",
-)
+import json
+from pathlib import Path
+from types import MappingProxyType
 
-#: The statuses that mean this agent is NOT live. Everything else is.
-#:
-#: IT HAD NO PYTHON OWNER, and two places disagreed about it. `service/new_dashboard/status.js`
-#: declares `NON_LIVE_AGENT_STATUSES` with these three; the analytics board counted the live
-#: fleet inline as `not status.startswith("offline") and not status.startswith("stopped")`,
-#: which counts a MISCONFIGURED agent as live. The contract's own meaning for that status is
-#: "Identity exists but can never start. Not send-recoverable; a human must fix the config."
-#:
-#: The consequence was not only a wrong headline number. `onlineAgents` is the DENOMINATOR of
-#: fleet utilization (`fleet_working / (online_count * window)`), so an agent that can never
-#: start was diluting the percentage that says how hard the fleet is working.
-#:
-#: Declared here rather than in the dashboard because that is the shape this repo already used
-#: for `env_status.ENVIRONMENT_STATUSES`: the JS set was the only complete statement of the
-#: vocabulary, declaring the Python owner made it bindable, and the twins gate demanded the
-#: binding on the same run.
-NON_LIVE_AGENT_STATUSES = ("offline", "stopped", "misconfigured")
-
-#: Statuses that claim a managed worker is running and IDLE at its prompt, which is exactly what the
-#: roster's live-worker gate checks against a live terminal. It listed `online` and `ready` until
-#: 0.7.0: `ready` is not a status, and `shell` -- the other "worker at its prompt" -- was missing, so a
-#: cached `shell` outlived its terminal (v0.7 scan A8).
-WORKER_AT_REST_STATUSES = ("online", "shell")
+AGENT_STATUS_CONTRACT_PATH = Path(__file__).with_name("contracts") / "agent-status.json"
+_AGENT_STATUS_CONTRACT = json.loads(AGENT_STATUS_CONTRACT_PATH.read_bytes())
+_ROWS = _AGENT_STATUS_CONTRACT["statuses"]
+VALID_STATUSES = tuple(_ROWS)
+AGENT_STATUS_MEANINGS = MappingProxyType({word: row["meaning"] for word, row in _ROWS.items()})
+NON_LIVE_AGENT_STATUSES = tuple(word for word, row in _ROWS.items() if not row["live"])
+WORKER_AT_REST_STATUSES = tuple(word for word, row in _ROWS.items() if row["atRest"])
+ENV_TO_AGENT_STATUS = MappingProxyType(_AGENT_STATUS_CONTRACT["envToComms"])
+# Legacy view words can still be projected, but are not Env wire states.
+AGENT_STATUS_PROJECTION = MappingProxyType({**_AGENT_STATUS_CONTRACT["legacyProjection"], **ENV_TO_AGENT_STATUS})
 
 
 def is_live_agent_status(status) -> bool:

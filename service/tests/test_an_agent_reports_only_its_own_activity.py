@@ -7,7 +7,8 @@ from __future__ import annotations
 
 import sqlite3
 
-from service.api_core.vocabulary import AGENT_STATUSES, SELF_REPORTED_STATUSES
+from service.api_core.vocabulary import SELF_REPORTED_STATUSES
+from service.status_vocabulary import VALID_STATUSES
 from service.tests._base import FastApiTestCase
 
 
@@ -25,7 +26,7 @@ class AnAgentReportsOnlyItsOwnActivity(FastApiTestCase):
 
     def test_a_derived_word_is_refused_and_changes_nothing(self):
         before = self.stored()
-        for word in sorted(set(AGENT_STATUSES) - set(SELF_REPORTED_STATUSES)) + ["Stopped", "manual", ""]:
+        for word in sorted(set(VALID_STATUSES) - set(SELF_REPORTED_STATUSES)) + ["Stopped", "manual", ""]:
             with self.subTest(word=word):
                 refused = self.client.patch("/api/v1/agents/coder", json={"status": word, "note": "x"})
                 self.assertEqual(refused.status_code, 422, refused.text)
@@ -41,4 +42,4 @@ class AnAgentReportsOnlyItsOwnActivity(FastApiTestCase):
 
     def test_the_refused_words_include_the_manual_stop(self):
         """CONTROL on the population: the set refused above must contain the word the incident was about."""
-        self.assertIn("stopped", set(AGENT_STATUSES) - set(SELF_REPORTED_STATUSES))
+        self.assertIn("stopped", set(VALID_STATUSES) - set(SELF_REPORTED_STATUSES))

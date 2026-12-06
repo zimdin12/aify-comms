@@ -1,0 +1,17 @@
+{
+  "statuses": {
+    "working": {"meaning":"Live worker, open turn.","help":"live and in an active turn right now","live":true,"workerPresent":true,"atRest":false,"label":"working","dotKind":"working","tone":"warn","inputEnabled":false},
+    "shell": {"meaning":"Live worker at its prompt with background work still running (Claude Code's `1 shell`, hermes' live agents or procs). Send normally.","help":"idle prompt, background work still running","live":true,"workerPresent":true,"atRest":true,"label":"shell running","dotKind":"shell","tone":"ok","inputEnabled":true},
+    "online": {"meaning":"Live worker, between turns.","help":"live session, idle between turns","live":true,"workerPresent":true,"atRest":true,"label":"online","dotKind":"online","tone":"ok","inputEnabled":true},
+    "available": {"meaning":"Managed and cold-startable, no worker. A send auto-starts it.","help":"no live session, but auto-starts on the next send","live":true,"workerPresent":false,"atRest":false,"label":"available","dotKind":"available","tone":"muted","inputEnabled":false},
+    "blocked": {"meaning":"Live turn awaiting operator input, or its model usage limit is reached; the note says when it resets.","help":"in a turn but waiting on input or approval","live":true,"workerPresent":true,"atRest":false,"label":"blocked","dotKind":"blocked","tone":"bad","inputEnabled":false},
+    "offline": {"meaning":"No current wake path.","help":"no live session and not auto-startable","live":false,"workerPresent":false,"atRest":false,"label":"offline","dotKind":"offline","tone":"muted","inputEnabled":false},
+    "stopped": {"meaning":"Operator-disabled.","help":"explicitly disabled","live":false,"workerPresent":false,"atRest":false,"label":"stopped","dotKind":"offline","tone":"muted","inputEnabled":false},
+    "misconfigured": {"meaning":"Identity exists but can never start. Not send-recoverable; a human must fix the config.","help":"cannot start until its configuration is fixed","live":false,"workerPresent":false,"atRest":false,"label":"misconfigured","dotKind":"offline","tone":"warn","inputEnabled":false},
+    "starting": {"meaning":"A claimed spawn is coming up; no worker YET. Do NOT restart or re-send - a restart kills the boot in flight. Bounded: falls back to `available` past the spawn window.","help":"a spawn is booting; no worker yet","live":true,"workerPresent":false,"atRest":false,"label":"starting","dotKind":"working","tone":"warn","inputEnabled":false}
+  },
+  "envToComms": {
+    "idle":"online", "working":"working", "shell":"shell", "available":"available", "blocked":"blocked", "offline":"offline", "stopped":"stopped", "misconfigured":"misconfigured", "starting":"starting", "unknown":null
+  },
+  "legacyProjection": {"online":"online"}
+}

@@ -27,16 +27,15 @@ import unittest
 from pathlib import Path
 
 from service.api_core.vocabulary import (
-    AGENT_STATUSES,
     CANONICAL_RUNTIMES,
     LAUNCHABLE_RUNTIMES,
     RUNTIME_ALIASES,
     SESSION_MODES,
 )
+from service.status_vocabulary import AGENT_STATUS_MEANINGS, VALID_STATUSES
 
 REPO = Path(__file__).resolve().parent.parent.parent
 BRIDGE_RUNTIMES = REPO / "mcp" / "stdio" / "runtimes.js"
-STATUS_ENGINE = REPO / "service" / "status_vocabulary.py"
 
 
 class VocabularyContractTests(unittest.TestCase):
@@ -53,20 +52,6 @@ class VocabularyContractTests(unittest.TestCase):
             "service/contracts/vocabulary.json. The bridge keeps its own copy on purpose (install.sh "
             "does not ship service/ to ~/.aify-comms), so the copy must be kept in step by hand — "
             "update BOTH, in the same commit.",
-        )
-
-    def test_the_status_vocabulary_declares_exactly_the_contract_statuses(self):
-        """`derive()` is the sole status authority, so its vocabulary IS the product's."""
-        source = STATUS_ENGINE.read_text(encoding="utf-8")
-        match = re.search(r"VALID_STATUSES\s*=\s*\((.*?)\)", source, re.S)
-        self.assertIsNotNone(match, "VALID_STATUSES not found in status_vocabulary.py")
-        engine = set(re.findall(r'"([a-z_]+)"', match.group(1)))
-        self.assertEqual(
-            engine,
-            set(AGENT_STATUSES),
-            "service/status_vocabulary.py VALID_STATUSES and the vocabulary contract disagree. "
-            "Whichever gained a state, the other must gain it too — and so must the skill status "
-            "tables, which is the failure this contract exists to stop repeating.",
         )
 
     def test_every_alias_resolves_to_a_canonical_runtime(self):
@@ -122,14 +107,12 @@ class VocabularyContractTests(unittest.TestCase):
     def test_the_contract_file_parses_and_is_not_truncated(self):
         data = json.loads((REPO / "service" / "contracts" / "vocabulary.json").read_text(encoding="utf-8"))
         self.assertGreaterEqual(len(data["runtimes"]["aliases"]), 15)
-        self.assertEqual(len(data["agentStatuses"]["values"]), 9)
+        self.assertNotIn("agentStatuses", data, "agent statuses must not have a second owner")
 
     def test_every_status_has_a_meaning(self):
         """A vocabulary without meanings is how the skill table drifted in the first place."""
-        for status in AGENT_STATUSES:
+        for status in VALID_STATUSES:
             with self.subTest(status=status):
-                from service.api_core.vocabulary import AGENT_STATUS_MEANINGS
-
                 self.assertTrue(AGENT_STATUS_MEANINGS.get(status), f"{status} has no documented meaning")
 
 

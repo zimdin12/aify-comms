@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // The status vocabulary an agent reasons from is the one this service declares.
 //
-// TWO SKILLS TABULATE THE AGENT STATUSES, and both are CACHES of `service/contracts/vocabulary.json`
+// TWO SKILLS TABULATE THE AGENT STATUSES, and both are CACHES of `service/contracts/agent-status.json`
 // — the usage skill's operations reference and the debug skill's status model. Both load into every
 // agent's context every session, and both are read as the taxonomy: an agent that has never heard of
 // `starting` treats a spawn in flight as a dead agent and restarts it, which the contract says in as
@@ -26,7 +26,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 const REPO = fileURLToPath(new URL("../../..", import.meta.url));
-const CONTRACT = path.join(REPO, "service", "contracts", "vocabulary.json");
+const CONTRACT = path.join(REPO, "service", "contracts", "agent-status.json");
 
 /**
  * The tables, and why each is here.
@@ -46,7 +46,7 @@ const TABLES = [
 /** The statuses this service declares. */
 function declared() {
   const contract = JSON.parse(fs.readFileSync(CONTRACT, "utf8"));
-  const values = contract?.agentStatuses?.values;
+  const values = Object.keys(contract.statuses);
   assert.ok(Array.isArray(values) && values.length > 0, "positive control: the contract declares no statuses");
   return values.map(String);
 }
