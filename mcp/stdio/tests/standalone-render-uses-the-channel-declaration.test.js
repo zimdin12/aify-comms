@@ -38,11 +38,18 @@ function render(t, change = () => {}) {
   return { emitted, registry, launcher: path.join(out, "claude-aify"), out, world, entry };
 }
 
-function start({ launcher, world, registry }, { standaloneChannel = false, ...env } = {}) {
+function start({ launcher, world, registry }, { standaloneChannel = false, args = [], transcript, ...env } = {}) {
   const capture = path.join(world, "session-mcp.json").split(path.sep).join("/");
-  const result = runWrapper(launcher, { runtimeName: "claude", args: ["--safe"],
+  const result = runWrapper(launcher, { runtimeName: "claude", args: ["--safe", ...args],
     env: { AIFY_SERVICE_REGISTRY: registry, AIFY_COMMS_URL: override, AIFY_TEST_CAPTURE: capture, ...env },
-    prepareHome: standaloneChannel ? undefined : home => fs.rmSync(path.join(home, ".claude.json")),
+    prepareHome(home) {
+      if (!standaloneChannel) fs.rmSync(path.join(home, ".claude.json"));
+      if (transcript) {
+        const dir = path.join(home, ".claude", "projects", "fixture-project");
+        fs.mkdirSync(dir, { recursive: true });
+        fs.writeFileSync(path.join(dir, `${transcript}.jsonl`), "{}");
+      }
+    },
     stubPrelude: 'for arg in "$@"; do case "$arg" in --mcp-config=*) cp -- "${arg#--mcp-config=}" "$AIFY_TEST_CAPTURE";; esac; done',
   });
   return { result, config: fs.existsSync(capture) ? JSON.parse(fs.readFileSync(capture, "utf8")) : null };
@@ -60,6 +67,25 @@ test("the actual standalone registry declaration reaches the emitted Claude laun
     command: "node", args: [`${bridge}/claude-channel.js`],
     env: Object.fromEntries(rendered.entry.endpointEnv.map(name => [name, override])),
   });
+  assert.equal(config.mcpServers["aify-comms"].headers["X-Aify-Runtime"], "claude-code");
+  assert.equal(config.mcpServers["aify-comms"].headers["X-Aify-Agent-Id"], undefined);
+});
+
+test("the recovery command resumes the selected conversation with a named HTTP caller", t => {
+  const rendered = render(t);
+  assert.equal(rendered.emitted.status, 0, rendered.emitted.stderr);
+  const sessionId = "11111111-2222-4333-8444-555555555555";
+  const agentId = "fixture-recovered";
+  const { result, config } = start(rendered, {
+    args: ["--aify-start-intent=start", "--aify-agent", agentId, "--resident", "--resume", sessionId],
+    transcript: sessionId,
+  });
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.launched, true);
+  const resume = result.argv.indexOf("--resume");
+  assert.ok(resume >= 0, `the runtime got no resume selector: ${result.argv}`);
+  assert.equal(result.argv[resume + 1], sessionId);
+  assert.equal(config?.mcpServers["aify-comms"]?.headers["X-Aify-Agent-Id"], agentId);
 });
 
 test("declared endpoint aliases and channel-filtered fragments travel as one render", t => {

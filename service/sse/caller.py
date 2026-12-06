@@ -34,6 +34,14 @@ def caller_id(ctx) -> str:
         headers = None
     agent_id = ((headers.get(HEADER) if headers is not None else None) or "").strip()
     if not agent_id:
+        # The runtime header selects advice only. It never supplies the caller's identity.
+        if headers is not None and headers.get("x-aify-runtime") == "claude-code":
+            raise NoCaller(
+                "this connection names no agent. To keep this conversation, copy the local Session ID from /status, "
+                "then /exit. If /status does not show it, look for the session ID in Claude's resume hint on exit. "
+                "In the same project and Claude profile, run: "
+                "claude-aify --aify-start-intent=start --aify-agent <agent-id> --resident --resume <session-id>"
+            )
         raise NoCaller(
             f"this connection names no agent: the launcher sets the {HEADER} header for its agent; "
             "relaunch through it"

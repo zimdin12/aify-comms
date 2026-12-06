@@ -71,6 +71,25 @@ def test_a_call_without_the_header_is_refused_not_guessed(transport):
     assert is_error and "x-aify-agent-id" in text, text
 
 
+@pytest.mark.parametrize("runtime", ["claude-code", "hermes"])
+def test_anonymous_registration_refuses_and_only_claude_gets_resume_guidance(transport, runtime):
+    api = AsyncMock()
+    with patch.object(agent_tools, "call", api):
+        response = asyncio.run(_call(transport, _tool_call("comms_register", {
+            "role": "reviewer", "agentId": "agent-b",
+        }), {"x-aify-runtime": runtime}))
+    error, text = _text(response)
+    assert error, text
+    api.assert_not_awaited()
+    assert "agent-b" not in text, "a body argument must not become the proposed identity"
+    if runtime == "claude-code":
+        assert "/status" in text and "Session ID" in text
+        assert "same project and Claude profile" in text
+        assert "claude-aify --aify-start-intent=start --aify-agent <agent-id> --resident --resume <session-id>" in text
+    else:
+        assert text == "this connection names no agent: the launcher sets the x-aify-agent-id header for its agent; relaunch through it"
+
+
 @pytest.mark.parametrize("unexpanded", ["${AIFY_AGENT_ID}", "${env:AIFY_AGENT_ID}"])
 def test_an_unexpanded_header_is_refused_not_taken_as_an_agent(transport, unexpanded):
     """A hermes no launcher gave an id sends its installed entry's `${AIFY_AGENT_ID}` as written."""
@@ -98,7 +117,7 @@ def test_register_forwards_description_to_the_header_callers_profile(transport):
     with patch.object(agent_tools, "call", api):
         response = asyncio.run(_call(transport, _tool_call("comms_register", {
             "role": "reviewer", "description": "Reviews changes",
-        }), {"x-aify-agent-id": "agent-a"}))
+        }), {"x-aify-agent-id": "agent-a", "x-aify-runtime": "claude-code"}))
     assert _text(response)[0] is False, response.text
     api.assert_awaited_once_with("PATCH", "/agents/agent-a/profile", {
         "role": "reviewer", "name": "", "description": "Reviews changes",

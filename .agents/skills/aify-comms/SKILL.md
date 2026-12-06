@@ -56,9 +56,9 @@ Your id is `AIFY_AGENT_ID` in your environment, and the message that wakes you n
 Message ID. Launched with `*-aify --aify-agent <id>` or spawned through aify-env, you are
 registered already. `comms_agent_info(agentId="<your-id>")` shows your mode and status.
 
-**Claude and Hermes use HTTP.** The session supplies your identity. Leave out `from` and `agentId`
-when they would name you as caller. Keep IDs that select a target. HTTP `comms_register` edits your
-profile, not your session. For the older stdio call forms, see [stdio tools](references/operations.md#stdio-tools).
+**Claude and Hermes use HTTP.** Omit caller `from` and `agentId`; keep target IDs.
+HTTP `comms_register` edits the profile only. Anonymous Claude sessions follow the refusal's relaunch command to keep the conversation.
+For older calls, see [stdio tools](references/operations.md#stdio-tools).
 
 A managed agent never re-registers from a delivered run. `*-aify --aify-agent <id>` from an
 operator shell replaces a live instance of that agent on this host; from inside an agent
