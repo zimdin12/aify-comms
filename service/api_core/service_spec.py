@@ -35,6 +35,13 @@ def spec_problems(spec) -> list[str]:
     for field in fixed:
         if field in _DERIVED_FIELDS or field.lower().endswith("credentialref"):
             problems.append(f"fixed holds {field!r}, which a connect derives or secrets own")
+    channel = fixed.get("channel")
+    server = channel.get("server") if isinstance(channel, dict) else None
+    mcp = spec.get("mcp")
+    if not isinstance(server, str) or not server or not isinstance(mcp, list) or not any(
+        isinstance(row, dict) and row.get("name") == server for row in mcp
+    ):
+        problems.append("fixed.channel must name the Comms channel server")
     probes = ((spec.get("verify") or {}).get("probes")) or {}
     for name, probe in probes.items():
         if not (isinstance(probe, dict) and probe.get("path") and probe.get("header")):

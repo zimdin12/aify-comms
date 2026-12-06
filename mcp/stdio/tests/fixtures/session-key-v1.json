@@ -3,12 +3,42 @@
   "registration": {
     "name": "aify-comms",
     "fixed": {
-      "endpointEnv": ["CLAUDE_MCP_SERVER_URL", "AIFY_SERVER_URL"],
-      "keyEnv": ["CLAUDE_MCP_API_KEY", "AIFY_API_KEY"],
-      "agentState": { "path": "/api/v1/agent-state" },
+      "endpointEnv": [
+        "CLAUDE_MCP_SERVER_URL",
+        "AIFY_SERVER_URL"
+      ],
+      "keyEnv": [
+        "CLAUDE_MCP_API_KEY",
+        "AIFY_API_KEY"
+      ],
+      "agentState": {
+        "path": "/api/v1/agent-state"
+      },
+      "channel": {
+        "server": "aify-comms-channel",
+        "plugin": "aify-channel@aify-local"
+      },
+      "endpointOverrideEnv": {
+        "default": [
+          "AIFY_COMMS_URL"
+        ],
+        "hermes": [
+          "AIFY_SERVER_URL",
+          "AIFY_COMMS_URL"
+        ]
+      },
+      "httpEntryOwner": {
+        "hermes": "service"
+      },
       "mcpTransport": "http"
     },
-    "secrets": [{ "field": "credentialRef", "required": true, "probe": "api" }]
+    "secrets": [
+      {
+        "field": "credentialRef",
+        "required": true,
+        "probe": "api"
+      }
+    ]
   },
   "store": {
     "endpoint": "http://127.0.0.1:8800",

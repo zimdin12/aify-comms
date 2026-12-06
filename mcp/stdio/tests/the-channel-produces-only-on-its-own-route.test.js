@@ -172,6 +172,51 @@ for (const [name, entry, route, produces] of [
   });
 }
 
+test("the selected Comms plugin claims through the launch handoff, not its inherited aliases", async () => {
+  const selected = await service();
+  const legacy = await service();
+  const w = world();
+  const channel = start(PLUGIN, w, legacy.url, PLUGIN_ROUTE, undefined, {
+    AIFY_CHANNEL_SERVICE: "aify-comms", AIFY_CHANNEL_ENDPOINT: selected.url,
+    AIFY_COMMS_MCP: "http", AIFY_AGENT_ID: AGENT, AIFY_RUNTIME: "claude-code", AIFY_SESSION_MODE: "resident",
+  });
+  try {
+    const residentBeat = ({ url, body }) => url === `/api/v1/agents/${AGENT}/heartbeat` && body.bridgeKind === "resident";
+    await until(() => selected.requests.some(r => r.method === "PATCH") &&
+      [...selected.requests, ...legacy.requests].some(residentBeat), 5000);
+    assert.ok(selected.requests.some(r => r.url === "/api/v1/dispatch/claim"), "the plugin did not claim at its selected endpoint");
+    assert.ok(selected.requests.some(residentBeat), "resident duties missed the launch handoff");
+    assert.deepEqual(legacy.requests, [], "the plugin used an inherited endpoint instead of the handoff");
+  } finally {
+    channel.child.kill();
+    await channel.exited;
+    await selected.close();
+    await legacy.close();
+    fs.rmSync(w.dir, { recursive: true, force: true });
+  }
+});
+
+test("a plugin handoff naming another service does not activate Comms", async () => {
+  const svc = await service();
+  const w = world();
+  const channel = start(PLUGIN, w, svc.url, PLUGIN_ROUTE, undefined, {
+    AIFY_CHANNEL_SERVICE: "other-tools", AIFY_CHANNEL_ENDPOINT: svc.url,
+  });
+  try {
+    await until(() => channel.initialize());
+    assert.ok(channel.initialize());
+    await settle(QUIET_MS);
+    assert.equal(channel.initialize().capabilities?.experimental?.["claude/channel"], undefined);
+    assert.deepEqual(svc.requests, []);
+    assert.deepEqual(w.markers(), []);
+  } finally {
+    channel.child.kill();
+    await channel.exited;
+    await svc.close();
+    fs.rmSync(w.dir, { recursive: true, force: true });
+  }
+});
+
 test("a dropped native end survives hook exit and only the configured channel replays it", async () => {
   const w = world();
   let posts = 0;
@@ -341,5 +386,6 @@ test("one declaration speaks for both entries: claude-channel.js declares the ga
   assert.equal(declared(USER_SCOPE), "1");
   assert.equal((await import("../claude-channel.js")).CHANNEL_PRODUCER_GATE, 1);
   assert.equal(declared(PLUGIN), undefined);
-  assert.match(fs.readFileSync(PLUGIN, "utf8"), /^import \{ runChannel \} from "\.\/claude-channel\.js";$/m);
+  // Load after binding the endpoint so resident duties and the channel use the same destination.
+  assert.match(fs.readFileSync(PLUGIN, "utf8"), /^\s*const \{ runChannel \} = await import\("\.\/claude-channel\.js"\);$/m);
 });

@@ -185,6 +185,10 @@ function standaloneFlow(t, gitSource) {
   file('mcp/stdio/node_modules/node-pty/index.js', 'module.exports = {};\n');
   const wrapper = 'mcp/stdio/node_modules/aify-wrapper';
   file(`${wrapper}/lib/registry-cli.mjs`, 'process.stdout.write("fixture");\n');
+  file(`${wrapper}/lib/launcher-rerender.mjs`, `export function registryPairs(text) {
+    if (text !== "") throw new Error("standalone must request no-declaration defaults");
+    return { pairs: ["CLAUDE_CHANNEL_PLAN_B64=", "ENDPOINT_OVERRIDE_FRAME="] };
+  }\n`);
   file(`${wrapper}/lib/codex-profile-turn-start.mjs`, 'export const codexProfileTurnStartGroup = () => ({ hooks: [{type: "command", command: "fixture-context-not-executed"}] });\n');
   file(`${wrapper}/wrappers/codex-aify.sh.in`, '#!/bin/sh\n');
   file(`${wrapper}/render.sh`, 'cp "${0%/*}/wrappers/$1" "$2"\n');

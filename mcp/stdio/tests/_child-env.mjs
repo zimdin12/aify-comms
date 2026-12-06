@@ -28,10 +28,10 @@ export const LIVE_ENV_CARRIERS = Object.freeze([
   "AIFY_HERMES_GATEWAY_URL", "HERMES_TUI_GATEWAY_URL",
   "HERMES_SESSION_ID", "HERMES_SESSION",
   // who the child would BE
-  "AIFY_AGENT_ID", "AIFY_AGENT_ROLE", "AIFY_RUNTIME", "AIFY_TERMINAL_ID",
+  "AIFY_AGENT_ID", "AIFY_COMMS_AGENT_ID", "AIFY_AGENT_ROLE", "AIFY_COMMS_AGENT_ROLE", "AIFY_RUNTIME", "AIFY_TERMINAL_ID",
   // role flags that make a process take over fleet responsibilities — never inherited into a test child
   "AIFY_ENVIRONMENT_BRIDGE", "AIFY_ENVIRONMENT_ID", "AIFY_MANAGED_VIA_WRAPPER",
-  "AIFY_RESIDENT_LIFECYCLE_OWNER",
+  "AIFY_RESIDENT_LIFECYCLE_OWNER", "AIFY_COMMS_MCP", "AIFY_SESSION_MODE", "CLAUDE_PROJECT_DIR",
   // The agent lease a launcher holds (aify-wrapper): a child inheriting it attaches its own processes to that
   // agent's live record, and a later explicit start of the agent would stop them.
   "AIFY_AGENT_LEASE", "AIFY_START_INTENT",
@@ -39,7 +39,7 @@ export const LIVE_ENV_CARRIERS = Object.freeze([
   "AIFY_ENV_URL", "AIFY_ENV_INSTANCE", "AIFY_LIFETIME",
   // The channel route claude-aify exports: a channel entry inheriting it decides from the live session's route
   // whether it claims (channel-producer.mjs).
-  "AIFY_CHANNEL_ROUTE",
+  "AIFY_CHANNEL_ROUTE", "AIFY_CHANNEL_SERVICE", "AIFY_CHANNEL_ENDPOINT",
 ]);
 
 /**

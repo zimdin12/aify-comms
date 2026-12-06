@@ -39,10 +39,11 @@ function render(registryText, client = "claude") {
   return { result, text: fs.existsSync(launcher) ? fs.readFileSync(launcher, "utf8") : null, left: fs.readdirSync(temp) };
 }
 
-/** The session fragment a rendered launcher carries: the one value it hands aify-session-mcp.mjs (aify-wrapper f177604). */
+/** The baked tools fragment is the fallback when the declared channel did not supply a merged fragment. */
 const sessionFragment = (text) => {
-  const sites = [...text.matchAll(/AIFY_SESSION_STDIO_B64="([^"]*)"/g)];
-  assert.equal(sites.length, 1, "the extractor must find exactly the one decode site");
+  // The writer's env assigns a shell variable, not the literal baked bytes.
+  const sites = [...text.matchAll(/^_aify_session_stdio="\$\{AIFY_DECLARED_STDIO_B64:-([A-Za-z0-9+/=]*)\}"\r?$/gm)];
+  assert.equal(sites.length, 1, "the extractor must find exactly one baked fallback");
   return sites[0][1];
 };
 

@@ -439,17 +439,9 @@ copy_hermes_assets() {
   refresh_plugin_snapshot "${HERMES_HOME:-$HOME/.hermes}/plugins/aify-comms" "hermes"
 }
 
-# Substitute the install-time placeholders in a wrappers/*.sh.in template and write the result.
-#
-# `sed` is deliberately NOT used: the values are filesystem paths and URLs that can contain the
-# delimiter, and a path with a slash in it silently produces a broken wrapper rather than an error.
-# Bash parameter substitution has no delimiter to collide with.
-# Templates come from the aify-wrapper PACKAGE, pinned to a sha in mcp/stdio/package.json, so "which
-# launcher text did this install use" has an exact answer. They were a byte-identical copy here until
-# the operator settled it: consume the package, no duplicates. Resolves under mcp/stdio/node_modules
-# because `npm install` runs at [1/4] and every wrapper installs after it.
-# Overridable so a test can render against a COPY of the package rather than mutating the one every
-# install reads, which would be a race the day two things render at once.
+# The pinned aify-wrapper package supplies the templates and renderer.
+# `npm install` at [1/4] puts them here before rendering.
+# Tests can select a template copy without changing the installed package.
 WRAPPER_TEMPLATE_DIR="${AIFY_WRAPPER_TEMPLATE_DIR:-$SCRIPT_DIR/mcp/stdio/node_modules/aify-wrapper/wrappers}"
 
 render_wrapper_template() {
@@ -458,17 +450,10 @@ render_wrapper_template() {
   # --emit-wrappers exits before the installer's npm step by design, so a fresh checkout must fetch
   # dependencies once before it can render.
   [ -f "$template" ] || { echo "missing template: $template — run 'npm install' in mcp/stdio" >&2; exit 1; }
-  # The AIFY-WRAPPER package's VERSION, beside the templates -- not aify-comms'. The launcher text comes
-  # from that package, so only the package can say which build is installed; reading $SCRIPT_DIR/VERSION
-  # made this field mean aify-comms here and aify-wrapper when aify-wrapper's own installer rendered the
-  # identical template. "unknown" on a missing file, never a borrowed number: doctor reads that as
-  # stale, which is true. Pinned by test_wrapper_marker_names_the_package_that_stamped_it.py.
+  # Stamp the template package's VERSION, or unknown if it is missing.
   local wrapper_version
   wrapper_version="$(cat "$WRAPPER_TEMPLATE_DIR/../VERSION" 2>/dev/null || echo unknown)"
-  # `$DEFAULT_AIFY_SERVER_URL` rather than a repeated literal, which also settles a disagreement: the
-  # hermes generator resolved its endpoint as `${SERVER_URL:-$DEFAULT_AIFY_SERVER_URL}` and so honoured
-  # `AIFY_DEFAULT_SERVER_URL`, while the claude, codex and pi heredocs hardcoded the fallback and
-  # ignored it. Same value unless an operator sets that variable, and honouring it is the correct half.
+  # Honor the configured default endpoint for every client.
   local pairs=("ENDPOINT=${SERVER_URL:-$DEFAULT_AIFY_SERVER_URL}" "WRAPPER_VERSION=$wrapper_version")
   # The registry's real fingerprint, computed once per run by scripts/registry-fingerprint.sh, which
   # calls the aify-wrapper package's own tool so the two ends cannot disagree about what one is.
@@ -487,6 +472,21 @@ render_wrapper_template() {
   [ -n "${_AIFY_FRAGMENTS:-}" ] || _AIFY_FRAGMENTS="$(bash "$SCRIPT_DIR/scripts/registry-fragment.sh" "$AIFY_SERVICE_REGISTRY" "$CLIENT")"
   IFS='|' read -r _aify_strict _aify_session _aify_codex _aify_http <<<"$_AIFY_FRAGMENTS"
   pairs+=("STRICT_EXTRA_MCP_B64=$_aify_strict" "SESSION_MCP_B64=$_aify_session" "SESSION_MCP_CODEX_B64=$_aify_codex" "SESSION_HTTP_B64=$_aify_http")
+  # Standalone uses the pinned wrapper's no-declaration defaults; the guided chain owns declared launch plans.
+  local _aify_defaults _aify_channel _aify_override
+  _aify_defaults="$(node --input-type=module -e '
+    import { pathToFileURL } from "node:url";
+    const { registryPairs } = await import(pathToFileURL(process.argv[1]).href);
+    const { pairs, problem } = registryPairs("", process.argv[2], process.env);
+    if (!pairs) throw new Error(problem);
+    for (const name of ["CLAUDE_CHANNEL_PLAN_B64", "ENDPOINT_OVERRIDE_FRAME"]) {
+      const pair = pairs.find(value => value.startsWith(`${name}=`));
+      if (!pair) throw new Error(`Missing Wrapper default for ${name}`);
+      console.log(pair);
+    }
+  ' "$(path_for_node "$SCRIPT_DIR/mcp/stdio/node_modules/aify-wrapper/lib/launcher-rerender.mjs")" "$1")" || exit $?
+  { IFS= read -r _aify_channel && IFS= read -r _aify_override; } <<< "$_aify_defaults" || exit 78
+  pairs+=("CLAUDE_CHANNEL_PLAN_B64=${_aify_channel#*=}" "ENDPOINT_OVERRIDE_FRAME=${_aify_override#*=}")
   # WRAPPER_DIR: where launchers find aify-wrapper's own bin/ and lib/. The pinned copy beside the bridge, the path they always used.
   pairs+=("BRIDGE_DIR=$AIFY_BRIDGE_DIR" "WRAPPER_DIR=$AIFY_BRIDGE_DIR/node_modules/aify-wrapper")
   # Caller-supplied KEY=VALUE extras (hermes: a Windows-converted plugin path, a node-openable bridge dir, a prebuilt TUI

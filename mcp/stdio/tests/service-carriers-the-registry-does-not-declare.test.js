@@ -64,47 +64,46 @@ const UNDECLARED_ON_PURPOSE = ["AIFY_SERVER_FALLBACK_URLS", "CLAUDE_MCP_FALLBACK
 
 function carriersReadBy(fileName) {
   const source = readFileSync(join(STDIO, fileName), "utf8");
-  const names = new Set();
+  const literals = new Set();
   for (const match of source.matchAll(READ_LITERAL)) {
-    if (SELECTS_A_SERVICE.test(match[1])) names.add(match[1]);
+    if (SELECTS_A_SERVICE.test(match[1])) literals.add(match[1]);
   }
-  return names;
+  // Recognize the shared list's actual read expression, not just its name or import.
+  const readsList = /\bENDPOINT_ENV_NAMES\.map\(\s*\(?(\w+)\)?\s*=>\s*process\.env\[\1\]\s*\)/.test(source);
+  return { literals, throughList: readsList ? [...ENDPOINT_ENV_NAMES] : [] };
 }
 
 function allCarriers() {
-  const names = new Set(ENDPOINT_ENV_NAMES);
-  for (const file of RESOLVERS) for (const name of carriersReadBy(file)) names.add(name);
+  const names = new Set();
+  for (const file of RESOLVERS) {
+    const { literals, throughList } = carriersReadBy(file);
+    for (const name of [...literals, ...throughList]) names.add(name);
+  }
   return [...names].sort();
 }
 
 test("the scanner finds carriers that are really there", () => {
   // Positive control. Every assertion below is about a DIFFERENCE between two sets, and an empty
   // scan would make that difference look decided when nothing was measured.
-  const found = carriersReadBy("claude-channel.js");
-  for (const name of ["CLAUDE_MCP_SERVER_URL", "AIFY_SERVER_URL", ...UNDECLARED_ON_PURPOSE]) {
+  const { literals: found } = carriersReadBy("claude-channel.js");
+  for (const name of UNDECLARED_ON_PURPOSE) {
     assert.ok(found.has(name), `the scanner missed ${name}, which claude-channel.js reads literally`);
   }
 });
 
 test("the scanner can say absent", () => {
   // Negative control. A pattern that matched everything would satisfy the positive control too.
-  const found = carriersReadBy("claude-channel.js");
+  const { literals: found } = carriersReadBy("claude-channel.js");
   for (const name of ["AIFY_HTTP_TIMEOUT_MS", "AIFY_AGENT_ID", "CLAUDE_MCP_API_KEY"]) {
     assert.ok(!found.has(name), `${name} does not select a service, but the scanner claimed it does`);
   }
 });
 
-test("aify-service-endpoint reads its primary pair through the exported constant, not by name", () => {
-  // The reason the endpoint module shows only the fallbacks as literals: the primary pair is read as
-  // ENDPOINT_ENV_NAMES.map(name => process.env[name]), which is what makes one list serve both the
-  // bridge and the registry. If someone re-types either name here, this fails and says why.
-  const literal = carriersReadBy("aify-service-endpoint.mjs");
+for (const file of RESOLVERS) test(`${file} reads its primary pair through the shared list`, () => {
+  const { literals, throughList } = carriersReadBy(file);
+  assert.deepEqual(throughList, [...ENDPOINT_ENV_NAMES], `${file} no longer reads its primary endpoint through ENDPOINT_ENV_NAMES`);
   for (const name of ENDPOINT_ENV_NAMES) {
-    assert.ok(
-      !literal.has(name),
-      `${name} is now read by name in aify-service-endpoint.mjs as well as through ` +
-        "ENDPOINT_ENV_NAMES; that is a second copy of the list the registry declares from",
-    );
+    assert.ok(!literals.has(name), `${file} reads ${name} literally; that duplicates the shared list`);
   }
 });
 

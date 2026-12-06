@@ -32,7 +32,9 @@ import {
 // re-exported through this one: two import paths for one name is how a fork starts.
 import { controlContent, dispatchContent } from "./claude-channel-content.js";
 import { TRUST_RULE } from "./tool-response-format.mjs";
-import { channelSource, isThisRoutesProducer } from "./channel-producer.mjs";
+import { channelSource, isThisRoutesProducer, PLUGIN_ROUTE, USER_SCOPE_CHANNEL_SOURCE } from "./channel-producer.mjs";
+import { ENDPOINT_ENV_NAMES } from "./service-env-names.mjs";
+import { SERVICE_NAME } from "./service-name.mjs";
 import { ResidentDuties, holdsResidentDuties } from "./resident-duties.mjs";
 import { SHARED_FILE_TOOLS, callSharedFileTool } from "./shared-file-transfer.mjs";
 
@@ -45,11 +47,12 @@ const launchTerminalId = process.env.AIFY_TERMINAL_ID?.trim();
 const launchTurnAddress = { agentId: process.env.AIFY_AGENT_ID?.trim(), instance: process.env.AIFY_ENV_INSTANCE,
   lifetime: process.env.AIFY_LIFETIME };
 const launchOutboxAgent = validTurnAddress(launchTurnAddress) ? launchTurnAddress.agentId : "";
+// The plugin handoff is launch context, not a value a settings file supplies.
+const launchChannelService = process.env.AIFY_CHANNEL_ROUTE === PLUGIN_ROUTE ? process.env.AIFY_CHANNEL_SERVICE : undefined;
+const launchChannelEndpoint = process.env.AIFY_CHANNEL_ENDPOINT;
 loadSettingsEnv();
 
-const SERVER_URL = coerceLoopbackToIPv4(
-  process.env.CLAUDE_MCP_SERVER_URL || process.env.AIFY_SERVER_URL || "",
-);
+const SERVER_URL = coerceLoopbackToIPv4(ENDPOINT_ENV_NAMES.map(name => process.env[name]).find(Boolean) || "");
 const SERVER_URLS = uniqueServerUrls([
   SERVER_URL,
   ...splitServerUrls(process.env.CLAUDE_MCP_FALLBACK_URLS || process.env.AIFY_SERVER_FALLBACK_URLS || ""),
@@ -174,7 +177,7 @@ let mcp = null;
 /** The channel's MCP server, as the session's producer; with the local file tools when it holds the residency. */
 function producerServer(fromPlugin, withFileTools) {
   const server = new Server(
-    { name: "aify-comms-channel", version: AIFY_VERSION },
+    { name: USER_SCOPE_CHANNEL_SOURCE, version: AIFY_VERSION },
     {
       capabilities: {
         experimental: { "claude/channel": {} },
@@ -515,8 +518,9 @@ async function pollLoop(onParentGone) {
  * the process ends when Claude closes its stdin.
  */
 export async function runChannel({ fromPlugin = false } = {}) {
-  if (!isThisRoutesProducer({ fromPlugin, route: process.env.AIFY_CHANNEL_ROUTE })) {
-    mcp = new Server({ name: "aify-comms-channel", version: AIFY_VERSION }, { capabilities: {} });
+  if (!isThisRoutesProducer({ fromPlugin, route: process.env.AIFY_CHANNEL_ROUTE, service: launchChannelService })
+      || (fromPlugin && launchChannelService === SERVICE_NAME && !launchChannelEndpoint)) {
+    mcp = new Server({ name: USER_SCOPE_CHANNEL_SOURCE, version: AIFY_VERSION }, { capabilities: {} });
     await mcp.connect(new StdioServerTransport());
     return;
   }

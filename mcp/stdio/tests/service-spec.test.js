@@ -22,7 +22,8 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { manifestText, sha256 } from "../file-set-manifest.mjs";
 import { commsServiceSpec, fixedFields, renderStdioMcp } from "../service-spec.mjs";
-import { API_KEY_ENV_NAMES, ENDPOINT_ENV_NAMES } from "../service-env-names.mjs";
+import { API_KEY_ENV_NAMES, ENDPOINT_ENV_NAMES, ENDPOINT_OVERRIDE_ENV } from "../service-env-names.mjs";
+import { CHANNEL_PLUGIN_ID } from "../channel-producer.mjs";
 import { sealedChildEnv } from "./_child-env.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -70,6 +71,7 @@ function runSpec(repo, revision, { version = "1.2.3", env = {}, nodeArgs = [] } 
 const FILES = {
   "mcp/stdio/server.js": "server\n",
   "mcp/stdio/claude-channel.js": "channel\r\nwith a CR\n",
+  "mcp/stdio/claude-channel-plugin.mjs": "plugin entry\n",
   "mcp/stdio/package-lock.json": "{}\n",
   "mcp/stdio/tests/a.test.js": "a test is tracked, so it is listed\n",
   "service/app.py": "outside\n",
@@ -97,6 +99,14 @@ test("the spec describes exactly the entry the installer writes today", () => {
     assert.deepEqual(spec.fixed, fixedFields());
     assert.deepEqual(spec.fixed.keyEnv, API_KEY_ENV_NAMES);
     assert.deepEqual(spec.fixed.endpointEnv, ENDPOINT_ENV_NAMES);
+    assert.deepEqual(spec.fixed.channel, { server: "aify-comms-channel", plugin: "aify-channel@aify-local" });
+    assert.deepEqual(spec.fixed.endpointOverrideEnv, {
+      default: ["AIFY_COMMS_URL"], hermes: ["AIFY_SERVER_URL", "AIFY_COMMS_URL"],
+    });
+    assert.equal(spec.fixed.channel.plugin, CHANNEL_PLUGIN_ID);
+    assert.deepEqual(spec.fixed.endpointOverrideEnv, ENDPOINT_OVERRIDE_ENV);
+    assert.deepEqual(spec.fixed.httpEntryOwner, { hermes: "service" });
+    assert.equal(spec.mcp.find(row => row.name === spec.fixed.channel.server)?.entry, "claude-channel.js");
     for (const [field, value] of Object.entries(spec.fixed)) {
       assert.deepEqual(entry[field], value, `fixed.${field} differs from the installed entry`);
     }
@@ -105,6 +115,33 @@ test("the spec describes exactly the entry the installer writes today", () => {
     assert.deepEqual(entry.mcp, rendered);
     assert.deepEqual(renderStdioMcp(bridgeDir), rendered);
     assert.equal(rendered.length, 2, "control: both servers are in the comparison");
+  });
+});
+
+test("the installer refuses an omitted fixed.channel without replacing the registry", () => {
+  withTempDir(dir => {
+    const registry = path.join(dir, "services.json");
+    const existing = '{"version":1,"services":{"other":{"endpoint":"http://127.0.0.2:2"}}}\n';
+    fs.writeFileSync(registry, existing);
+    // Change only the declaration the real installer imports, not its validation or writer.
+    const real = new URL("../service-spec.mjs", import.meta.url).href;
+    const proxy = `data:text/javascript,${encodeURIComponent(`
+      import { fixedFields as real, renderStdioMcp } from ${JSON.stringify(real)};
+      export { renderStdioMcp };
+      export function fixedFields() { const { channel, ...rest } = real(); return rest; }
+    `)}`;
+    const preload = `data:text/javascript,${encodeURIComponent(`
+      import { registerHooks } from 'node:module';
+      registerHooks({ resolve(specifier, context, next) {
+        return specifier === './service-spec.mjs' && context.parentURL === ${JSON.stringify(pathToFileURL(REGISTER_CLI).href)}
+          ? { url: ${JSON.stringify(proxy)}, shortCircuit: true } : next(specifier, context);
+      } });
+    `)}`;
+    const done = spawnSync(process.execPath, ["--import", preload, REGISTER_CLI, registry, "http://127.0.0.2:1", dir],
+      { encoding: "utf8", timeout: 10_000, env: sealedChildEnv({ CREDENTIAL_REF: undefined }) });
+    assert.equal(done.status, 78, done.stderr);
+    assert.match(done.stderr, /fixed\.channel/);
+    assert.equal(fs.readFileSync(registry, "utf8"), existing);
   });
 });
 

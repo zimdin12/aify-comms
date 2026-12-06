@@ -11,8 +11,16 @@
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { runChannel } from "./claude-channel.js";
+import { PLUGIN_ROUTE } from "./channel-producer.mjs";
+import { ENDPOINT_ENV_NAMES } from "./service-env-names.mjs";
+import { SERVICE_NAME } from "./service-name.mjs";
 
 if (Boolean(process.argv[1]) && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const { AIFY_CHANNEL_ROUTE: route, AIFY_CHANNEL_SERVICE: service, AIFY_CHANNEL_ENDPOINT: endpoint } = process.env;
+  if (route === PLUGIN_ROUTE && service === SERVICE_NAME && endpoint) {
+    // Bind before the channel loads: its claims and shared resident duties both snapshot the endpoint on import.
+    for (const name of ENDPOINT_ENV_NAMES) process.env[name] = endpoint;
+  }
+  const { runChannel } = await import("./claude-channel.js");
   await runChannel({ fromPlugin: true });
 }

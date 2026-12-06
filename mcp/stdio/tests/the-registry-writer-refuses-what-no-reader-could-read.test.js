@@ -22,7 +22,7 @@ import { test } from "node:test";
 import { mcpTransportFor, parseRegistry, REGISTRY_VERSION } from "aify-wrapper/lib/registry.mjs";
 
 import { upsertService } from "../service-registry.mjs";
-import { fixedFields } from "../service-spec.mjs";
+import { fixedFields, renderStdioMcp } from "../service-spec.mjs";
 
 const GOOD = {
   endpoint: "http://127.0.0.1:8800",
@@ -104,7 +104,7 @@ function readSource() {
 
 test("the transport this service declares reaches the launchers' reader as http (0.9.11)", () => {
   // The guided chain renders launchers with no flag, so the entry's mcpTransport is what makes them use /mcp/http.
-  const out = upsertService(seeded(), "aify-comms", { ...GOOD, ...fixedFields() });
+  const out = upsertService(seeded(), "aify-comms", { ...GOOD, ...fixedFields(), mcp: renderStdioMcp("/opt/aify/mcp/stdio") });
   assert.equal(out.ok, true, out.errors.join("; "));
   const back = parseRegistry(out.text);
   assert.equal(back.ok, true, back.errors?.join("; "));

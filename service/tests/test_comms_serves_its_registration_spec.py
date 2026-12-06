@@ -34,7 +34,8 @@ SPEC_ROUTE = "/.well-known/aify-service"
 MANIFEST_ROUTE = "/.well-known/aify-service/artifacts/comms-bridge.manifest"
 BUILD = "a" * 40
 KEY = "planted-service-key-7f3e"
-MANIFEST = f"{'1' * 64}  claude-channel.js\n{'2' * 64}  package-lock.json\n{'3' * 64}  server.js\n"
+MANIFEST = (f"{'4' * 64}  claude-channel-plugin.mjs\n{'1' * 64}  claude-channel.js\n"
+            f"{'2' * 64}  package-lock.json\n{'3' * 64}  server.js\n")
 TRUSTED = "http://127.0.0.1:8800"
 
 
@@ -138,6 +139,18 @@ class TheSpecIsServedWithoutAKeyTests(_Served):
 
 
 class OnlyAValidSpecForThisBuildIsServedTests(_Served):
+    def test_a_comms_spec_missing_its_channel_is_not_served(self):
+        spec = _comms_spec()
+        self.stamp(spec)
+        client = self.client()
+        self.assertEqual(client.get(SPEC_ROUTE).status_code, 200)
+        spec["fixed"].pop("channel", None)
+        self.stamp(spec)
+        refused = client.get(SPEC_ROUTE)
+        self.assertEqual(refused.status_code, 503, refused.text)
+        self.assertIn("fixed.channel", refused.json()["error"])
+        self.assertNotIn("specVersion", refused.json())
+
     def test_a_spec_stamped_for_another_build_is_refused(self):
         self.stamp(_comms_spec(), build="b" * 40)
         # A stale spec declares nothing, so its manifest path is behind the key: asked with one here.

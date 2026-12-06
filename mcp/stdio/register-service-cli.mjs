@@ -41,12 +41,17 @@ try {
   // ENOENT is the first service ever registered on this host, which is ordinary.
 }
 
+const fixed = fixedFields();
+const mcp = renderStdioMcp(bridgeDir);
+// An omitted declaration would activate the launcher's legacy upgrade path for a new registration.
+if (!fixed.channel || !mcp.some(row => row.name === fixed.channel.server)) {
+  process.stderr.write(`registry ${registryPath} was not updated: fixed.channel must name the Comms channel server\n`);
+  process.exit(EXIT_CONFIG);
+}
+
 const result = upsertService(existing, SERVICE_NAME, {
   endpoint,
-  // The fields the served spec carries, from its one source: endpointEnv and keyEnv from the bridge's own lists
-  // (a name the registry does not declare is INHERITED from whatever launched the runtime, one service's
-  // credential reaching another's bridge), agentState, and mcpTransport.
-  ...fixedFields(),
+  ...fixed,
   // WHERE THE KEY FILE IS, when the installer stored one. `keyEnv` only reaches a process somebody
   // exported a variable into, and nothing on this host does that for aify-env -- which is why
   // enabling API_KEY made every advertisement 401 in silence. This is the other half: one basename
@@ -54,7 +59,7 @@ const result = upsertService(existing, SERVICE_NAME, {
   // including an unavailable carrier on reinstall. Pass undefined to preserve the published ref;
   // intentional clearing remains the writer API's explicit credentialRef: null, not an env blank.
   credentialRef: String(process.env.CREDENTIAL_REF || "").trim() || undefined,
-  mcp: renderStdioMcp(bridgeDir),
+  mcp,
 });
 
 if (!result.ok) {

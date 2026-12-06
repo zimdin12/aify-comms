@@ -17,7 +17,8 @@
 // files), which a connect REPORTS rather than fails. node_modules is bound only through
 // `package-lock.json`, which is a listed file: the manifest pins the lock, not the installed tree.
 
-import { API_KEY_ENV_NAMES, ENDPOINT_ENV_NAMES } from "./service-env-names.mjs";
+import { API_KEY_ENV_NAMES, ENDPOINT_ENV_NAMES, ENDPOINT_OVERRIDE_ENV } from "./service-env-names.mjs";
+import { CHANNEL_PLUGIN_ID, USER_SCOPE_CHANNEL_SOURCE } from "./channel-producer.mjs";
 import { sha256 } from "./file-set-manifest.mjs";
 import { SERVICE_NAME } from "./service-name.mjs";
 
@@ -25,11 +26,11 @@ const SPEC_VERSION = 1;
 const ARTIFACT_ID = "comms-bridge";
 const AGENT_STATE_PATH = "/api/v1/agent-state";
 
-//: The two stdio servers a host runs from the bridge copy. The channel's name is derived, as the launcher
-//: templates derive it (`@@SERVICE_NAME@@-channel`).
+// The two stdio servers a host runs from the bridge copy.
+const CHANNEL_SERVER = Object.freeze({ name: USER_SCOPE_CHANNEL_SOURCE, entry: "claude-channel.js" });
 const COMMS_MCP_SERVERS = Object.freeze([
   Object.freeze({ name: SERVICE_NAME, entry: "server.js" }),
-  Object.freeze({ name: `${SERVICE_NAME}-channel`, entry: "claude-channel.js" }),
+  CHANNEL_SERVER,
 ]);
 
 /** The registry fields copied verbatim: no endpoint, no mcp, no credential reference (S1 rules). */
@@ -38,6 +39,10 @@ export function fixedFields() {
     endpointEnv: [...ENDPOINT_ENV_NAMES],
     keyEnv: [...API_KEY_ENV_NAMES],
     agentState: { path: AGENT_STATE_PATH },
+    channel: { server: CHANNEL_SERVER.name, plugin: CHANNEL_PLUGIN_ID },
+    endpointOverrideEnv: structuredClone(ENDPOINT_OVERRIDE_ENV),
+    // Comms' installer still owns its Hermes tools entry, including credential handling.
+    httpEntryOwner: { hermes: "service" },
     // 0.9.11: launchers for this service take its comms tools from /mcp/http. Declared here so a launcher the guided
     // chain renders (no --mcp-transport) follows it too: aify-wrapper reads it from the registry entry.
     mcpTransport: "http",
@@ -60,7 +65,8 @@ export function commsServiceSpec({ version, source, manifest }) {
     artifact.sha256 = sha256(Buffer.from(manifest, "utf8"));
     artifact.manifest = { path: `/.well-known/aify-service/artifacts/${ARTIFACT_ID}.manifest` };
   }
-  artifact.entries = COMMS_MCP_SERVERS.map(({ entry }) => entry);
+  // Connect admits the plugin and development entry from the same verified file-set.
+  artifact.entries = [...COMMS_MCP_SERVERS.map(({ entry }) => entry), "claude-channel-plugin.mjs"];
   const artifacts = [artifact];
   if (!source.pending && source.git) {
     artifacts.push({ id: "comms-skills", kind: "package", source, entries: [] });

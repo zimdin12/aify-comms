@@ -147,8 +147,10 @@ function normaliseEntry(entry) {
   if (entry.strictMcp === true) normalised.strictMcp = true;
   // How launchers reach this service's tools (aify-wrapper renders them from it). Kept only when declared.
   if (typeof entry.mcpTransport === "string") normalised.mcpTransport = entry.mcpTransport;
-  // The shared reader validates this opt-in. Keep its literal values unchanged.
-  if (Object.hasOwn(entry, "agentState")) normalised.agentState = structuredClone(entry.agentState);
+  // These declarations are data for the shared reader, not interpreted by this writer.
+  for (const field of ["agentState", "channel", "endpointOverrideEnv", "httpEntryOwner"]) {
+    if (Object.hasOwn(entry, field)) normalised[field] = structuredClone(entry[field]);
+  }
   // WHERE THE KEY FILE IS, and never what is in it. Same rule as `keyEnv` and the same reason: this
   // file is readable by everything on the host, so it says WHERE a credential lives and never the
   // value. `credentialRef` is one basename that aify-env resolves under its own root, so a registry

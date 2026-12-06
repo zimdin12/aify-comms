@@ -17,17 +17,23 @@
 // unbound and register later. A Claude started by hand with the development channel must export
 // AIFY_CHANNEL_ROUTE=dev itself.
 
-/** The route value claude-aify exports when it starts Claude with `--channels plugin:aify-channel@aify-local`. */
+import { SERVICE_NAME } from "./service-name.mjs";
+
+const PLUGIN_NAME = "aify-channel";
+export const CHANNEL_PLUGIN_ID = `${PLUGIN_NAME}@aify-local`;
+
+/** The route value claude-aify exports for the installed channel plugin. */
 export const PLUGIN_ROUTE = "plugin";
 /** The route value claude-aify exports when it starts Claude with `--dangerously-load-development-channels`. */
 export const DEV_ROUTE = "dev";
 
 /** The `source` Claude puts on a channel event, measured: a plugin's server is namespaced, the user-scope one is not. */
-export const PLUGIN_CHANNEL_SOURCE = "plugin:aify-channel:aify-comms-channel";
-export const USER_SCOPE_CHANNEL_SOURCE = "aify-comms-channel";
+export const USER_SCOPE_CHANNEL_SOURCE = `${SERVICE_NAME}-channel`;
+export const PLUGIN_CHANNEL_SOURCE = `plugin:${PLUGIN_NAME}:${USER_SCOPE_CHANNEL_SOURCE}`;
 
-/** Is this server the session's producer? */
-export function isThisRoutesProducer({ fromPlugin, route }) {
+/** Old launchers name only the route. A declared plugin also names the selected service. */
+export function isThisRoutesProducer({ fromPlugin, route, service }) {
+  if (fromPlugin && service && service !== SERVICE_NAME) return false;
   return route === (fromPlugin ? PLUGIN_ROUTE : DEV_ROUTE);
 }
 

@@ -4,11 +4,27 @@
       "agentState": {
         "path": "/api/v1/agent-state"
       },
+      "channel": {
+        "plugin": "aify-channel@aify-local",
+        "server": "aify-comms-channel"
+      },
       "endpoint": "http://127.0.0.2:1",
       "endpointEnv": [
         "CLAUDE_MCP_SERVER_URL",
         "AIFY_SERVER_URL"
       ],
+      "endpointOverrideEnv": {
+        "default": [
+          "AIFY_COMMS_URL"
+        ],
+        "hermes": [
+          "AIFY_SERVER_URL",
+          "AIFY_COMMS_URL"
+        ]
+      },
+      "httpEntryOwner": {
+        "hermes": "service"
+      },
       "keyEnv": [
         "CLAUDE_MCP_API_KEY",
         "AIFY_API_KEY"
