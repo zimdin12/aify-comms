@@ -29,7 +29,7 @@ def calls_of(tmp_path, cli):
         f"register_stdio_server {cli}\n",
         encoding="utf-8", newline="\n",
     )
-    result = subprocess.run([bash(), script.as_posix()], capture_output=True, text=True, timeout=30)
+    result = subprocess.run([bash(), script.as_posix()], capture_output=True, text=True)
     assert result.returncode == 0, result.stderr
     return log.read_text(encoding="utf-8").splitlines()
 

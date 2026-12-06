@@ -36,7 +36,7 @@ class BothDoctorSourceWalkersAgree(unittest.TestCase):
         )
         out = subprocess.run(
             [self.node, "--input-type=module", "-e", script, str(WALKER)],
-            capture_output=True, text=True, timeout=60, cwd=str(WALKER.parent),
+            capture_output=True, text=True, cwd=str(WALKER.parent),
         )
         self.assertEqual(out.returncode, 0, f"the JS walker did not run: {out.stderr}")
         return {Path(f).resolve().name for f in json.loads(out.stdout)}

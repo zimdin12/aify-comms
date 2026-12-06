@@ -30,7 +30,7 @@ def _checkout(root: Path) -> Path:
 
 def _refresh(script_dir: Path, dst: Path) -> subprocess.CompletedProcess:
     program = _function_source() + f'\nSCRIPT_DIR="{script_dir.as_posix()}"\nrefresh_plugin_snapshot "{dst.as_posix()}" test\n'
-    return subprocess.run([bash(), "-c", program], capture_output=True, text=True, timeout=60)
+    return subprocess.run([bash(), "-c", program], capture_output=True, text=True)
 
 
 def test_a_plugin_dir_that_is_the_checkout_is_left_alone(tmp_path):

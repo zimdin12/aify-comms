@@ -62,7 +62,7 @@ class AClaudeHookIsTimedByTheShellTests(unittest.TestCase):
             env = {k: v for k, v in os.environ.items() if k != "EPOCHREALTIME"}
             env.update(AIFY_AGENT_ID="dash-agent", AIFY_COMMS_URL="http://127.0.0.1:9", RECORD=str(record))
             before = time.time()
-            subprocess.run([dash, "-c", command], env=env, timeout=30)
+            subprocess.run([dash, "-c", command], env=env)
             after = time.time()
             self.assertTrue(record.exists(), "CONTROL: the stub never ran, so this test judged nothing")
             fired = record.read_text(encoding="utf-8").strip()

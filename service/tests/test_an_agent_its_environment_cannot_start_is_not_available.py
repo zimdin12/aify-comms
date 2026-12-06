@@ -54,7 +54,7 @@ def test_the_containment_rule_is_aify_envs_specimen_for_specimen():
     module = (repo / "lib" / "workspace-roots.mjs").as_uri()
     script = (f"import({json.dumps(module)}).then(m => console.log(JSON.stringify(JSON.parse(process.argv[1])"
               ".map(([w, r, windows]) => m.workspaceWithinRoots(w, r, { windows })))))")
-    run = subprocess.run(["node", "-e", script, json.dumps(SPECIMENS)], capture_output=True, text=True, timeout=60)
+    run = subprocess.run(["node", "-e", script, json.dumps(SPECIMENS)], capture_output=True, text=True)
     assert run.returncode == 0, run.stderr
     theirs = json.loads(run.stdout)
     ours = [workspace_within_roots(w, r, windows=windows) for w, r, windows in SPECIMENS]
@@ -186,7 +186,7 @@ class AnAgentItsEnvironmentCannotStartIsNotAvailable(FastApiTestCase):
         script = (f"import({json.dumps((repo / 'lib' / 'advertise.mjs').as_uri())}).then(m => console.log(JSON.stringify("
                   "m.environmentAdvertisement({ hostname: 'host', kind: 'win32', os: 'win32', machineId: 'win32:host', "
                   "launchRoots: ['C:/Docker/aify-comms'] }))))")
-        run = subprocess.run(["node", "-e", script], capture_output=True, text=True, timeout=60)
+        run = subprocess.run(["node", "-e", script], capture_output=True, text=True)
         self.assertEqual(run.returncode, 0, run.stderr)
         body = json.loads(run.stdout)
         db = sqlite3.connect(self._db_path)

@@ -47,6 +47,7 @@ def test_the_roster_reads_as_definitions_field_by_field(tmp_path):
         ):
             stack.api("POST", "/api/v1/agents", body)
         stack.api("PATCH", "/api/v1/agents/lead/herdr-space", {"show": False})
+        # Keep the bound because the Env child waits for the scratch service's roster response.
         run = subprocess.run(["node", str(SCRIPT), str(repo), stack.base_url, "win32:e2e-host"],
                              capture_output=True, text=True, timeout=60)
         assert run.returncode == 0, f"{run.stdout}\n{run.stderr}"

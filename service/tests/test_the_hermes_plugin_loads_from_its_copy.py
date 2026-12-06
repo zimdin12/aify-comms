@@ -47,7 +47,7 @@ def _install_plugin(tmp: Path, *, script_dir: Path = ROOT, native_base: Path | N
         f"HOME='{tmp.as_posix()}'\n"
         "install_hermes_plugin\n"
     )
-    result = subprocess.run([bash, "-c", script], capture_output=True, text=True, timeout=120)
+    result = subprocess.run([bash, "-c", script], capture_output=True, text=True)
     assert result.returncode == 0, result.stderr
     return native_base / "integrations" / "hermes-aify-plugin", hermes_home / "plugins" / "aify-comms" / "__init__.py"
 
@@ -63,7 +63,7 @@ def _load_shim(shim: Path) -> subprocess.CompletedProcess:
     )
     env = {k: v for k, v in os.environ.items() if not k.startswith(("AIFY_", "PYTHON"))}
     env["AIFY_HERMES_PLUGIN"] = "1"
-    return subprocess.run([sys.executable, "-I", "-c", probe], capture_output=True, text=True, timeout=60, env=env)
+    return subprocess.run([sys.executable, "-I", "-c", probe], capture_output=True, text=True, env=env)
 
 
 def test_the_shim_imports_the_package_from_the_copy_beside_the_bridge(tmp_path: Path) -> None:

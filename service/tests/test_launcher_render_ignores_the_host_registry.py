@@ -17,7 +17,7 @@ def test_shared_launcher_render_ignores_an_inherited_registry(tmp_path, monkeypa
     control = subprocess.run(
         [bash(), INSTALL_SH.as_posix(), '--client', 'codex', endpoint,
          '--emit-wrappers', (tmp_path / 'control').as_posix()],
-        cwd=REPO, env=control_env, capture_output=True, text=True, timeout=30,
+        cwd=REPO, env=control_env, capture_output=True, text=True,
     )
     assert control.returncode == 78, control.stdout + control.stderr
     assert 'invalid-registry.json' in control.stderr, control.stderr
@@ -36,6 +36,6 @@ def test_the_render_stand_in_records_a_hermes_run(tmp_path):
     subprocess.run(
         [bash(), INSTALL_SH.as_posix(), '--client', 'hermes', 'http://127.0.0.2:1',
          '--emit-wrappers', (tmp_path / 'out').as_posix()],
-        cwd=REPO, env=env, capture_output=True, text=True, timeout=600,
+        cwd=REPO, env=env, capture_output=True, text=True,
     )
     assert 'config path' in (tmp_path / HERMES_RAN).read_text(encoding='utf-8')

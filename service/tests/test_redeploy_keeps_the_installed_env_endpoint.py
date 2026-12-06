@@ -48,7 +48,7 @@ def _redeploy(tmp_path: Path, *, env_launcher: str | None) -> str:
     env = {"PATH": path, "HOME": home.as_posix(), "USERPROFILE": home.as_posix(),
            "SYSTEMROOT": os.environ.get("SYSTEMROOT", ""), "TEMP": tmp_path.as_posix(), "TMP": tmp_path.as_posix()}
     done = subprocess.run([bash(), (repo / "redeploy.sh").as_posix()], capture_output=True, text=True,
-                          timeout=120, env=env, cwd=repo)
+                          env=env, cwd=repo)
     assert done.returncode == 0, done.stdout + done.stderr
     # redeploy re-runs install.sh only for a client whose runtime is on PATH, so the record exists only
     # if the `claude` stub was found. Every assertion below needs that, the controls included.

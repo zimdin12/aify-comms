@@ -14,6 +14,7 @@ DRIVER = ROOT / "scripts/staging/fixtures/tty-consent.py"
 @unittest.skipIf(os.name == "nt", "PTY qualification runs on POSIX")
 class TtyConsent(unittest.TestCase):
     def run_child(self, prompts, code):
+        # Keep the bound because the PTY child can wait for an answer the driver never sends.
         return subprocess.run([sys.executable, "-I", str(DRIVER), json.dumps(prompts),
                                sys.executable, "-c", code], input="", text=True,
                               stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=10)

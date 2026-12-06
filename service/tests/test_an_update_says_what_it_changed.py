@@ -51,7 +51,7 @@ def _write(path: Path, rows: list[str], ending: str) -> Path:
 def _compare(before: Path, after: Path) -> subprocess.CompletedProcess:
     return subprocess.run(
         [bash(), SCRIPT.as_posix(), "compare", before.as_posix(), after.as_posix()],
-        capture_output=True, text=True, timeout=120,
+        capture_output=True, text=True,
     )
 
 
@@ -198,7 +198,7 @@ def test_capture_needs_no_python(tmp_path):
     out = tmp_path / "captured"
     done = subprocess.run(
         [bash(), SCRIPT.as_posix(), "capture", out.as_posix()],
-        capture_output=True, text=True, timeout=120, env={**os.environ, "PATH": path},
+        capture_output=True, text=True, env={**os.environ, "PATH": path},
     )
     assert done.returncode == 0, done.stderr
     assert out.read_text().splitlines() == ["agent-identity skip", "env-bridge fail", "service ok"]

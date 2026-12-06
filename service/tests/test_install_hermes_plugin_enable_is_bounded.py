@@ -49,6 +49,7 @@ def _call(script: str) -> subprocess.CompletedProcess:
         f"eval \"$(sed -n '/^_bounded_hermes_call() {{/,/^}}/p' {INSTALL_SH.as_posix()})\"\n"
         f"{script}\n"
     )
+    # Keep the outer bound because the witness starts a child that ignores TERM.
     return subprocess.run([_bash(), "-c", body], capture_output=True, text=True, timeout=120)
 
 

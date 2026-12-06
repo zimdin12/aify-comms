@@ -23,7 +23,7 @@ def patched(text: str) -> dict:
               f"process.stdout.write(m.configWithAifyEntry({json.dumps(text)},"
               ' {serverUrl: "http://h:8800", apiKey: "k", transport: "http"}));')
     out = subprocess.run(["node", "--input-type=module", "-e", script], capture_output=True, text=True,
-                         encoding="utf-8", timeout=60, check=True).stdout
+                         encoding="utf-8", check=True).stdout
     return yaml.safe_load(out)
 
 

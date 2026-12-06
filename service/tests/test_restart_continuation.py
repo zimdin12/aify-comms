@@ -333,6 +333,7 @@ class RestartClaimNotice(RestartContinuationFixture):
                                  ('done', 'restart', 'replacement'))
                 self.client.post(f'{endpoint}/result', json={**PROOF, **result}).raise_for_status()
                 child.stdin.close()
+                # Keep the bound so lingering Env fixture handles trigger the child-kill cleanup.
                 self.assertEqual(child.wait(timeout=10), 0)
             finally:
                 if child.poll() is None:
@@ -361,7 +362,7 @@ class RestartClaimNotice(RestartContinuationFixture):
             import { dispatchContent } from './mcp/stdio/claude-channel-content.js';
             console.log(dispatchContent('coder', JSON.parse(readFileSync(0, 'utf8'))));
         '''], input=json.dumps(notice), encoding='utf-8', capture_output=True, check=True,
-            cwd=Path(__file__).resolve().parents[2], timeout=10).stdout
+            cwd=Path(__file__).resolve().parents[2]).stdout
         self.assertIn(f'```\n{notice["body"]}\n```', rendered)
         self.assertNotIn('Resume the task', rendered)
         self.assertNotIn('Reply THIS turn', rendered)

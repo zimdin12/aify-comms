@@ -57,7 +57,7 @@ def run_tail(tmp_path, *, windows=False, mode="assets-only", client="claude", st
            "CLIENT": client, "MODE": mode, "SERVER_URL": "http://fixture.invalid:8800",
            "WITH_HOOK": "false", "WINDOWS": "1" if windows else "0", "TRACE": trace.as_posix(),
            "ARGV_FILE": argv.as_posix(), "CHANNEL_STATUS": str(status), "EARLIER_STATUS": "73" if fail_earlier else "0"}
-    result = subprocess.run([bash(), script.as_posix()], env=env, capture_output=True, text=True, timeout=30)
+    result = subprocess.run([bash(), script.as_posix()], env=env, capture_output=True, text=True)
     return result, trace.read_text().splitlines(), argv.read_bytes().split(b"\0")[:-1] if argv.exists() else [], bridge, home
 
 

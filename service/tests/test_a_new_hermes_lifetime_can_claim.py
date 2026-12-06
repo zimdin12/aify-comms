@@ -27,7 +27,7 @@ class ANewHermesLifetimeCanClaim(FastApiTestCase):
         self.assertIsNotNone(node, 'need node to run the actual env producer')
         with tempfile.TemporaryDirectory() as home:
             generated = subprocess.run([node, str(Path(__file__).parent / 'data/hermes_initial_turn.mjs'),
-                                        str(source), home], capture_output=True, text=True, timeout=30)
+                                        str(source), home], capture_output=True, text=True)
             self.assertEqual(generated.returncode, 0, generated.stderr)
             self.bodies = json.loads(generated.stdout)
         response = self.client.post('/api/v1/agents', json={

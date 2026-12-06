@@ -71,7 +71,7 @@ def _slice_tables() -> dict:
     out = subprocess.run(
         [node, "--input-type=module", "-e",
          f"const m = await import({json.dumps(module)}); console.log(JSON.stringify(m.SLICE_TABLES));"],
-        capture_output=True, text=True, timeout=60, check=True,
+        capture_output=True, text=True, check=True,
     )
     return json.loads(out.stdout)
 

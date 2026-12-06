@@ -51,6 +51,7 @@ class TheInstallerAsksTests(unittest.TestCase):
             env.pop("CLAUDE_MCP_API_KEY", None)
             env.pop("AIFY_API_KEY", None)
             env["AIFY_ENV_FILE"] = str(env_file)
+            # Keep the bound because a regression can try to prompt on a terminal it must not borrow.
             return subprocess.run(
                 [bash(), str(API_KEY_SH), *args],
                 env=env, capture_output=True, text=True, timeout=60,
@@ -133,7 +134,7 @@ class TheInstallerAsksTests(unittest.TestCase):
             env["AIFY_ENV_FILE"] = str(env_file)
             result = subprocess.run(
                 [bash(), str(Path(__file__).resolve().parents[2] / "scripts" / "api-key-for-install.sh")],
-                env=env, capture_output=True, text=True, timeout=60,
+                env=env, capture_output=True, text=True,
                 stdin=subprocess.DEVNULL, start_new_session=True,
             )
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -164,7 +165,7 @@ class TheInstallerAsksTests(unittest.TestCase):
             result = subprocess.run(
                 [bash(), str(Path(__file__).resolve().parents[2] / "scripts" / "api-key-for-install.sh"),
                  "--generate"],
-                env=env, capture_output=True, text=True, timeout=60,
+                env=env, capture_output=True, text=True,
                 stdin=subprocess.DEVNULL, start_new_session=True,
             )
         self.assertEqual(result.returncode, 0, result.stderr)

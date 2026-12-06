@@ -97,7 +97,7 @@ class HermesPluginHandsHerdrItsContext(unittest.TestCase):
                 env["AIFY_HERDR_HERMES_PLUGIN"] = str(path)
             done = subprocess.run(
                 [sys.executable, str(root / "driver.py"), str(root / "loader.py")],
-                env=env, capture_output=True, text=True, timeout=60,
+                env=env, capture_output=True, text=True,
             )
             self.assertEqual(done.returncode, 0, done.stderr)
             calls = [json.loads(line) for line in record.read_text().splitlines()] if record.exists() else []

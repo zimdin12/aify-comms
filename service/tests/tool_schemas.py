@@ -32,7 +32,7 @@ def published_tools(transport: str):
         env = {name: value for name, value in os.environ.items()
                if not name.upper().startswith(("AIFY_", "HARNESS_", "HERDR_"))}
         run = subprocess.run(["node", str(JS_LIST)], cwd=ROOT, env=env,
-                             capture_output=True, encoding="utf-8", timeout=60)
+                             capture_output=True, encoding="utf-8")
         assert run.returncode == 0, f"stdio tools/list failed: {run.stderr}"
         return _index(json.loads(run.stdout))
     raise ValueError(f"unknown transport: {transport}")

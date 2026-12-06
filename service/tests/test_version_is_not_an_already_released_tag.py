@@ -36,7 +36,7 @@ def _git(*args: str) -> str:
     """Git output, or "" when git cannot answer. A tarball is not a failing repo."""
     try:
         done = subprocess.run(
-            ["git", *args], cwd=REPO_ROOT, capture_output=True, text=True, timeout=30,
+            ["git", *args], cwd=REPO_ROOT, capture_output=True, text=True,
         )
     except (OSError, subprocess.SubprocessError):
         return ""

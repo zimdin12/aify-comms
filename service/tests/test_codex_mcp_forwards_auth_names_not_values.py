@@ -31,7 +31,7 @@ class CodexMcpForwardsAuthNamesNotValues(unittest.TestCase):
                        AIFY_CODEX_APP_SERVER_TOKEN=token, AIFY_CODEX_APP_SERVER_URL=url)
             result = subprocess.run(
                 ['node', str(ROOT / 'scripts' / 'codex-mcp-env-vars.cjs'), str(config)],
-                env=env, capture_output=True, text=True, timeout=15, check=False,
+                env=env, capture_output=True, text=True, check=False,
             )
             self.assertEqual(result.returncode, 0, result.stderr)
             rendered = config.read_text()

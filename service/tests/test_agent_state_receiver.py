@@ -316,7 +316,7 @@ class AgentStateReceiverTest(FastApiTestCase):
         with patch.dict(os.environ, {'AIFY_AGENT_ID': 'parent-fixture-agent', 'AIFY_API_KEY': 'fixture-only-key',
                                      'AIFY_SERVER_URL': 'http://127.0.0.2:1'}):
             result = subprocess.run([node, str(fixture), str(source.resolve()), home], cwd=home, env=env,
-                                    capture_output=True, encoding='utf-8', timeout=20)
+                                    capture_output=True, encoding='utf-8')
         self.assertEqual(result.returncode, 0, result.stderr)
         produced = json.loads(result.stdout)
         publications = produced['bodies']

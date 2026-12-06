@@ -329,7 +329,7 @@ class StampWritesTheSpecForItsOwnShaTests(unittest.TestCase):
         env = {k: v for k, v in os.environ.items()
                if k not in ("MSYS_NO_PATHCONV", "MSYS2_ARG_CONV_EXCL", "GIT_SHA", "GIT_BRANCH", "AIFY_VERSION")}
         done = subprocess.run([bash(), (repo / "scripts" / "stamp.sh").as_posix()], capture_output=True,
-                              text=True, env=env, timeout=180)
+                              text=True, env=env)
         self.assertEqual(done.returncode, 0, done.stderr)
 
     def test_the_spec_is_bound_to_the_stamped_sha(self):

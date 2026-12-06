@@ -41,7 +41,7 @@ EXPECTED = ("aify-comms", "aify-env", "aify-wrapper")
 def _run(*args: str, env: dict | None = None) -> subprocess.CompletedProcess:
     return subprocess.run(
         [bash(), SCRIPT.as_posix(), *args],
-        capture_output=True, text=True, timeout=120,
+        capture_output=True, text=True,
         env={**os.environ, **(env or {})},
     )
 

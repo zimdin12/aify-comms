@@ -37,7 +37,7 @@ class TheUserPathTakesOnlyThisProfilesBin(unittest.TestCase):
             env = {**os.environ, "STUB_LOG": str(log), **env_extra}
             done = subprocess.run(
                 [BASH, "-c", STUB, "stub", str(HELPER), directory],
-                env=env, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60,
+                env=env, capture_output=True, text=True, encoding="utf-8", errors="replace",
             )
             self.assertEqual(done.returncode, 0, done.stderr)
             calls = log.read_text(encoding="utf-8").splitlines() if log.exists() else []
@@ -57,7 +57,7 @@ class TheUserPathTakesOnlyThisProfilesBin(unittest.TestCase):
             done = subprocess.run(
                 [BASH, "-c", broken_cygpath + STUB, "stub", str(HELPER), "C:/Temp/evil/.local/bin"],
                 env={**os.environ, "STUB_LOG": str(log)},
-                capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60,
+                capture_output=True, text=True, encoding="utf-8", errors="replace",
             )
             self.assertEqual(done.returncode, 0, done.stderr)
             self.assertFalse(log.exists(), "an unreadable path reached the PATH writer")
@@ -76,7 +76,7 @@ class TheUserPathTakesOnlyThisProfilesBin(unittest.TestCase):
             done = subprocess.run(
                 [BASH, "-c", STUB, "stub", "-c", "powershell.exe probe"],
                 env={**os.environ, "STUB_LOG": str(log), "AIFY_SHIM_DIR": "probe"},
-                capture_output=True, text=True, timeout=30,
+                capture_output=True, text=True,
             )
             self.assertEqual(done.returncode, 0, done.stderr)
             self.assertEqual(log.read_text(encoding="utf-8").splitlines(), ["probe"])

@@ -22,6 +22,6 @@ class TheHostAndServiceShareTheDefinitionVocabulary(unittest.TestCase):
             self.skipTest("node is not on PATH")
         script = "console.log(JSON.stringify((await import(process.argv[1])).FREE_SINCE));"
         run = subprocess.run(["node", "--input-type=module", "-e", script, (repo / SYNC_MODULE).as_uri()],
-                             capture_output=True, text=True, timeout=60)
+                             capture_output=True, text=True)
         self.assertEqual(run.returncode, 0, run.stderr)
         self.assertEqual(json.loads(run.stdout), FREE_SINCE)

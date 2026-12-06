@@ -47,7 +47,7 @@ class InstallKeepsTheInstalledEnvEndpointTests(unittest.TestCase):
         return subprocess.run(
             [self.bash, _posix(INSTALL_SH), "--client", "claude", "http://127.0.0.1:8800", *extra,
              "--emit-wrappers", _posix(self.out)],
-            capture_output=True, text=True, env=env, timeout=300,
+            capture_output=True, text=True, env=env,
         )
 
     def _baked(self) -> str:

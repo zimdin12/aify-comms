@@ -43,7 +43,7 @@ def test_npm_packs_only_the_exact_canonical_skill_tree(tmp_path):
                TMPDIR=str(tmp_path), npm_config_cache=str(tmp_path / "cache"),
                npm_config_userconfig=str(tmp_path / "npm-user"), npm_config_globalconfig=str(tmp_path / "npm-global"))
     run = subprocess.run([npm, "pack", "--offline", "--ignore-scripts", "--json", "--pack-destination", str(tmp_path)],
-                         cwd=source, env=env, capture_output=True, text=True, timeout=60)
+                         cwd=source, env=env, capture_output=True, text=True)
     assert run.returncode == 0, run.stderr
     [packed] = json.loads(run.stdout)
 

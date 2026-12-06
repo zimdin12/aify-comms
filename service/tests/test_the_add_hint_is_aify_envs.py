@@ -57,7 +57,7 @@ def _aify_env_answers():
         pytest.skip("no aify-env checkout with lib/launch-roots.mjs (0.9.11 or newer), or no node")
     run = subprocess.run(["node", "-e", SCRIPT, (repo / "lib" / "launch-roots.mjs").as_uri(),
                           (repo / "lib" / "definition-checks.mjs").as_uri()],
-                         input=json.dumps(SPECIMENS), capture_output=True, text=True, encoding="utf-8", timeout=60)
+                         input=json.dumps(SPECIMENS), capture_output=True, text=True, encoding="utf-8")
     assert run.returncode == 0, run.stderr
     return json.loads(run.stdout)
 

@@ -144,9 +144,11 @@ class E2EStack:
             return
         proc.terminate()
         try:
+            # Keep the bound so an unresponsive server is killed after TERM.
             proc.wait(timeout=10)
         except subprocess.TimeoutExpired:
             proc.kill()
+            # Keep the bound so failed server teardown is reported even after KILL.
             proc.wait(timeout=10)
         # THE PROCESS WE HOLD IS NOT ALWAYS THE ONE LISTENING. Under a Windows venv `sys.executable` is
         # a launcher that runs the real interpreter as its child; ending the launcher ends the child

@@ -29,6 +29,7 @@ OPERATOR = {"X-Aify-Operator-Key": E2E_OPERATOR_KEY}
 
 
 def _host(repo: Path, stack: E2EStack, store: Path, phase: str) -> dict:
+    # Keep the bound because the Env child makes real requests to the scratch service.
     run = subprocess.run(["node", str(HOST_SCRIPT), str(repo), stack.base_url, str(store), phase],
                          capture_output=True, text=True, timeout=60)
     assert run.returncode == 0, f"the {phase} visit failed:\n{run.stdout}\n{run.stderr}"

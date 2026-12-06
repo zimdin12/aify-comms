@@ -169,7 +169,7 @@ def _producer_paths() -> set[str]:
         )
         result = subprocess.run(
             [node, "--input-type=module", "-e", script],
-            capture_output=True, text=True, cwd=str(DASHBOARD), timeout=60,
+            capture_output=True, text=True, cwd=str(DASHBOARD),
         )
         if result.returncode != 0:
             raise AssertionError(

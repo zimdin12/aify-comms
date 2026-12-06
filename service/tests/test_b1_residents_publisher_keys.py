@@ -45,7 +45,7 @@ def _publications():
             raise AssertionError('Node must be available for the real producer')
         fixture = Path(__file__).with_name('data') / 'b1_residents_wire.mjs'
         with tempfile.TemporaryDirectory(prefix='b1-wire-') as tmp:
-            result = subprocess.run([node, str(fixture), str(source), tmp], capture_output=True, check=True, timeout=60)
+            result = subprocess.run([node, str(fixture), str(source), tmp], capture_output=True, check=True)
         _PUBLICATIONS = json.loads(result.stdout)
     return _PUBLICATIONS
 

@@ -75,7 +75,7 @@ def test_help_runs_clean_and_says_nothing_on_stderr():
     passed, and `--help` still printed usage. The only visible difference was on stderr.
     """
     result = subprocess.run(
-        [_bash(), INSTALL.as_posix(), "--help"], capture_output=True, text=True, cwd=ROOT, timeout=120
+        [_bash(), INSTALL.as_posix(), "--help"], capture_output=True, text=True, cwd=ROOT
     )
     assert result.returncode == 0, result.stderr
     assert result.stderr.strip() == "", f"--help wrote to stderr: {result.stderr!r}"

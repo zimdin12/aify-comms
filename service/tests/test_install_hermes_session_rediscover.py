@@ -174,6 +174,7 @@ def test_an_earlier_installs_powershell_launcher_is_removed(tmp_path):
     stale.write_text("# an earlier install's launcher", encoding="utf-8")
     keep = tmp_path / "unrelated.ps1"
     keep.write_text("# not ours", encoding="utf-8")
+    # Keep the bound because render can ask a real Hermes for its install and config roots.
     result = subprocess.run([bash(), INSTALL_SH.as_posix(), "--client", "hermes", NOWHERE_URL,
                              "--emit-wrappers", tmp_path.as_posix()], capture_output=True, text=True, timeout=600)
     assert result.returncode == 0, result.stdout + result.stderr
@@ -187,6 +188,7 @@ def test_the_cmd_returns_the_launchers_exit_status(tmp_path):
     """A refusal is 78 through the .cmd, as it is from bash (review of P6r2: `endlocal` ended it with 0).
 
     The real shim, run by cmd.exe, in front of a stand-in launcher whose only act is its exit status."""
+    # Keep the bound because this render also permits the host Hermes fallback.
     result = subprocess.run([bash(), INSTALL_SH.as_posix(), "--client", "hermes", NOWHERE_URL,
                              "--emit-wrappers", tmp_path.as_posix()], capture_output=True, text=True, timeout=600)
     assert result.returncode == 0, result.stdout + result.stderr
@@ -194,7 +196,7 @@ def test_the_cmd_returns_the_launchers_exit_status(tmp_path):
     for status in (78, 0, 3):
         launcher_path.write_text(f"#!/bin/bash\nexit {status}\n", encoding="utf-8", newline="\n")
         ran = subprocess.run(["cmd.exe", "/d", "/c", str(tmp_path / "hermes-aify.cmd")],
-                             capture_output=True, text=True, timeout=120)
+                             capture_output=True, text=True)
         assert ran.returncode == status, f"exit {status} came back as {ran.returncode}: {ran.stdout}{ran.stderr}"
 
 

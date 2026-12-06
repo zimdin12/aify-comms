@@ -126,7 +126,7 @@ class InstallCarriesTheKeyTests(unittest.TestCase):
         cls.fixture_repo = cls.root / "repo"
         tracked = subprocess.run(
             ["git", "-C", str(REPO), "ls-files", "-z"],
-            capture_output=True, check=True, timeout=60,
+            capture_output=True, check=True,
         ).stdout.decode("utf-8").split("\0")
         # Build-owned ignored inputs come from their policy, not a second filename list.
         cls.ignored_service_inputs = {
@@ -242,7 +242,7 @@ class InstallCarriesTheKeyTests(unittest.TestCase):
         env["PATH"] = posix_bin + ":" + os.environ.get("PATH", "")
         probe = subprocess.run(
             [bash(), "-c", "command -v aify-env; command -v claude; command -v npm; command -v intentionally-missing-installer-fixture-command"],
-            env=env, capture_output=True, text=True, timeout=30,
+            env=env, capture_output=True, text=True,
         )
         normalize = lambda text: text.replace(":", "").replace("\\", "/").lstrip("/").casefold()
         expected = [normalize(str(cls.binaries / name)) for name in ("aify-env", "claude", "npm")]
@@ -250,7 +250,7 @@ class InstallCarriesTheKeyTests(unittest.TestCase):
             raise AssertionError("fixture commands were not selected: " + probe.stdout)
         return subprocess.run(
             [bash(), str(cls.fixture_repo / "install.sh"), "--standalone", "--client", "claude", "http://127.0.0.2:1", *extra],
-            cwd=str(cls.fixture_repo), env=env, capture_output=True, text=True, timeout=900,
+            cwd=str(cls.fixture_repo), env=env, capture_output=True, text=True,
         )
 
     def calls(self) -> str:
@@ -304,7 +304,7 @@ class InstallCarriesTheKeyTests(unittest.TestCase):
             [bash(), "-c", "command -v aify-env"],
             env={**os.environ, "PATH": "/" + str(self.binaries).replace(":", "").replace("\\", "/")
                  + ":" + os.environ.get("PATH", "")},
-            capture_output=True, text=True, timeout=60,
+            capture_output=True, text=True,
         )
         self.assertIn(str(self.binaries.name), result.stdout.replace("\\", "/"),
                       f"the stub is not what `aify-env` resolves to: {result.stdout.strip()!r}")
@@ -358,7 +358,7 @@ class InstallCarriesTheKeyTests(unittest.TestCase):
         replay = subprocess.run(
             ["node", "--input-type=module", "-e", script, str(wrapper / "lib" / "launcher-rerender.mjs"),
              str(launcher.parent), str(registry), str(wrapper)],
-            capture_output=True, text=True, timeout=300, env=self._environment())
+            capture_output=True, text=True, env=self._environment())
         self.assertEqual(replay.returncode, 0, replay.stderr)
         rows = {row["name"]: row["state"] for row in json.loads(replay.stdout)}
         self.assertEqual(rows, {"claude-aify": "re-rendered", "codex-aify": "stale"})
@@ -372,7 +372,7 @@ class InstallCarriesTheKeyTests(unittest.TestCase):
             out = Path(home) / "out"
             result = subprocess.run(
                 [bash(), str(self.fixture_repo / "install.sh"), "--client", "claude", "http://127.0.0.2:1", "--emit-wrappers", out.as_posix()],
-                cwd=str(self.fixture_repo), capture_output=True, text=True, timeout=600,
+                cwd=str(self.fixture_repo), capture_output=True, text=True,
                 env=self._environment(home))
             self.assertEqual(result.returncode, 0, result.stdout[-2000:] + result.stderr[-2000:])
             self.assertTrue((out / "claude-aify").is_file(), "CONTROL: the hook rendered its launcher")

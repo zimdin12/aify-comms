@@ -49,6 +49,7 @@ class AReinstallReplacesEveryLauncher(unittest.TestCase):
 
     def _render(self, client: str, endpoint: str) -> None:
         env = {**os.environ, "AIFY_SERVICE_REGISTRY": _posix(self.tmp / "services.json")}
+        # Keep the bound because the Hermes render can invoke the host's config-path command.
         result = subprocess.run(
             [self.bash, _posix(INSTALL_SH), "--client", client, endpoint, "--emit-wrappers", _posix(self.tmp / client)],
             capture_output=True, text=True, env=env, timeout=300,
@@ -81,6 +82,7 @@ class AReinstallReplacesEveryLauncher(unittest.TestCase):
                         old_ino, old_text = before[path.name]
                         self.assertNotEqual(path.stat().st_ino, old_ino, f"{path.name} was rewritten in place")
                         self.assertIn("127.0.0.2:2", path.read_text(encoding="utf-8"), f"control: {path.name} was re-rendered")
+                        # Keep the bound so a stuck pipe handoff reaches the cleanup that kills the reader.
                         rest, _ = reader.communicate(b"go\n", timeout=60)
                         self.assertEqual(rest.decode("utf-8"), old_text.split("\n", 1)[1], f"a running reader of {path.name} read on into the new text")
                         self.assertTrue(os.access(path, os.X_OK) or os.name == "nt", f"{path.name} lost its execute bit")

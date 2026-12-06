@@ -247,6 +247,7 @@ def _run_hook(command: list | str, stub: _Stub, home: Path, agent_id="installed-
     argv = [_bash(), "-c", command] if isinstance(command, str) else command
     started = time.monotonic()
     hook_input = json.dumps(payload if payload is not None else {"hook_event_name": "x"})
+    # Keep the bound because the installed hook posts to a real loopback server.
     result = subprocess.run(argv, input=hook_input, capture_output=True, text=True, env=env, timeout=10)
     assert result.returncode == 0, result.stderr
     assert result.stdout == "", "codex parses a hook's stdout; it must stay empty"
@@ -713,6 +714,7 @@ def test_the_written_context_command_prints_what_the_service_says_and_only_for_a
             codex_input = json.dumps({"session_id": "codex-thread-1", "turn_id": "t1", "transcript_path": None,
                                       "cwd": str(home), "hook_event_name": "UserPromptSubmit", "model": "m",
                                       "permission_mode": "default", "prompt": "hi"})
+            # Keep the bound because the installed context hook waits on a loopback response.
             run = lambda extra: subprocess.run([_bash(), "-c", command], input=codex_input, capture_output=True,
                                                text=True, env={**env, **extra}, timeout=30)
             plain = run({})

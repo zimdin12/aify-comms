@@ -46,6 +46,7 @@ def _run_install_sh(env_extra: dict, *args: str, home: Path | None = None) -> su
     if home is None:
         home = Path(tempfile.mkdtemp(prefix="aify-prebuild-home-"))
     env = {**os.environ, "HOME": str(home), "USERPROFILE": str(home), **env_extra}
+    # Keep the bound because autodetection can run a host Hermes import or config-path probe.
     return subprocess.run(
         [bash, str(INSTALL_SH), "--client", "hermes", "--prebuild-dry-run"],
         cwd=str(ROOT),

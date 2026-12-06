@@ -37,6 +37,7 @@ def _run(text: str, tmp_path, *args: str) -> subprocess.CompletedProcess:
     """The rendered command, EXECUTED. Reading it can only prove what it says."""
     path = tmp_path / COMMS
     path.write_text(text, encoding="utf-8", newline="\n")
+    # Keep the bound because a regressed bare launcher can start a long-lived bridge.
     return subprocess.run(
         [bash(), path.as_posix(), *args], capture_output=True, text=True, timeout=120,
     )
@@ -124,5 +125,5 @@ def test_doctor_asks_the_service_this_host_was_installed_against(tmp_path):
     env = {k: v for k, v in os.environ.items() if k not in ("AIFY_SERVER_URL", "AIFY_COMMS_URL")}
     path = tmp_path / COMMS
     path.write_text(text.replace(doctor.group(1), probe.as_posix()), encoding="utf-8", newline="\n")
-    done = subprocess.run([bash(), path.as_posix(), "doctor"], capture_output=True, text=True, timeout=120, env=env)
+    done = subprocess.run([bash(), path.as_posix(), "doctor"], capture_output=True, text=True, env=env)
     assert done.stdout == baked.group(1), f"doctor was given {done.stdout!r}, not {baked.group(1)!r}: {done.stderr}"

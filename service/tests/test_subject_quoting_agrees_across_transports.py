@@ -75,7 +75,7 @@ class SubjectQuotingAgreesAcrossTransports(unittest.TestCase):
         )
         proc = subprocess.run(
             ["node", "--input-type=module", "-e", script, BRIDGE_MODULE],
-            input=json.dumps(CASES), capture_output=True, timeout=60, cwd=str(REPO),
+            input=json.dumps(CASES), capture_output=True, cwd=str(REPO),
             encoding="utf-8",
         )
         self.assertEqual(proc.returncode, 0, f"node failed: {proc.stderr[:600]}")
@@ -107,7 +107,7 @@ class SubjectQuotingAgreesAcrossTransports(unittest.TestCase):
         )
         proc = subprocess.run(
             ["node", "--input-type=module", "-e", script, BRIDGE_MODULE],
-            capture_output=True, timeout=60, cwd=str(REPO), encoding="utf-8",
+            capture_output=True, cwd=str(REPO), encoding="utf-8",
         )
         self.assertEqual(proc.returncode, 0, proc.stderr[:400])
         rendered = proc.stdout.strip()

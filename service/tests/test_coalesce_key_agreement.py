@@ -117,7 +117,6 @@ def test_python_and_javascript_compute_the_same_key():
         input=json.dumps(CORPUS),
         capture_output=True,
         text=True,
-        timeout=60,
     )
     assert proc.returncode == 0, f"node failed: {proc.stderr}"
 

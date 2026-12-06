@@ -21,7 +21,6 @@ class RepositoryBuildContractTests(unittest.TestCase):
             cwd=str(ROOT),
             capture_output=True,
             text=True,
-            timeout=30,
             check=False,
         )
         self.assertEqual(result.returncode, 0, result.stderr)

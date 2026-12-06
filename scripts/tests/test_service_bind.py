@@ -25,6 +25,7 @@ CUSTOM_PORTS = {
 @pytest.fixture(scope="module")
 def compose_cli():
     docker = shutil.which("docker")
+    # Keep the bound because Docker discovers and runs an external Compose plugin.
     if not docker or subprocess.run([docker, "compose", "version"], capture_output=True, timeout=15).returncode:
         pytest.skip("Docker Compose CLI is not available")
     return [docker, "compose", "--profile", "https", "--env-file", ".env", "-f", COMPOSE_FILE.name]
@@ -43,6 +44,7 @@ def test_service_bind_changes_only_the_three_host_addresses(tmp_path, compose_cl
     controlled = {"SERVICE_BIND", "SERVICE_PORT", "NEW_DASHBOARD_PORT", "HTTPS_PORT"}
     env = {key: value for key, value in os.environ.items() if key.upper() not in controlled
            and not key.upper().startswith("COMPOSE_")}
+    # Keep the bound because the real Compose plugin, not a fixture child, renders this config.
     result = subprocess.run([*compose_cli, "config", "--format", "json"], cwd=tmp_path, env=env,
                             capture_output=True, text=True, timeout=30)
     assert result.returncode == 0, result.stderr

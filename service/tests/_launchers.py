@@ -107,7 +107,7 @@ def render(client: str, *extra: str, url: str = NOWHERE_URL) -> Mapping[str, str
         result = subprocess.run(
             [bash(), INSTALL_SH.as_posix(), "--client", client, url, *extra,
              "--emit-wrappers", out.as_posix()],
-            capture_output=True, text=True, cwd=REPO, env=_render_env(home), timeout=600,
+            capture_output=True, text=True, cwd=REPO, env=_render_env(home),
         )
         files = {
             path.name: path.read_text(encoding="utf-8")

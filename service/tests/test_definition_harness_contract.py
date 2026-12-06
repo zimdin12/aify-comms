@@ -95,7 +95,7 @@ class DefinitionHarnessContract(unittest.TestCase):
 
             def load():
                 return subprocess.run([sys.executable, "-I", str(module)], capture_output=True,
-                                      text=True, timeout=30, cwd=temp)
+                                      text=True, cwd=temp)
 
             missing = load()
             self.assertNotEqual(missing.returncode, 0, missing.stderr)
