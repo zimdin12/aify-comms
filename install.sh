@@ -455,46 +455,30 @@ render_wrapper_template() {
   wrapper_version="$(cat "$WRAPPER_TEMPLATE_DIR/../VERSION" 2>/dev/null || echo unknown)"
   # Honor the configured default endpoint for every client.
   local pairs=("ENDPOINT=${SERVER_URL:-$DEFAULT_AIFY_SERVER_URL}" "WRAPPER_VERSION=$wrapper_version")
-  # The registry's real fingerprint, computed once per run by scripts/registry-fingerprint.sh, which
-  # calls the aify-wrapper package's own tool so the two ends cannot disagree about what one is.
+  # Use the pinned Wrapper fingerprint so the launcher compares against the same registry digest.
   [ -n "${_AIFY_REGISTRY_FP:-}" ] || _AIFY_REGISTRY_FP="$(bash "$SCRIPT_DIR/scripts/registry-fingerprint.sh" "$AIFY_SERVICE_REGISTRY")"
-  pairs+=("REGISTRY_FINGERPRINT=$_AIFY_REGISTRY_FP")
-  # THE TRANSPORT BRANCH: both arms are in every template and this picks the live one. Unsubstituted
-  # until 2026-08-24, so every launcher carried the literal `@@MCP_TRANSPORT@@`, compared it to "sse",
-  # and took the stdio arm by accident -- while aify-wrapper's installer had substituted it all along.
-  # 0.9.11: Claude and hermes take the comms tools from the service's /mcp/http; codex-aify has no such arm.
-  pairs+=("MCP_TRANSPORT=http")
-  # WHICH SERVICE THIS LAUNCHER IS FOR. Same shape as the line above, one parameter later, which is
-  # why no-unsubstituted-placeholder.test.js derives the check instead of listing known placeholders.
-  pairs+=("SERVICE_NAME=aify-comms")
-  # The registry's three MCP fragments, from the pinned package's own verbs, once per run. A registry they
-  # refuse stops the install (set -e, with the verb's 78): rendered empty it would read as nothing opted in.
-  [ -n "${_AIFY_FRAGMENTS:-}" ] || _AIFY_FRAGMENTS="$(bash "$SCRIPT_DIR/scripts/registry-fragment.sh" "$AIFY_SERVICE_REGISTRY" "$CLIENT")"
-  IFS='|' read -r _aify_strict _aify_session _aify_codex _aify_http <<<"$_AIFY_FRAGMENTS"
+  # The renderer and planner must agree which registry entry belongs to this launcher.
+  local _aify_service=aify-comms
+  # Before 2026-08-24, an unsubstituted transport silently selected stdio. Direct installs now choose HTTP explicitly.
+  pairs+=("REGISTRY_FINGERPRINT=$_AIFY_REGISTRY_FP" "MCP_TRANSPORT=http" "SERVICE_NAME=$_aify_service")
+  local _aify_render _aify_channel _aify_override _aify_tools _aify_strict _aify_session _aify_codex _aify_http
+  _aify_render="$(node "$(path_for_node "$SCRIPT_DIR/scripts/standalone-registry-pairs.mjs")" \
+    "$(path_for_node "$SCRIPT_DIR/mcp/stdio/node_modules/aify-wrapper/lib/launcher-rerender.mjs")" "$1" \
+    "$(path_for_node "$AIFY_SERVICE_REGISTRY")" "$_aify_service")" || exit 78
+  { IFS= read -r _aify_channel && IFS= read -r _aify_override && IFS= read -r _aify_tools; } <<< "$_aify_render" || exit 78
+  # Older entries keep the original fragments. Declared entries use the plan and filtered fragments together.
+  if [ -z "$_aify_channel" ]; then
+    [ -n "${_AIFY_FRAGMENTS:-}" ] || _AIFY_FRAGMENTS="$(bash "$SCRIPT_DIR/scripts/registry-fragment.sh" "$AIFY_SERVICE_REGISTRY" "$CLIENT")"
+    _aify_tools="$_AIFY_FRAGMENTS"
+  fi
+  IFS='|' read -r _aify_strict _aify_session _aify_codex _aify_http <<<"$_aify_tools"
+  # Only Claude consumes the HTTP fragment in a direct install.
+  if [ "$CLIENT" != claude ]; then _aify_http=""; fi
+  pairs+=("CLAUDE_CHANNEL_PLAN_B64=$_aify_channel" "ENDPOINT_OVERRIDE_FRAME=$_aify_override")
   pairs+=("STRICT_EXTRA_MCP_B64=$_aify_strict" "SESSION_MCP_B64=$_aify_session" "SESSION_MCP_CODEX_B64=$_aify_codex" "SESSION_HTTP_B64=$_aify_http")
-  # Standalone uses the pinned wrapper's no-declaration defaults; the guided chain owns declared launch plans.
-  local _aify_defaults _aify_channel _aify_override
-  _aify_defaults="$(node --input-type=module -e '
-    import { pathToFileURL } from "node:url";
-    const { registryPairs } = await import(pathToFileURL(process.argv[1]).href);
-    const { pairs, problem } = registryPairs("", process.argv[2], process.env);
-    if (!pairs) throw new Error(problem);
-    for (const name of ["CLAUDE_CHANNEL_PLAN_B64", "ENDPOINT_OVERRIDE_FRAME"]) {
-      const pair = pairs.find(value => value.startsWith(`${name}=`));
-      if (!pair) throw new Error(`Missing Wrapper default for ${name}`);
-      console.log(pair);
-    }
-  ' "$(path_for_node "$SCRIPT_DIR/mcp/stdio/node_modules/aify-wrapper/lib/launcher-rerender.mjs")" "$1")" || exit $?
-  { IFS= read -r _aify_channel && IFS= read -r _aify_override; } <<< "$_aify_defaults" || exit 78
-  pairs+=("CLAUDE_CHANNEL_PLAN_B64=${_aify_channel#*=}" "ENDPOINT_OVERRIDE_FRAME=${_aify_override#*=}")
-  # WRAPPER_DIR: where launchers find aify-wrapper's own bin/ and lib/. The pinned copy beside the bridge, the path they always used.
   pairs+=("BRIDGE_DIR=$AIFY_BRIDGE_DIR" "WRAPPER_DIR=$AIFY_BRIDGE_DIR/node_modules/aify-wrapper")
-  # Caller-supplied KEY=VALUE extras (hermes: a Windows-converted plugin path, a node-openable bridge dir, a prebuilt TUI
-  # bundle), applied AFTER the fixed set so none can shadow one. render.sh stages, renames into place, refuses a leftover placeholder.
-  # RENDERED BY THE PINNED PACKAGE'S render.sh, never a second renderer here: this one lacked `shopt -u patsub_replacement`, so on
-  # bash 5.2+ an `&` in a value became the placeholder (X6). Staged last, beside a copy (it reads `wrappers/` next to it): a refusal
-  # above strands nothing. It RECORDS each launcher beside the registry so `aify-wrapper connect` can re-render it, as aify-wrapper's
-  # installer does (none until 2026-10-21, so a connect left every launcher stale); the --emit-wrappers test hook records nothing.
+  # The pinned renderer rejects leftover tokens and keeps literal ampersands intact on Bash 5.2+.
+  # Put caller extras after fixed pairs so they cannot shadow them. Record real installs for connect, not emit.
   local stage; stage="$(mktemp -d)" && mkdir "$stage/wrappers" && cp "$template" "$stage/wrappers/$1" \
     && cp "$SCRIPT_DIR/mcp/stdio/node_modules/aify-wrapper/render.sh" "$stage/render.sh" || { rm -rf "${stage:-}"; exit 1; }
   local status=0 records=""; [ -n "$EMIT_WRAPPERS_DIR" ] || records="$(dirname "$AIFY_SERVICE_REGISTRY")/launchers"
