@@ -127,6 +127,8 @@ CREATE TABLE IF NOT EXISTS dispatch_runs (
     status TEXT NOT NULL DEFAULT 'queued',
     claim_machine_id TEXT DEFAULT '',
     claim_bridge_id TEXT DEFAULT '',
+    claim_terminal_id TEXT NOT NULL DEFAULT '',
+    restart_claim_request_id TEXT NOT NULL DEFAULT '',
     summary TEXT DEFAULT '',
     error_text TEXT DEFAULT '',
     result_message_id TEXT DEFAULT '',

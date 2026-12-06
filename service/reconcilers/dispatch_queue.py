@@ -43,6 +43,7 @@ from service.api_core.runtime import (
 from service.api_core.settings import _load_settings  # v0.5.1g: the leaf owner
 from service.api_core.events import _append_dispatch_event  # v0.5.1i: the leaf owner
 from service.api_core.claim_receipt_release import release_claim_receipts
+from service.api_core.restart_continuations import CLAIM_REQUEUE_ALLOWED
 from service.api_core.live_process_probes import ACTIVE_RUN_BRIDGE_STALE_SECONDS, _has_live_channel_sidecar
 from service.clock import now as _now
 from service.reconcilers.status_cache import invalidate_agent_live_state as _invalidate_agent_live_state
@@ -253,25 +254,25 @@ async def _requeue_orphaned_claimed_runs(db, *, grace_seconds: int = 90, limit: 
     grace_param = f"-{max(1, int(grace_seconds))} seconds"
     stale_param = f"-{ACTIVE_RUN_BRIDGE_STALE_SECONDS} seconds"
     cursor = await db.execute(
-        """
+        f"""
         SELECT id, target_agent, claim_bridge_id, claimed_at, message_id, body
-        FROM dispatch_runs r
-        WHERE r.status = 'claimed'
-          AND COALESCE(r.claimed_at, '') != ''
-          AND datetime(r.claimed_at) <= datetime('now', ?)
+        FROM dispatch_runs
+        WHERE status = 'claimed' AND {CLAIM_REQUEUE_ALLOWED}
+          AND COALESCE(claimed_at, '') != ''
+          AND datetime(claimed_at) <= datetime('now', ?)
           AND NOT EXISTS (
             SELECT 1 FROM dispatch_events de
-            WHERE de.run_id = r.id AND de.event_type = 'delivered'
+            WHERE de.run_id = dispatch_runs.id AND de.event_type = 'delivered'
           )
           AND (
-            COALESCE(r.claim_bridge_id, '') = ''
+            COALESCE(claim_bridge_id, '') = ''
             OR NOT EXISTS (
               SELECT 1 FROM bridge_instances bi
-              WHERE bi.id = r.claim_bridge_id
+              WHERE bi.id = dispatch_runs.claim_bridge_id
                 AND datetime(bi.last_seen) > datetime('now', ?)
             )
           )
-        ORDER BY r.claimed_at ASC
+        ORDER BY claimed_at ASC
         LIMIT ?
         """,
         (grace_param, stale_param, max(1, int(limit or 200))),
@@ -291,13 +292,15 @@ async def _requeue_orphaned_claimed_runs(db, *, grace_seconds: int = 90, limit: 
         # liveness is re-asked here too: a claimer whose heartbeat resumed after the SELECT is
         # delivering, and requeueing its run would hand it to a second claimer (v0.7 review).
         cursor = await db.execute(
-            """
+            f"""
             UPDATE dispatch_runs
             SET status = 'queued',
                 claim_bridge_id = '',
                 claim_machine_id = '',
-                claimed_at = ''
-            WHERE status = 'claimed'
+                claimed_at = '',
+                claim_terminal_id = '',
+                restart_claim_request_id = ''
+            WHERE status = 'claimed' AND {CLAIM_REQUEUE_ALLOWED}
               AND COALESCE(claim_bridge_id, '') = ?
               AND claimed_at = ?
               AND id = ?

@@ -11,7 +11,8 @@ from service.api_core.definition_snapshot import fence_refusal, is_counter
 from service.api_core import definition_requests as definitions
 from service.api_core.lifecycle_claim_capabilities import record_claim, supports_automatic_start
 from service.api_core.lifecycle_launch import settle_unstarted
-from service.api_core.restart_continuations import settle_restart_result
+from service.api_core.restart_continuations import capture_interrupted_claim, settle_restart_result
+from service.api_core.restart_claim_notice import settle_interrupted_claim
 from service.api_core.agent_remove import remove_agent
 from service.lifecycle_models import (
     ACTION_ADDED_IN, ACTIONS, AUTOMATIC_START_INTENT, LAUNCHING_ACTIONS, OPEN_SQL, TERMINAL,
@@ -176,6 +177,8 @@ async def claim_lifecycle_requests(db, environment, bridge_id, machine_id, now, 
                 await db.execute("UPDATE agent_lifecycle_requests SET status='refused',outcome=?,finished_at=? WHERE id=?", (why,now,row['id']))
             continue
         await db.execute("UPDATE agent_lifecycle_requests SET status='claimed',claimed_at=CASE WHEN claimed_at='' THEN ? ELSE claimed_at END WHERE id=?", (now,row['id']))
+        if row['status'] == 'pending' and row['action'] == 'restart':
+            await capture_interrupted_claim(db, row['id'], environment['id'])
         found.append(await lifecycle_request_by_id(db,row['id']))
     return found
 
@@ -209,6 +212,7 @@ async def report_lifecycle_result(db, environment, request_id, body, now):
     await settle_unstarted(db, request_id, body, now)
     if row['action'] == 'restart':
         await settle_restart_result(db, request_id, now)
+        await settle_interrupted_claim(db, request_id, environment['id'], now)
     return await lifecycle_request_by_id(db, request_id)
 
 

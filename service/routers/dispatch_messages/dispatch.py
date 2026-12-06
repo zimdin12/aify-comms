@@ -22,7 +22,7 @@ from fastapi import HTTPException, Request
 from service import longpoll
 from service.api_core.claim_emptiness import dispatch_claim_is_empty
 from service.api_core.events import _append_dispatch_event
-from service.api_core.restart_continuations import RESERVATION
+from service.api_core.restart_continuations import CLAIM_REQUEUE_ALLOWED, SERVICE_RESTART_EVENTS
 from service.api_core.dispatch_run_settlement import _settle_terminated_dispatch_run
 from service.api_core.reply_expectation import (
     _dispatch_requires_reply,
@@ -259,18 +259,26 @@ async def create_dispatch(req: DispatchRequest, request: Request):
 
 @router.patch("/dispatch/runs/{run_id}")
 async def update_dispatch_run(run_id: str, req: DispatchRunUpdate, request: Request):
-    if req.eventType == RESERVATION:
+    if req.eventType in SERVICE_RESTART_EVENTS:
         raise HTTPException(422, 'Restart continuation events are recorded by the service')
     # Before the run update and its settlement, not only before the agent write they precede (B2).
     refusal = stop_marker_refusal({"agentStatus": req.agentStatus})
     if refusal:
         raise HTTPException(422, refusal)
+    operator_close = (req.eventType or "").strip() == "operator_closed"
     db = await get_db()
     try:
-        cursor = await db.execute("SELECT * FROM dispatch_runs WHERE id = ?", (run_id,))
+        # Serialize bridge receipts with lifecycle settlement. Operator close has
+        # its own conditional UPDATE so a worker can finish after the close's read.
+        if not operator_close:
+            await db.execute('BEGIN IMMEDIATE')
+        cursor = await db.execute(f"SELECT dispatch_runs.*, ({CLAIM_REQUEUE_ALLOWED}) AS can_requeue "
+                                  "FROM dispatch_runs WHERE id = ?", (run_id,))
         row = await cursor.fetchone()
         if not row:
             raise HTTPException(404, f"Run '{run_id}' not found")
+        if str(req.status or '').strip().lower() == 'queued' and not row['can_requeue']:
+            raise HTTPException(409, 'The claimed attempt is held by its managed restart')
 
         updates = []
         params = []
@@ -304,7 +312,6 @@ async def update_dispatch_run(run_id: str, req: DispatchRunUpdate, request: Requ
         # summary and error are written by one UPDATE that matches only a run still in flight, and
         # whether it was already finished is that UPDATE's rowcount, not the read above: a worker that
         # commits `failed` after that read keeps its status and result, and the answer says so.
-        operator_close = (req.eventType or "").strip() == "operator_closed"
         result_updates = updates if not operator_close else []
         result_params = params if not operator_close else []
         if effective_status:

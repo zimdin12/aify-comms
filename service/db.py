@@ -99,6 +99,8 @@ AGENT_MIGRATIONS = {
 DISPATCH_RUN_MIGRATIONS = {
     "execution_mode": "ALTER TABLE dispatch_runs ADD COLUMN execution_mode TEXT DEFAULT 'managed'",
     "claim_bridge_id": "ALTER TABLE dispatch_runs ADD COLUMN claim_bridge_id TEXT DEFAULT ''",
+    "claim_terminal_id": "ALTER TABLE dispatch_runs ADD COLUMN claim_terminal_id TEXT NOT NULL DEFAULT ''",
+    "restart_claim_request_id": "ALTER TABLE dispatch_runs ADD COLUMN restart_claim_request_id TEXT NOT NULL DEFAULT ''",
     "require_reply": "ALTER TABLE dispatch_runs ADD COLUMN require_reply INTEGER NOT NULL DEFAULT 0",
     "queue_if_busy": "ALTER TABLE dispatch_runs ADD COLUMN queue_if_busy INTEGER NOT NULL DEFAULT 0",
     "steer_if_busy": "ALTER TABLE dispatch_runs ADD COLUMN steer_if_busy INTEGER NOT NULL DEFAULT 0",

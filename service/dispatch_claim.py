@@ -378,8 +378,9 @@ async def _claim_dispatch_once(req: DispatchClaimRequest, request: Request):
 
         claimed_at = _now()
         await db.execute(
-            "UPDATE dispatch_runs SET status = 'claimed', claimed_at = ?, claim_machine_id = ?, claim_bridge_id = ?, runtime = ? WHERE id = ?",
-            (claimed_at, req.machineId or "", req.bridgeId or "", agent_runtime, selected_run["id"])
+            "UPDATE dispatch_runs SET status = 'claimed', claimed_at = ?, claim_machine_id = ?, "
+            "claim_bridge_id = ?, runtime = ?, claim_terminal_id = ? WHERE id = ?",
+            (claimed_at, req.machineId or "", req.bridgeId or "", agent_runtime, claim_terminal, selected_run["id"])
         )
         # One-driver FSM (Task 4.1): a managed sidecar that successfully claims a
         # run for a managed agent is the live driver -> mark driving so a
