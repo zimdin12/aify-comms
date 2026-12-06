@@ -41,7 +41,7 @@ function fixture(t) {
     const placements = readInstalledSkillPlacements({ home });
     assert.ok(placements.some(row => row.service === service && row.client === client && path.dirname(row.destination) === dest));
   }
-  function inspect() {
+  function inspect(id = 'skills-installed') {
     // Run the real CLI and intercept every fetch. Only this fixture home and local Git are needed.
     const noFetch = 'data:text/javascript,' + encodeURIComponent('globalThis.fetch = async () => { throw new Error("fixture has no service"); };');
     const result = spawnSync(process.execPath, ['--import', noFetch, doctor, '--repo', repo, '--json', '--strict'], {
@@ -50,11 +50,11 @@ function fixture(t) {
     assert.ifError(result.error);
     assert.ok(result.stdout, result.stderr);
     const report = JSON.parse(result.stdout);
-    const row = report.checks.find(item => item.id === 'skills-installed');
-    assert.ok(row, 'doctor omitted the skills-installed row');
+    const row = report.checks.find(item => item.id === id);
+    assert.ok(row, `doctor omitted the ${id} row`);
     assert.notEqual(row.skipped, true);
     if (!row.ok) {
-      assert.equal(result.status, 1, 'a failing skills row must fail --strict');
+      assert.equal(result.status, 1, `a failing ${id} row must fail --strict`);
       assert.ok(row.fix);
     }
     return row;
@@ -62,6 +62,35 @@ function fixture(t) {
   return { home, root, standalone, guided, inspect, guidedFile: path.join(home, '.aify', 'installed-skills.json'),
     standaloneFile: c => path.join(home, '.aify-comms', 'standalone-skill-placements', `${c}.json`) };
 }
+
+test('bridge-installed names runtime byte drift under the same installed marker', t => {
+  const f = fixture(t);
+  const source = path.join(repo, 'mcp', 'stdio');
+  const native = path.join(f.home, '.aify-comms');
+  const installed = path.join(native, 'mcp', 'stdio');
+  fs.cpSync(source, installed, { recursive: true, filter: file =>
+    !['node_modules', 'tests'].includes(path.relative(source, file).split(path.sep)[0]) });
+  for (const dir of ['node_modules', 'tests']) {
+    fs.mkdirSync(path.join(installed, dir));
+    fs.writeFileSync(path.join(installed, dir, 'installed-only.js'), 'excluded');
+  }
+  const sha = spawnSync('git', ['rev-parse', 'HEAD'], { cwd: repo, encoding: 'utf8' });
+  assert.equal(sha.status, 0, sha.stderr);
+  const marker = path.join(native, '.aify-version');
+  const stamp = `sha=${sha.stdout.trim()}\n`;
+  fs.writeFileSync(marker, stamp);
+  const initial = f.inspect('bridge-installed');
+  assert.equal(initial.ok, true, initial.detail);
+  const script = path.join(installed, 'claude-channel-plugin.mjs');
+  fs.appendFileSync(script, '\n// fixture drift\n');
+  const drift = f.inspect('bridge-installed');
+  assert.equal(drift.ok, false, 'installed bytes changed under the same marker');
+  assert.match(drift.detail, /claude-channel-plugin\.mjs/);
+  assert.doesNotMatch(drift.detail, /installed-only\.js/);
+  assert.equal(fs.readFileSync(marker, 'utf8'), stamp);
+  fs.copyFileSync(path.join(source, 'claude-channel-plugin.mjs'), script);
+  assert.equal(f.inspect('bridge-installed').ok, true, 'restoring the bytes clears the finding');
+});
 
 test('standalone Claude is current and incidental .codex does not enter the skills check', t => {
   const f = fixture(t);

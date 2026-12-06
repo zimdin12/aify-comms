@@ -55,6 +55,7 @@ import { checkSessionHandles } from "./session-handle-check.mjs";
 import { checkService } from "./service-check.mjs";
 import { portFate } from "./port-fate.mjs";
 import { checkExternalKeys } from "./external-keys-check.mjs";
+import { installedBridgeFilesVerdict } from "./doctor-bridge-files.mjs";
 import { installedSkillsVerdict } from "./doctor-skills-check.mjs";
 // Spawn CLAIMING is its own subject and its own module -- `comms_envs` asks the same question and
 // must not import the doctor to get an answer. See spawn-claimer.mjs for what that cost.
@@ -186,9 +187,9 @@ function checkNativeBridge() {
       "Re-run install.sh to stamp it.");
   }
   const sha = (readFileSync(marker, "utf8").match(/^sha=(\S+)/m) || [])[1] || "";
-  // N13: ask whether any commit since the marker TOUCHED the bridge, not merely whether the sha
-  // differs from HEAD — see bridgeInstallVerdict. The two `git log` calls are the only I/O; the
-  // verdict itself is pure and unit-tested.
+  const files = repo && sha ? installedBridgeFilesVerdict({ repo: repo.dir, installed: BRIDGE_DIR }) : null;
+  if (files && !files.ok) return add("bridge-installed", files.ok, files.code, files.detail, files.fix);
+  // Keep the installed version diagnostic separate from the byte comparison.
   const totalCommits = repo ? sh("git", ["rev-list", "--count", `${sha}..HEAD`], repo.dir) : "";
   const bridgeCommits = repo
     ? sh("git", ["rev-list", "--count", `${sha}..HEAD`, "--", "mcp/stdio",
@@ -203,7 +204,8 @@ function checkNativeBridge() {
     bridgeCommits: Number(bridgeCommits || 0),
     totalCommits: Number(totalCommits || 0),
   });
-  return add("bridge-installed", verdict.ok, verdict.code, verdict.detail, verdict.fix);
+  const detail = verdict.ok && files ? `${verdict.detail}. ${files.detail}` : verdict.detail;
+  return add("bridge-installed", verdict.ok, verdict.code, detail, verdict.fix);
 }
 
 

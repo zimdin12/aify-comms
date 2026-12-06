@@ -15,13 +15,13 @@
 // which excludes `service/tests` for exactly the same reason and was itself "found by the fix flagging
 // its OWN commit". The rule was never carried across to the bridge.
 //
-// Measured on the real repo: since the installed sha, 4 commits touched mcp/stdio and 3 carried
-// runtime files; e19ae974 touched only mcp/stdio/tests. With the exclusion the range counts 3, and
-// that commit ALONE counts 0 instead of 1.
+// Named commits on the current history pin both sides of the exclusion. Missing history in a
+// full clone must fail, so a rewrite cannot silently turn these checks off.
 
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { dirname, join } from "node:path";
+import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { BRIDGE_RUNTIME_EXCLUDE_PATHS } from "../doctor-predicates.js";
@@ -49,46 +49,32 @@ function bridgePathspec() {
   assert.ok(BRIDGE_RUNTIME_EXCLUDE_PATHS.length < 5, "the exclusion has widened past a reasoned few");
 }
 
-// ── against the real repository ────────────────────────────────────────────────────────────────
-{
-  // A commit that touched ONLY bridge tests. Named rather than searched: a search that found nothing
-  // would make this file pass while proving nothing, which is the failure mode it exists to catch.
-  const testOnly = "e19ae974";
-  let known = true;
-  try { git(["cat-file", "-e", `${testOnly}^{commit}`]); } catch { known = false; }
-
-  if (known) {
-    const withTests = Number(git(["rev-list", "--count", `${testOnly}^..${testOnly}`, "--", "mcp/stdio"]));
-    const without = Number(git(["rev-list", "--count", `${testOnly}^..${testOnly}`, "--", ...bridgePathspec()]));
-    assert.equal(withTests, 1, "the named commit no longer touches mcp/stdio; pick another");
-    assert.equal(
-      without, 0,
-      "a commit touching only mcp/stdio/tests still counts as a bridge change, so bridge-installed "
-      + "would still demand a fleet-reaping relaunch for it",
-    );
-  } else {
-    // A shallow clone or a rewritten history. Say so rather than passing silently.
-    console.error("  (skipped the real-repo check: commit e19ae974 is not in this history)");
+function hasCommit(revision) {
+  try {
+    git(["rev-parse", "--verify", "--quiet", `${revision}^{commit}`]);
+    return true;
+  } catch (error) {
+    if (error.status !== 1) throw error;
+    return false;
   }
 }
 
-// ── and the exclusion does not swallow real bridge changes ─────────────────────────────────────
-{
-  // The other direction, and the one that matters more: an exclusion that hid runtime edits would
-  // turn this check permanently green — a false green, the worse failure.
-  const runtimeCommit = "48bf9259";   // the AIFY_COMMS_AGENT_ROLE alias fix
-  let known = true;
-  try { git(["cat-file", "-e", `${runtimeCommit}^{commit}`]); } catch { known = false; }
-  if (known) {
-    const counted = Number(
-      git(["rev-list", "--count", `${runtimeCommit}^..${runtimeCommit}`, "--", ...bridgePathspec()]),
-    );
-    assert.equal(
-      counted, 1,
-      "a commit that changed bridge RUNTIME code is no longer counted; the exclusion is too wide and "
-      + "bridge-installed would report clean while the bridge on disk is stale",
-    );
-  }
+for (const [name, commit, expected] of [
+  ["bridge test-only commit is excluded", "feadc901ae563540afbd70d5aa2ecc628cee08ac", 0],
+  ["bridge runtime commit still counts", "97461baee326ec8df459096b728ba0f0008618f5", 1],
+]) {
+  test(name, t => {
+    const missing = [commit, `${commit}^`].find(revision => !hasCommit(revision));
+    if (missing) {
+      if (git(["rev-parse", "--is-shallow-repository"]) === "true") {
+        return t.skip(`shallow repository: ${missing} is not available`);
+      }
+      assert.fail(`full repository is missing bridge history witness ${missing}`);
+    }
+    const range = `${commit}^..${commit}`;
+    assert.equal(Number(git(["rev-list", "--count", range, "--", "mcp/stdio"])), 1,
+      `${commit} must touch mcp/stdio before filtering`);
+    assert.equal(Number(git(["rev-list", "--count", range, "--", ...bridgePathspec()])), expected,
+      `${commit} must ${expected ? "still count" : "be excluded"} after filtering bridge test paths`);
+  });
 }
-
-console.log("doctor-bridge-install-staleness.test.js: all assertions passed");

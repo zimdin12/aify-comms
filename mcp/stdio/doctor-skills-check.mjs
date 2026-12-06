@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { readInstalledSkillPlacements } from "aify-env/client/installed-skills";
+import { compareDoctorFileTrees, readDoctorFileTree } from "./doctor-file-tree.mjs";
 import { skillsInstallVerdict } from "./doctor-predicates.js";
 import { SERVICE_NAME } from "./service-name.mjs";
 import { StandaloneSkillReceipts } from "./standalone-skill-receipts.mjs";
@@ -31,46 +32,21 @@ function recordedSkills(repo, home) {
     path.relative(row.destination, other.destination) === "" && path.relative(row.source, other.source) === ""));
 }
 
-function checkDirectory(dir) {
-  const parent = path.dirname(dir);
-  if (parent !== dir && !checkDirectory(parent)) return false;
-  const info = fs.lstatSync(dir, { throwIfNoEntry: false });
-  if (info && !info.isDirectory()) throw new Error(`not a real directory: ${dir}`);
-  return Boolean(info);
-}
-
-function readTree(dir) {
-  if (!checkDirectory(dir)) return null;
-  const files = new Map();
-  function visit(base, prefix = "") {
-    for (const entry of fs.readdirSync(base).sort()) {
-      const file = path.join(base, entry), key = `${prefix}${entry}`, info = fs.lstatSync(file);
-      if (info.isDirectory()) visit(file, `${key}/`);
-      else if (info.isFile() && info.nlink === 1) files.set(key, fs.readFileSync(file));
-      else throw new Error(`not a regular unlinked skill entry: ${file}`);
-    }
-  }
-  visit(dir);
-  return files;
-}
-
 function compareSkills(targets) {
   const missing = [], differing = [];
   let total = 0;
   for (const { source, destination } of targets) {
-    const expected = readTree(source);
+    const expected = readDoctorFileTree(source);
     if (!expected?.has("SKILL.md")) throw new Error(`checkout has no regular SKILL.md at ${source}`);
     total += expected.size;
     let actual;
-    try { actual = readTree(destination); }
+    try { actual = readDoctorFileTree(destination); }
     catch { differing.push(destination); continue; }
     const root = path.dirname(destination), skill = path.basename(destination);
     const label = file => `${root}:${skill}/${file}`;
-    for (const [file, bytes] of expected) {
-      if (!actual?.has(file)) missing.push(label(file));
-      else if (!actual.get(file).equals(bytes)) differing.push(label(file));
-    }
-    for (const file of actual?.keys() ?? []) if (!expected.has(file)) differing.push(label(file));
+    const files = compareDoctorFileTrees(expected, actual);
+    missing.push(...files.missing.map(label));
+    differing.push(...files.changed.map(label), ...files.extra.map(label));
   }
   const dest = [...new Set(targets.map(row => path.dirname(row.destination)))].join(", ");
   return skillsInstallVerdict({ missing, differing, total, dest });
