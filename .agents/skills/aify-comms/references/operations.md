@@ -81,23 +81,15 @@ Report each state separately; later states do not follow from earlier ones:
 |---|---|
 | Sent | the send's message id; an ack names what was created, not what arrived |
 | Delivered | `comms_run_status` reads delivered for each distinct run; messages merged into one run are each checked too |
-| Stored as meant | `comms_inbox(agentId="<recipient>", messageId="<id>", peek=true)` shows its sender, `inReplyTo` and content |
+| Stored as meant | `comms_inbox(messageId="<id>", peek=true)` shows its sender, `inReplyTo` and content |
 | Acted on | the recipient's own reply or output: delivery is not action |
 
-## Install Or Update
+## Install or update
 
-After every install/update:
-
-1. Rerun the install command from the repo install doc.
-2. Relaunch the affected CLI wrapper or client.
-3. For resident/operator-open sessions only, re-register from the exact live session you want other agents to trigger, or launch with `--aify-agent <agentId>` so the wrapper registers it automatically. Dashboard-managed agents are registered by aify-env's aify-comms plugin and should not call `comms_register` from delivered runs.
-4. Confirm with `comms_agent_info(agentId="...")`.
-
-Wrapper auto mode:
-
-- Every `*-aify` wrapper bypasses its runtime's permission prompts by default (`claude --dangerously-skip-permissions`, Codex's bypass flag, `hermes --yolo`). `--safe` or `--no-auto` opts out for one launch.
-- `claude-aify --aify-agent <agentId> --resume <session-id>`, `codex-aify --aify-agent <agentId> ...`, and `hermes-aify --aify-agent <agentId> --resume <session-id>` auto-register live resident sessions.
-- Pi (`pi-aify`, `omp-aify`) is deprecated and `install.sh` no longer installs its wrapper.
+Follow the repo install guide, then relaunch the affected wrapper. `--aify-agent <id>` registers
+resident sessions; aify-env registers managed ones. Confirm with `comms_agent_info(agentId="...")`.
+Use `--safe` or `--no-auto` for one launch without the wrapper's default permission bypass.
+Pi is deprecated and no longer installed.
 
 ## Managed Runtime Policy
 
@@ -136,7 +128,7 @@ exist while its delivery owner is dead; prove both before calling the agent `onl
 ## CLI Ownership Transfer
 
 1. Open the exact native session through `claude-aify`, `codex-aify`, or `hermes-aify` with `--aify-agent <id>`; preserve the real native handle when resuming.
-2. Use manual `comms_register` only when the wrapper did not auto-register.
+2. If the wrapper did not register, repair that launch. Only stdio tools can register manually.
 3. Verify `sessionMode`, wake mode and status with `comms_agent_info`, and `sessionHandle` with `GET /api/v1/agents/<id>`.
 4. Switch managed/resident explicitly. Registration records a candidate; it must not silently displace a live managed owner.
 5. Use the agent's **Edit…** → *Native session handle* field only to repair a known native ID. Use **Reset** only when fresh context is intentional.
@@ -162,3 +154,16 @@ Pi and OpenCode have no resident delivery path; a plain presence registration do
 
 - If another agent is not triggerable, inspect `comms_agent_info(agentId="target")` first.
 - Codex path errors usually mean stale binding, wrong host path style, or stale bridge/app-server markers.
+
+## Stdio tools
+
+<!-- comms-transport: stdio -->
+Use these forms only if your MCP tool lists the caller argument. Use your own `from` or
+self `agentId` where required; keep the target arguments unchanged. Register only from the
+live, unregistered session you want to bind.
+
+```text
+comms_register(agentId="me", role="coder", cwd="/project")
+comms_inbox(agentId="me", messageId="message-id")
+comms_send(from="me", to="peer", type="response", inReplyTo="message-id", subject="Re: Work", body="Result")
+```

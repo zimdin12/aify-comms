@@ -64,12 +64,12 @@ const CEILINGS = {
   // a nested `claude` without your identity.
   // 12_720 -> 12_592 -> 12_578 on 2026-09-27 (0.7.5): the tool map lost the three tools the operator
   // removed, and the Compacting section names the native mode in place of the mode="internal" caveat.
-  "aify-comms/SKILL.md": 10_399,
+  "aify-comms/SKILL.md": 10_384,
   "aify-comms/references/building-software.md": 3_948,
   // 15_758 -> 15_819 on 2026-09-27 (0.7.5), a raise: the operator asked for native compaction, and
   // the compact bullet now describes two modes and when native is refused instead of one mode and a
   // refusal. Most of the new text is paid for by the dead `mode="internal"` sentence it replaces.
-  "aify-comms/references/leading-a-team.md": 15_907,
+  "aify-comms/references/leading-a-team.md": 15_898,
   // 11_598 -> 10_810 on 2026-09-25 (0.7.0): the bridge-era host section became aify-env's, Pi and
   // OpenCode are marked as they ship, and a duplicate of the main skill's registration rule went.
   // 9_286 -> 9_284 and 10_062 -> 10_059 on 2026-09-28: `shell` now says background WORK (hermes too), paid in-row.
@@ -77,10 +77,10 @@ const CEILINGS = {
   // claims table (sent / delivered / stored as meant / acted on), proposed by comms-fixturedeveloper, and the queued-run
   // cancel line for comms_run_interrupt. Part paid for by cutting three sentences that restated the Deployment
   // claims table's first line.
-  "aify-comms/references/operations.md": 9_662,  // 0.9.9: blocked names the usage limit, paid by a cut sentence
+  "aify-comms/references/operations.md": 9_453,  // #47: stdio examples paid for by trimming install guidance
   // 14_364 -> 14_348 on 2026-10-22: the channel's source is no longer one literal (the plugin route's is namespaced),
   // so the reply rule names an aify-comms channel event; the server's own instructions give the exact source.
-  "aify-comms/references/teamwork.md": 14_348,
+  "aify-comms/references/teamwork.md": 14_099,
   // 4_864 on 2026-08-30, measured. NEW FILE, so this is a first reading rather than a raise:
   // installing meant reading 1,227 lines of per-runtime guides and knowing which half applied
   // to the machine in front of you. Most of that is a question about the HOST, and
@@ -95,12 +95,12 @@ const CEILINGS = {
   // hermes name comms_restart instead of sending the agent to the dashboard. Paid for by the 8,647 characters cut
   // from the other skill files in the same commit (net -8,471).
   "aify-comms-debug/SKILL.md": 3_206,
-  "aify-comms-debug/references/codex.md": 5_259,
+  "aify-comms-debug/references/codex.md": 5_230,
   "aify-comms-debug/references/dashboard-console.md": 3_865,
-  "aify-comms-debug/references/dispatch-bridges.md": 5_903,
-  "aify-comms-debug/references/dispatch-delivery.md": 6_772,
-  "aify-comms-debug/references/dispatch-launch.md": 5_025,  // 0.9.11: the stdio bridge is gone for Claude and hermes, -3
-  "aify-comms-debug/references/hermes.md": 8_826,
+  "aify-comms-debug/references/dispatch-bridges.md": 5_764,
+  "aify-comms-debug/references/dispatch-delivery.md": 6_641,
+  "aify-comms-debug/references/dispatch-launch.md": 4_943,
+  "aify-comms-debug/references/hermes.md": 8_822,
   "aify-comms-debug/references/lifecycle.md": 6_448,  // 0.9.15: Stop is the kill, Hold/Release, Delete session; paid by trims, -1; 0.9.17 launch roots -6
   "aify-comms-debug/references/pi.md": 2_152,
   "aify-comms-debug/references/status-model.md": 6_915,  // #64: Claude Stop no longer reads the transcript, -72

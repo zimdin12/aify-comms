@@ -300,4 +300,7 @@ test("the pure pieces: seen ids are bounded, others' shape is unchanged, the ove
   assert.match(inboxUrl("http://x", "a/b"), /\/inbox\/a%2Fb\?.*peek=1/);
   const text = noticeText({ messages: [{ id: "m", from: "p", body: "b" }], total: 4, agentId: "me" });
   assert.match(text, /3 more unread/);
+  assert.match(text, /type="response".*inReplyTo/);
+  assert.doesNotMatch(text, /comms_send\(from=/);
+  assert.match(text, /Stdio only:.*from="me"/);
 });

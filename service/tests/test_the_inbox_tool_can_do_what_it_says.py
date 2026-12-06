@@ -23,12 +23,10 @@ transport-parity gate uses.
 
 from __future__ import annotations
 
-import re
 import unittest
 from pathlib import Path
 
-from service.tests.test_both_transports_declare_the_same_tool_surface import sse_tool_parameters
-from service.tests.tool_schemas import tool_parameters
+from service.tests.tool_schemas import published_tools, tool_parameters
 
 REPO = Path(__file__).resolve().parents[2]
 STDIO_INBOX = REPO / "mcp" / "stdio" / "inbox-tools.mjs"
@@ -36,25 +34,11 @@ SSE_INBOX = REPO / "service" / "sse" / "inbox_tools.py"
 
 
 def stdio_description() -> str:
-    """The second argument of `server.tool("comms_inbox", ...)` -- the text an agent receives."""
-    text = STDIO_INBOX.read_text(encoding="utf-8")
-    start = text.index('server.tool(\n    "comms_inbox"')
-    window = text[start:start + 1200]
-    # Everything between the tool name and the schema object is the description, as a run of
-    # concatenated string literals.
-    body = window[window.index('"comms_inbox"') + len('"comms_inbox"'):]
-    body = body[:body.index("\n    {")]
-    return " ".join(re.findall(r'"([^"]*)"', body))
+    return published_tools("stdio")["comms_inbox"]["description"]
 
 
 def sse_description() -> str:
-    """`comms_inbox`'s docstring, which is what FastMCP hands the model."""
-    text = SSE_INBOX.read_text(encoding="utf-8")
-    start = text.index("async def comms_inbox")
-    window = text[start:]
-    opening = window.index('"""')
-    closing = window.index('"""', opening + 3)
-    return window[opening + 3:closing]
+    return published_tools("http")["comms_inbox"]["description"]
 
 
 class TheInboxToolCanDoWhatItSaysTests(unittest.TestCase):
@@ -62,7 +46,7 @@ class TheInboxToolCanDoWhatItSaysTests(unittest.TestCase):
 
     def test_the_harvesters_see_a_real_tool(self):
         """POSITIVE CONTROL. Harvesters that returned nothing would make every assertion vacuous."""
-        stdio, sse = tool_parameters(), sse_tool_parameters()
+        stdio, sse = tool_parameters(), tool_parameters("http")
         self.assertIn("comms_inbox", stdio, "the stdio harvester did not find comms_inbox at all")
         self.assertIn("comms_inbox", sse, "the SSE harvester did not find comms_inbox at all")
         self.assertIn("mode", stdio["comms_inbox"], "the stdio harvester missed a parameter that is there")
@@ -71,7 +55,7 @@ class TheInboxToolCanDoWhatItSaysTests(unittest.TestCase):
     def test_the_harvesters_exclude_something_absent(self):
         """NEGATIVE CONTROL, paired with the above."""
         self.assertNotIn("zzNoSuchParam", tool_parameters().get("comms_inbox", set()))
-        self.assertNotIn("zzNoSuchParam", sse_tool_parameters().get("comms_inbox", set()))
+        self.assertNotIn("zzNoSuchParam", tool_parameters("http").get("comms_inbox", set()))
 
     def test_the_descriptions_are_actually_read(self):
         """POSITIVE CONTROL on the description readers, which are the fiddliest part of this file."""
@@ -83,7 +67,7 @@ class TheInboxToolCanDoWhatItSaysTests(unittest.TestCase):
 
     def test_both_transports_expose_peek(self):
         """The capability existed in the route and no tool could reach it."""
-        for name, params in (("stdio", tool_parameters()), ("sse", sse_tool_parameters())):
+        for name, params in (("stdio", tool_parameters()), ("sse", tool_parameters("http"))):
             self.assertIn(
                 "peek", params.get("comms_inbox", set()),
                 f"{name}'s comms_inbox cannot ask for a non-consuming read, so an agent that wants "

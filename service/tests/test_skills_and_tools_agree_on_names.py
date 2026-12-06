@@ -1,158 +1,75 @@
-"""Every tool a skill names is registered, and every registered tool is named somewhere.
-
-WHY THIS ONE IS WORTH A GATE, when most documentation drift is not: a SKILL.md is not read on demand.
-The files load into every agent's context every session, so a tool name that has been renamed is not a
-stale doc somebody finds later — it is an instruction, in front of every agent, on every turn, to call
-something that does not exist. The agent tries it, gets an error, and improvises.
-
-Measured 2026-08-25 before this existed: 36 tools registered across the bridge, 36 comms_* names
-mentioned across 34 skill files, and zero mismatches in either direction. So this is not fixing a
-break; it is holding a state that is currently correct and has nothing else keeping it that way.
-`test_skills_name_real_things.py` checks the FILES a skill points at, not the tool names it teaches.
-
-BOTH DIRECTIONS, because they fail differently:
-
-  * a skill naming an unregistered tool sends every agent at a dead call;
-  * a registered tool named in no skill is invisible — agents cannot use what they were never told
-    about, and nothing anywhere reports that as a fault.
-"""
-from __future__ import annotations
+"""The calls agents are taught must match what their MCP server publishes."""
 
 import re
-import unittest
 from pathlib import Path
 
-from service.tests.tool_schemas import tool_parameters
+from service.tests.tool_schemas import published_tools
 
 ROOT = Path(__file__).resolve().parents[2]
-BRIDGE = ROOT / "mcp" / "stdio"
-
-TOOL_NAME = re.compile(r"""server\.tool\(\s*["']([a-z0-9_]+)["']""")
-SKILL_MENTION = re.compile(r"\b(comms_[a-z0-9_]+)\b")
-
-#: A skill writes a call as `comms_send(to="x", type="info")`. Only the keyword names matter here.
-SKILL_CALL = re.compile(r"\b(comms_[a-z0-9_]+)\(([^)]*)\)")
-KWARG = re.compile(r"([A-Za-z_][A-Za-z0-9_]*)\s*=")
+SKILL_MENTION = re.compile(r"\bcomms_[a-z0-9_]+\b")
+# Complete keyword examples can wrap across lines and have punctuation inside quoted subjects.
+_QUOTED = r'''"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*' '''.strip()
+SKILL_CALL = re.compile(rf"\b(comms_[a-z0-9_]+)\(((?:{_QUOTED}|[^()\"'])*?)\)")
+KWARG = re.compile(r"(?:^|,)\s*([A-Za-z_][A-Za-z0-9_]*)\s*=")
+SCOPE = re.compile(r"^<!-- comms-transport: (\w+) -->\s*$", re.MULTILINE)
 
 
-#: `tool_parameters` moved to `service/tests/tool_schemas.py` on 2026-08-29 so the
-#: transport-parity gate could ask the same question without writing a second reader of the
-#: same zod schemas. Imported at the top of this file; nothing re-exports it from here.
-def registered_tools() -> set[str]:
-    """What the bridge actually hands to an MCP client."""
-    names: set[str] = set()
-    for path in list(BRIDGE.glob("*.mjs")) + list(BRIDGE.glob("*.js")):
-        names |= set(TOOL_NAME.findall(path.read_text(encoding="utf-8", errors="replace")))
-    return names
+def skill_files():
+    return sorted(path for mirror in (".agents", ".claude") for path in ROOT.glob(f"{mirror}/skills/**/*.md"))
 
 
-def skill_parameters() -> dict[str, dict[str, set[str]]]:
-    """tool name -> parameter -> the skill files that write it."""
-    found: dict[str, dict[str, set[str]]] = {}
-    for path in skill_files():
-        for number, line in enumerate(path.read_text(encoding="utf-8", errors="replace").splitlines(), 1):
-            for call in SKILL_CALL.finditer(line):
-                for kwarg in KWARG.findall(call.group(2)):
-                    where = f"{path.relative_to(ROOT)}:{number}"
-                    found.setdefault(call.group(1), {}).setdefault(kwarg, set()).add(where)
-    return found
+def skill_calls(text):
+    transport, start = "http", 0
+    for marker in [*SCOPE.finditer(text), None]:
+        end = marker.start() if marker else len(text)
+        for call in SKILL_CALL.finditer(text, start, end):
+            args = re.sub(_QUOTED, '""', call.group(2))
+            yield transport, call.group(1), set(KWARG.findall(args)), text.count("\n", 0, call.start()) + 1
+        if marker:
+            transport, start = marker[1], marker.end()
 
 
-def skill_files() -> list[Path]:
-    return sorted(
-        list(ROOT.glob(".claude/skills/**/*.md")) + list(ROOT.glob(".agents/skills/**/*.md")),
-    )
+def violations(call, schemas):
+    _, name, args, _ = call
+    if name not in schemas:
+        return [f"unknown tool {name}"]
+    schema = schemas[name]["inputSchema"]
+    return ([f"undeclared {k}" for k in sorted(args - schema.get("properties", {}).keys())]
+            + [f"missing {k}" for k in sorted(set(schema.get("required", ())) - args)])
 
 
-def mentioned_tools() -> dict[str, set[str]]:
-    """Every comms_* name any skill teaches, and which files teach it."""
-    found: dict[str, set[str]] = {}
-    for path in skill_files():
-        for name in set(SKILL_MENTION.findall(path.read_text(encoding="utf-8", errors="replace"))):
-            found.setdefault(name, set()).add(str(path.relative_to(ROOT)))
-    return found
+def test_examples_use_published_parameters_for_their_transport():
+    files = skill_files()
+    schemas = {side: published_tools(side) for side in ("http", "stdio")}
+    seen, errors = set(), []
+    assert len(files) > 10
+    for file in files:
+        for call in skill_calls(file.read_text(encoding="utf-8")):
+            side, name, args, line = call
+            assert side in schemas, f"unknown skill transport {side} ({file.relative_to(ROOT)}:{line})"
+            if name == "comms_send" and "body" in args:
+                seen.add(side)
+            for problem in violations(call, schemas[side]):
+                errors.append(f"{file.relative_to(ROOT)}:{line}: {side} {name}: {problem}")
+    assert not errors, "\n" + "\n".join(errors)
+    assert seen == schemas.keys(), "missing a real send example for one transport"
 
 
-class SkillsAndToolsAgreeOnNames(unittest.TestCase):
-    def test_the_scan_finds_both_sides(self):
-        """The control. Two empty sets agree perfectly, and an assertion over them proves nothing —
-        which is exactly how a renamed registration pattern would turn this file green and blind."""
-        self.assertGreater(len(registered_tools()), 20, "the tool scan found almost nothing")
-        self.assertGreater(len(skill_files()), 10, "the skill scan found almost no files")
-        self.assertIn("comms_send", registered_tools(), "the scan missed a tool that certainly exists")
-        self.assertIn("comms_send", mentioned_tools(), "the scan missed a skill mention that exists")
-
-    def test_the_scan_can_say_no(self):
-        """The other control. A matcher that matched everything would also pass the two tests below."""
-        self.assertNotIn("comms_zzz_not_a_tool", registered_tools())
-        self.assertNotIn("comms_zzz_not_a_tool", mentioned_tools())
-
-    def test_the_parameter_scans_find_both_sides(self):
-        """The control for the parameter half. A schema reader that parsed nothing, or a call reader
-        that matched nothing, would make the comparison below pass having read one side or neither."""
-        schemas = tool_parameters()
-        self.assertGreater(len(schemas), 20, "no tool schema was parsed")
-        self.assertIn("to", schemas.get("comms_send", set()), "comms_send\'s own parameters are missing")
-        self.assertEqual(schemas.get("comms_agents"), set(),
-                         "comms_agents takes no parameters; a reader claiming otherwise is over-matching")
-        written = skill_parameters()
-        self.assertGreaterEqual(len(written), 5, "no parameterised call was found in any skill")
-        self.assertIn("to", written.get("comms_send", {}), "a call every skill writes was not read")
-
-    def test_the_parameter_scan_can_say_no(self):
-        """The other control: an invented parameter must be absent from both sides."""
-        self.assertNotIn("aifyNotAParam", tool_parameters().get("comms_send", set()))
-        self.assertNotIn("aifyNotAParam", skill_parameters().get("comms_send", {}))
-
-    def test_no_skill_teaches_a_parameter_the_tool_does_not_take(self):
-        """The gate itself.
-
-        A tool whose schema could not be parsed is SKIPPED rather than treated as taking nothing --
-        an unparsed schema is no evidence, and reporting every one of its parameters as wrong would
-        bury a real finding in noise. `test_the_parameter_scans_find_both_sides` is what stops that
-        skip from swallowing the whole gate.
-        """
-        schemas = tool_parameters()
-        wrong: dict[str, set[str]] = {}
-        for tool, params in skill_parameters().items():
-            declared = schemas.get(tool)
-            if declared is None:
-                continue
-            for param, where in params.items():
-                if param not in declared:
-                    wrong.setdefault(f"{tool}({param}=...)", set()).update(where)
-        self.assertEqual(
-            wrong, {},
-            "these parameters are taught to every agent on every turn and the tool does not take "
-            "them: " + "; ".join(
-                f"{call} (in {', '.join(sorted(files))})" for call, files in sorted(wrong.items())
-            ),
-        )
-
-    def test_no_skill_teaches_a_tool_that_does_not_exist(self):
-        registered = registered_tools()
-        ghosts = {
-            name: sorted(files) for name, files in mentioned_tools().items()
-            if name not in registered
-        }
-        self.assertEqual(
-            ghosts, {},
-            "these tool names are taught to every agent on every turn and are not registered: "
-            + "; ".join(f"{n} (in {', '.join(f)})" for n, f in sorted(ghosts.items())),
-        )
-
-    def test_no_registered_tool_is_left_undocumented(self):
-        """A tool no skill mentions is one agents were never told about.
-
-        If a tool is deliberately internal, that is a decision — say so in a skill, or say so here.
-        Adding a name to a silent exemption list to clear this test is the move the gate exists to
-        catch, which is why there is no exemption list to add it to."""
-        undocumented = sorted(registered_tools() - set(mentioned_tools()))
-        self.assertEqual(
-            undocumented, [],
-            "registered but taught nowhere, so no agent knows it exists: " + ", ".join(undocumented),
-        )
+def test_every_tool_mentioned_in_skills_is_published_and_every_tool_is_taught():
+    http, stdio = published_tools("http"), published_tools("stdio")
+    declared = http.keys() | stdio.keys()
+    named = {name for path in skill_files() for name in SKILL_MENTION.findall(path.read_text(encoding="utf-8"))}
+    assert len(declared) >= 30 and "comms_send" in named
+    assert named == declared, f"unregistered mentions: {named - declared}; not taught: {declared - named}"
 
 
-if __name__ == "__main__":
-    unittest.main()
+def test_the_example_gate_detects_wrong_caller_arguments():
+    valid = 'comms_send(to="peer", type="info", subject="A ) and, equals=value",\n body="answer")'
+    wrong_http = valid.replace('to=', 'from="me", to=', 1)
+    http, stdio = published_tools("http"), published_tools("stdio")
+    scope = '<!-- comms-transport: stdio -->\n'
+    examples = list(skill_calls(valid + "\n" + wrong_http + "\n" + scope + valid + "\n" + wrong_http))
+    assert [side for side, *_ in examples] == ["http", "http", "stdio", "stdio"]
+    assert [violations(call, {"http": http, "stdio": stdio}[call[0]]) for call in examples] == [
+        [], ["undeclared from"], ["missing from"], [],
+    ]

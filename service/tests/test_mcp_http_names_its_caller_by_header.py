@@ -10,12 +10,14 @@ import asyncio
 import importlib.util
 import json
 from pathlib import Path
+from unittest.mock import AsyncMock, patch
 
 import httpx
 import pytest
 from fastapi import FastAPI
 from mcp.server.fastmcp import Context
 
+from service.sse import agent_tools
 from service.sse.caller import caller_id
 
 SSE_SERVER = Path(__file__).resolve().parents[2] / "mcp" / "sse_server.py"
@@ -38,8 +40,8 @@ async def _call(module, payload, headers):
     return response
 
 
-def _tool_call(name):
-    return {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": name, "arguments": {}}}
+def _tool_call(name, args=None):
+    return {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": name, "arguments": args or {}}}
 
 
 @pytest.fixture
@@ -89,3 +91,31 @@ def test_the_comms_tools_are_listed(transport):
     assert response.status_code == 200, response.text
     names = {tool["name"] for tool in json.loads(response.text)["result"]["tools"]}
     assert {"comms_send", "comms_inbox", "test_whoami"} <= names, sorted(names)
+
+
+def test_register_forwards_description_to_the_header_callers_profile(transport):
+    api = AsyncMock(return_value={"agentId": "agent-a", "role": "reviewer"})
+    with patch.object(agent_tools, "call", api):
+        response = asyncio.run(_call(transport, _tool_call("comms_register", {
+            "role": "reviewer", "description": "Reviews changes",
+        }), {"x-aify-agent-id": "agent-a"}))
+    assert _text(response)[0] is False, response.text
+    api.assert_awaited_once_with("PATCH", "/agents/agent-a/profile", {
+        "role": "reviewer", "name": "", "description": "Reviews changes",
+    })
+
+
+@pytest.mark.parametrize("headers", [{}, {"x-aify-agent-id": "agent-a"}])
+def test_a_body_actor_cannot_choose_whose_profile_changes(transport, headers):
+    api = AsyncMock(return_value={"agentId": "agent-a", "role": "reviewer"})
+    with patch.object(agent_tools, "call", api):
+        response = asyncio.run(_call(transport, _tool_call("comms_register", {
+            "role": "reviewer", "agentId": "agent-b",
+        }), headers))
+    if headers:
+        assert _text(response)[0] is False, response.text
+        api.assert_awaited_once_with("PATCH", "/agents/agent-a/profile", {"role": "reviewer", "name": ""})
+    else:
+        error, text = _text(response)
+        assert error and "x-aify-agent-id" in text
+        api.assert_not_awaited()

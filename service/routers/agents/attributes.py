@@ -85,13 +85,17 @@ async def update_agent(agent_id: str, req: AgentStatusUpdate, request: Request):
 
 
 
+def _validate_description(description: str | None) -> None:
+    if description is not None and len(description) > 2000:
+        raise HTTPException(400, "description must be 2000 chars or fewer")
+
+
 @router.patch("/agents/{agent_id}/description")
 async def update_agent_description(agent_id: str, req: AgentDescribeRequest, request: Request):
     """Update an agent's team-facing description without re-registering."""
     validate_name(agent_id, "agent ID")
     description = str(req.description or "")
-    if len(description) > 2000:
-        raise HTTPException(400, "description must be 2000 chars or fewer")
+    _validate_description(description)
     db = await get_db()
     try:
         cursor = await db.execute("SELECT id FROM agents WHERE id = ?", (agent_id,))
@@ -113,24 +117,30 @@ async def update_agent_description(agent_id: str, req: AgentDescribeRequest, req
 
 @router.patch("/agents/{agent_id}/profile")
 async def update_agent_profile(agent_id: str, req: AgentProfileUpdate, request: Request):
-    """Change an agent's role and name, and nothing its host registered: a registration is a full refresh
-    of runtime, session, config and capabilities, and a caller without the host's facts would clear them."""
+    """Change an agent's profile without refreshing the runtime, session or capabilities its host recorded."""
     validate_name(agent_id, "agent ID")
     role = req.role.strip()
     if not role:
         raise HTTPException(422, "role must not be empty")
+    _validate_description(req.description)
     db = await get_db()
     try:
         row = await (await db.execute("SELECT name FROM agents WHERE id = ?", (agent_id,))).fetchone()
         if not row:
             raise HTTPException(404, f"Agent '{agent_id}' not found")
         name = (req.name or "").strip() or row["name"]
-        await db.execute("UPDATE agents SET role = ?, name = ? WHERE id = ?", (role, name, agent_id))
+        await db.execute(
+            "UPDATE agents SET role = ?, name = ?, description = COALESCE(?, description) WHERE id = ?",
+            (role, name, req.description, agent_id),
+        )
         await db.commit()
+        profile = {"agentId": agent_id, "role": role, "name": name}
         ws = await _get_ws(request)
         if ws:
-            await ws.broadcast("agent_profile_updated", {"agentId": agent_id, "role": role, "name": name})
-        return {"ok": True, "agentId": agent_id, "role": role, "name": name}
+            await ws.broadcast("agent_profile_updated", profile)
+            if req.description is not None:
+                await ws.broadcast("agent_description_updated", {"agentId": agent_id, "description": req.description})
+        return {"ok": True, **profile}
     finally:
         await db.close()
 

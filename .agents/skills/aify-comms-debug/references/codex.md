@@ -24,8 +24,7 @@ Managed Codex uses `~/.local/state/aify-comms/managed-codex-home`; a resident us
 - **Missing rollout (`no rollout found`):** managed Codex imports it from the other homes and
   retries once; the run log says `Resumed imported Codex thread ...`.
 - **Corrupt or oversized rollout** (`Message too long ... > 16777216`): restart fails loudly rather
-  than dropping memory. Only a Reset (`comms_restart(agentId, freshContext=true)`, dashboard **Sessions → Reset**)
-  starts a new thread.
+  than dropping memory. Only **Sessions → Reset** starts a new thread.
 
 If the raw error persists, the running bridge predates the classifier (`detectCodexResumeFailure`).
 Run `aify-comms doctor`; with `bridge-installed` red, re-run `bash install.sh --client codex`; with
@@ -42,8 +41,9 @@ want its visible TUI bound again.
 2. Move that agent's poisoned rollout aside, and delete its marker in
    `~/.local/state/aify-comms/runtime-markers/` (`codex-<cwd-hash>-<pid>.json`).
 3. `cd` into the project and launch `codex-aify --aify-agent <id>`.
-4. Re-register from that session with the live app-server:
+4. Re-register from that stdio session with the live app-server:
 
+<!-- comms-transport: stdio -->
 ```
 comms_register(agentId="<id>", role="coder", runtime="codex", cwd="C:/your/exact/project",
   appServerUrl="$AIFY_CODEX_APP_SERVER_URL")

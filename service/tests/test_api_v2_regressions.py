@@ -8654,9 +8654,10 @@ class ApiV2RegressionTests(FastApiTestCase):
         self.assertEqual(reminder["from_agent"], "lead")
         self.assertEqual(reminder["to_agent"], "coder")
         self.assertIn("Reminder: reply overdue", reminder["subject"])
-        self.assertIn('comms_inbox(agentId="coder"', reminder["body"])
+        self.assertIn(f'comms_inbox(messageId="{created["messageId"]}")', reminder["body"])
         self.assertIn(f'inReplyTo="{created["messageId"]}"', reminder["body"])
-        self.assertIn('comms_send(from="coder", to="lead", type="response"', reminder["body"])
+        self.assertIn('comms_send(to="lead", type="response"', reminder["body"])
+        self.assertIn('Stdio: add from="coder"', reminder["body"])
         self.assertEqual(reminder["dispatch_requested"], 1)
 
         event = self._fetchone("SELECT event_type, body FROM dispatch_events WHERE run_id = ? AND event_type = 'reply_reminder'", (run_id,))

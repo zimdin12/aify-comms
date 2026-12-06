@@ -50,7 +50,7 @@ const CEILINGS = {
   comms_channel_send: 497,
   // 697 -> 692 in 0.7.5: the whole-hub `all` target is gone; the sentence naming it now says what
   // the three remaining targets reach without an agentId.
-  comms_clear: 692,
+  comms_clear: 506,  // #47: both transports publish the same hub-wide warning
   // 1006 -> 881 in 0.7.5: the native mode added and each handoff-only field marked, in fewer
   // characters than the one-working-mode text it replaced.
   comms_compact: 881,

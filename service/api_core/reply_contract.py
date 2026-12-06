@@ -210,7 +210,7 @@ def _contract_reminder_body(row, *, full: bool = True) -> str:
     # input (no `max_length` on the model, no zod max on the tool).
     quoted_subject = _quote_untrusted_subject(subject, 240)
     read_hint = (
-        f'comms_inbox(agentId="{target}", messageId="{message_id}")'
+        f'comms_inbox(messageId="{message_id}") (stdio: add agentId="{target}")'
         if message_id
         else f'comms_run_status(runId="{row["id"]}")'
     )
@@ -230,15 +230,17 @@ def _contract_reminder_body(row, *, full: bool = True) -> str:
     # be linked by the matcher. Such a run is closed by the reconcile completed-without-reply path,
     # not by threading. Say so plainly rather than implying an anchor exists.
     reply_hint = (
-        f'comms_send(from="{target}", to="{sender}", type="response", inReplyTo="{message_id}", '
+        f'comms_send(to="{sender}", type="response", inReplyTo="{message_id}", '
         f'subject={_quote_untrusted_subject(f"Re: {subject}", 240)}, body="<answer, blocker, or result>")'
         if message_id and sender
         else (
-            f'comms_send(from="{target}", to="{sender or "dashboard"}", type="response", '
+            f'comms_send(to="{sender or "dashboard"}", type="response", '
             f'subject={_quote_untrusted_subject(f"Re: {subject}", 240)}, body="<answer, blocker, or result>") '
             f'(operator-initiated — no source message to thread to)'
         )
     )
+    # The notice can reach either transport. HTTP knows its caller; stdio asks for it.
+    reply_hint = f'Stdio: add from="{target}". {reply_hint}'
     if not full:
         # LIGHT reminder (operator decision 2026-07-02): one line — the owed
         # message id + subject + the same comms_send/inReplyTo wiring the full

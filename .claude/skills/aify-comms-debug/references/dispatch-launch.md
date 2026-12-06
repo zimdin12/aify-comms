@@ -49,8 +49,7 @@ rapid restart kills the attempt still booting.
 **Cause.** Another Claude process still holds that session: a duplicate tab, or a headless child
 left by a crash. Nothing clears this automatically.
 
-**Fix.** Close the holder, or Reset (`comms_restart(agentId, freshContext=true)`) when
-you accept losing that native Claude memory. To find the holder on Windows (replace the id):
+**Fix.** Close the holder, or Reset if you accept losing the native context. On Windows:
 
 ```powershell
 Get-CimInstance Win32_Process |
@@ -81,7 +80,7 @@ from a different copy.
    `bridge-current` names live bridges on old code.
 2. Relaunch only your own agents, keeping their conversations:
    `<runtime>-aify --aify-agent <id> --resume <handle>`.
-3. Restart managed agents one at a time with `comms_restart(agentId)` (dashboard Sessions → Restart).
+3. Restart managed agents one at a time with `comms_restart(agentId="target")` (dashboard Sessions → Restart).
 
 Process patterns (`claude-channel.js`, `claude-aify`) match every agent here, including your own
 session and aify-env's managed workers, so stop processes by id, never by pattern.

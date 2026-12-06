@@ -161,7 +161,7 @@ export function registerChannelTools(server, z) {
     // The warning below lived HERE as a code comment, where no agent could read it, while the SSE
     // transport carried it in its description. Same endpoint, same destruction, and which warning an
     // agent received depended only on how it happened to be connected.
-    "DESTRUCTIVE. Deletes a channel YOU created, its membership and EVERY message posted to it, shared history for every member. There is no undo. To stop receiving a channel, LEAVE it: deleting ends it for everybody. Only the creator may delete it.",
+    "DESTRUCTIVE. Deletes a channel YOU created, its membership and EVERY message posted to it, shared history for every member. There is no undo. To stop receiving a channel, LEAVE it: deleting ends it for everybody.",
     {
       channel: z.string().describe("Channel name to delete"),
       from: z.string().describe("Your agent ID — must be the channel's creator"),

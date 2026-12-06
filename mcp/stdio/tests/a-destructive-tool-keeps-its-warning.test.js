@@ -59,7 +59,7 @@ const REQUIRED = {
     "DESTRUCTIVE AND IRREVERSIBLE",
     "WHOLE hub",
     "no undo",
-    "the only safety is this sentence",
+    "no confirmation",
   ],
   comms_remove_agent: ["DESTRUCTIVE"],
   comms_channel_delete: ["no undo", "ends it for everybody"],
@@ -95,7 +95,7 @@ test("EVERY DESTRUCTIVE TOOL STILL CARRIES ITS WARNING", () => {
     }
     if (!Array.isArray(phrases)) continue;   // accounted for by the test named in the map
     for (const phrase of phrases) {
-      if (!entry.description.includes(phrase)) missing.push(`${name} (${entry.file}): lost "${phrase}"`);
+      if (!entry.description.toLowerCase().includes(phrase.toLowerCase())) missing.push(`${name} (${entry.file}): lost "${phrase}"`);
     }
   }
   assert.deepEqual(

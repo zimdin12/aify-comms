@@ -170,13 +170,9 @@ Delegation, reinforcement, getting unstuck, and the manager's operational levers
 **Use one human-facing surface per interaction**, inferred from where the request arrived. An
 explicit "talk in comms" / "talk in terminal" overrides that until the user changes it.
 
-- Arrived as an aify-comms `<channel ...>` event → reply with
-  `comms_send(type="response", inReplyTo="<message id>", ...)`, because the sender is waiting on the
-  threaded reply, not watching your terminal.
-- Typed directly into your CLI (operator at your keyboard) → reply in the CLI. Do not `comms_send`
-  back unless they asked for a dashboard update.
-- A dashboard-managed run with `inReplyTo` in its metadata → `comms_send(type="response",
-  inReplyTo="<message id>", to="dashboard")`; that closes the run and threads into chat.
+- For an aify-comms `<channel ...>` event, send the sender a `response` with the original `inReplyTo`.
+- For input typed into your CLI, reply there unless they asked for a dashboard update.
+- If a dashboard-managed run carries `inReplyTo`, send a `response` to `dashboard` with that ID.
 - Agent-to-agent is the same rule: B replies to A with `inReplyTo` = A's message id.
 
 The dashboard user is the operator. When they ask "what happened", read messages, runs and contracts

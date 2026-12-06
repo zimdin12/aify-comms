@@ -65,10 +65,8 @@ curl -s -H "X-API-Key: $AIFY_API_KEY" http://127.0.0.1:8800/api/v1/agents/YOUR-A
   `<id>.jsonl` is stale.
 
 **Fix.** `session-handle-heartbeat.js` corrects a stored handle from the runtime within a heartbeat
-tick, so re-read after a minute. To force it now, re-register from inside the live session with an
-empty handle and let discovery fill it:
-`comms_register(agentId="...", role="...", runtime="...", cwd="...", sessionHandle="")`.
-If you know the right handle, the agent's **Edit…** → *Native session handle* field writes it.
+tick; re-read after a minute. Relaunch through the wrapper if registration is stale. If you have
+confirmed the right handle, use the agent's **Edit…** → *Native session handle* field.
 
 ## Who may claim wrapper-backed channel work
 

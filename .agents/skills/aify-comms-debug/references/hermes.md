@@ -95,8 +95,8 @@ socket. Reproduce by hand:
 should come up within seconds.
 
 **Recovery [host].** `hermes update` from a non-admin terminal, then `bash install.sh --client hermes`
-(an update deletes the web bundle `--skip-build` needs). Confirm the command above, then restart
-each worker with `comms_restart(agentId)`.
+(an update deletes the bundle `--skip-build` needs). Confirm it works, then restart each
+worker with `comms_restart(agentId="target")`.
 
 ## `hermes mcp test` works, but the live turn has no aify tools
 

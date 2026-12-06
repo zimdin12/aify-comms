@@ -226,6 +226,7 @@ class AgentDescribeRequest(BaseModel):
 class AgentProfileUpdate(BaseModel):
     role: str
     name: Optional[str] = None
+    description: Optional[str] = None
 
 
 class AgentFavoriteUpdate(BaseModel):

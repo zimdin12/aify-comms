@@ -12,7 +12,7 @@ finance, or any work split across people who cannot see each other's desks.
 ## Manager Discipline
 
 - **A `[NOT DELIVERED]` bounce means nothing claimed the run: the worker is deaf or never started.**
-  Read `comms_console_tail`, then `comms_restart(agentId)` (a resident is relaunched from its own
+  Read `comms_console_tail`, then `comms_restart(agentId="target")` (a resident is relaunched from its own
   terminal), confirm the runtime banner, then resend once. Several bounces at once usually share one
   cause a human must clear (an aify-env restart, a runtime update): tell the operator once.
 - **Stuck? Peek before you re-spawn or remind.** When an agent looks stalled or owes an overdue reply, read what it is actually doing first — `comms_console_tail(agentId="...")` for a managed agent, or a focused `[STATUS]` probe for a resident — BEFORE you re-spawn it or fire a reminder. The console reveals mid-build vs waiting-at-a-prompt vs looping vs errored; reach for it as the reflex, not the filesystem.
@@ -51,7 +51,7 @@ finance, or any work split across people who cannot see each other's desks.
 - `comms_console_input` success means the input was queued: not written, not acted on (5 writes reported success on a draft that never submitted). Send one attempt, re-read `comms_console_tail`, then escalate; an ordinary `comms_send` is what woke those agents.
 - **Console tools are managed-only.** Resident agents have no aify-owned console, so `comms_console_tail`/`comms_console_input` report "no live console." For a resident agent your levers are `comms_send` (ask for a `[STATUS]` with evidence) and the dashboard; **Switch to managed** if you need a console to peek into.
 - If a worker replies with repeated vague status, demand `[REVIEW]` or `[HOLD]` with evidence.
-- If context is noisy, compact another managed agent: `comms_compact(from="<your-id>", targetAgentId="other")`.
+- If context is noisy, compact another managed agent: `comms_compact(targetAgentId="other")`.
   - `mode="native"` types its runtime's `/compact` (hermes `/compress`) into its console; it keeps its session. Refused unless it is managed and idle at its prompt: typed mid-turn it queues, over a dialog it answers it. Success means QUEUED.
   - `mode="handoff"` (default) starts a fresh session told its old session id, transcript location, and to read its last `recentMessages` (10) with `comms_inbox`. Same agent ID unless `newAgentId`. On the dashboard, **Compact** offers both and keeps the same
   agent identity; **Continue as** deliberately creates a separate one.

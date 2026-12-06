@@ -138,8 +138,8 @@ export function queuedCueText({ named, queuedTotal, unreadTotal, agentId }) {
     : "None is named here: the newer ones joined runs already named, or order before one.";
   return `aify-comms: ${queuedTotal} unread message(s) are queued for this session's channel and arrive as channel ` +
     `events, so their bodies are not repeated here (${unreadTotal} unread in this agent's whole inbox). ${which}\n` +
-    `comms_inbox(agentId="${agentId}") lists every unread message, these included; ` +
-    `comms_inbox(agentId="${agentId}", messageId="<id>") reads one.`;
+    `comms_inbox() lists unread messages; comms_inbox(messageId="<id>") reads one. ` +
+    `Stdio only: add agentId="${agentId}".`;
 }
 
 export function unseen(messages, seenIds) {
@@ -151,11 +151,11 @@ export function rememberSeen(seenIds, messages) {
   return [...seenIds, ...messages.map((m) => m.id)].slice(-SEEN_LIMIT);
 }
 
-function formatMessage(m, agentId) {
+function formatMessage(m) {
   const priority = m.priority && m.priority !== "normal" ? ` [${String(m.priority).toUpperCase()}]` : "";
   let body = String(m.body || "").trim();
   if (body.length > MAX_BODY) {
-    body = `${body.slice(0, MAX_BODY)}\n...[truncated; call comms_inbox(agentId="${agentId}", messageId="${m.id}") for the full body]`;
+    body = `${body.slice(0, MAX_BODY)}\n...[truncated; read messageId="${m.id}" with comms_inbox]`;
   }
   return [
     `=== Message from ${m.from}${priority} ===`,
@@ -177,9 +177,10 @@ export function noticeText({ messages, total, agentId }) {
   const more = total > messages.length
     ? `\n\n...and ${total - messages.length} more unread (call comms_inbox to see them).`
     : "";
-  return `${SAFETY_HEADER}\n\n${header}\n\n${messages.map((m) => formatMessage(m, agentId)).join("\n\n")}${more}` +
-    `\n\nThese stay unread until you read them with comms_inbox or reply to them. When one owes a reply, reply via comms_send(from="${agentId}", ` +
-    `to="<from-agent>", type="response", inReplyTo="<message-id>", ...) so the originator's run threads correctly.`;
+  return `${SAFETY_HEADER}\n\n${header}\n\n${messages.map(formatMessage).join("\n\n")}${more}` +
+    `\n\nThese stay unread until you read them with comms_inbox or reply. When a reply is owed, ` +
+    `use comms_send to the sender with type="response" and inReplyTo set to the message ID. ` +
+    `Stdio only: use agentId="${agentId}" to read and from="${agentId}" to reply.`;
 }
 
 // Claude Code and Codex both give the MODEL `hookSpecificOutput.additionalContext` on PostToolUse, and

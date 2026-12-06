@@ -36,7 +36,7 @@ def _row(**over):
     return _Row(base)
 
 
-REQUIRED_ARGS = ("from=", "to=", "type=", "subject=", "body=")
+REQUIRED_ARGS = ("to=", "type=", "subject=", "body=")
 
 
 class ReplyReminderHintIsActionableTests(unittest.TestCase):
@@ -50,7 +50,9 @@ class ReplyReminderHintIsActionableTests(unittest.TestCase):
                 with self.subTest(full=full, row=label):
                     text = self._text(row, full=full)
                     call = re.search(r"comms_send\([^)]*\)", text)
-                    self.assertIsNotNone(call, "a comms_send snippet must be present")
+                    self.assertIsNotNone(call, "an HTTP comms_send snippet must be present")
+                    self.assertNotIn("from=", call.group(0), "HTTP reads the caller from the session")
+                    self.assertIn('Stdio: add from="mc-fixturedeveloper"', text)
                     for arg in REQUIRED_ARGS:
                         self.assertIn(
                             arg, call.group(0),

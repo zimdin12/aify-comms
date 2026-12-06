@@ -100,7 +100,8 @@ test("every message queued and nothing claims them: a cue names them, without a 
       assert.match(first, /\(2 unread in this agent's whole inbox\)/);
       assert.match(first, /Newly queued, 2 named here/, "the cue says how many it names");
       assert.deepEqual(namedIds(first), ["m-2", "m-1"]);
-      assert.match(first, /comms_inbox\(agentId="fixturechief"\) lists every unread message/, "the cue says how to see them all");
+      assert.match(first, /comms_inbox\(\) lists unread messages/, "HTTP reads the header caller's inbox");
+      assert.match(first, /Stdio only: add agentId="fixturechief"/);
 
       assert.equal(await poll(url, scratch), "", "the same runs were named twice");
       assert.ok(namedIds(await poll(url, scratch, "s-2")).length === 2, "a new session is told again");

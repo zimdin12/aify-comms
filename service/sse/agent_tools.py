@@ -1,6 +1,6 @@
 """Registering as the caller, and listing who else is here.
 
-`comms_register` changes the caller's role and name, and nothing else. The caller is the request's header
+`comms_register` changes the caller's profile, not the host registration. The caller is the request's header
 (0.9.11). Registering is the launcher's job at start-up: a registration is a full refresh of runtime,
 session, config and capabilities, and this caller has none of those facts, so a POST /agents from here
 would clear what the host recorded. An agent with no record is told so rather than given a thin one.
@@ -26,14 +26,17 @@ from service.sse.tool_format import format_dispatch_state, format_outbound_activ
 
 
 NOT_REGISTERED = ("You are not registered: your launcher (claude-aify, hermes-aify) registers you when it starts. "
-                  "Start through it; this tool then changes your role and name.")
+                  "Start through it; this tool then edits your profile.")
 
 
-async def comms_register(ctx: Context, role: str, name: str = "") -> str:
-    """Change your role, and your name if given. Your launcher registered you at start-up; this keeps the runtime and session it recorded."""
+async def comms_register(ctx: Context, role: str, name: str = "", description: str | None = None) -> str:
+    """Change your role, and optionally your name and description. This keeps the runtime and session your launcher registered."""
     me = caller_id(ctx)
+    profile = {"role": role, "name": name}
+    if description is not None:
+        profile["description"] = description
     try:
-        r = await call("PATCH", f"/agents/{quote(me, safe='')}/profile", {"role": role, "name": name})
+        r = await call("PATCH", f"/agents/{quote(me, safe='')}/profile", profile)
     except ServiceError as error:
         if error.status == 404:
             return tool_error(NOT_REGISTERED)

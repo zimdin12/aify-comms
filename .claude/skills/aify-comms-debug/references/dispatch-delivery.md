@@ -74,7 +74,7 @@ Console for the provider's own message.
 Intentional: successful deliveries carry no summary so the Runs view stays readable. Failures keep
 theirs.
 
-## `comms_send(steer=true)` stayed unread or queued behind itself
+## A send with `steer=true` stayed unread or queued behind itself
 
 Current behaviour, per target: a live steer-capable active run turns the message into a steer
 control, and the inbox copy is marked read when it completes. Busy but not steer-capable, the
@@ -84,15 +84,9 @@ capture `/api/v1/dispatch/runs/<id>` and `/api/v1/agents/<agent>`.
 
 ## `wakeMode: claude-needs-channel` although launched with `claude-aify`
 
-The runtime marker is missing: the bridge writes it with its own pid under
-`~/.local/state/aify-comms/runtime-markers/`, and a dead pid deletes it on the next read. Relaunch
-through `claude-aify`, re-register from that session, and check that the marker persists with a
-live pid:
-
-```
-comms_register(agentId="my-agent", role="coder", runtime="claude-code", cwd="C:/path/you/are/in")
-comms_agent_info(agentId="my-agent")
-```
+The runtime marker is missing or its PID is dead. Relaunch through `claude-aify --aify-agent <id>`;
+that registers the session. HTTP `comms_register` cannot repair the host binding. Check
+`comms_agent_info(agentId="my-agent")` and the live PID in `~/.local/state/aify-comms/runtime-markers/`.
 
 ## In-flight run cancelled: "bridge X is not the current agent bridge Y"
 

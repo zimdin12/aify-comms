@@ -45,6 +45,18 @@ class AProfileChangeKeepsWhatTheHostRegistered(FastApiTestCase):
         self.client.patch("/api/v1/agents/a/profile", json={"role": "reviewer"})
         self.assertEqual(self._row("a")["name"], "Alpha")
 
+    def test_description_changes_only_when_supplied_and_keeps_host_fields(self):
+        before = self._row("a")
+        self.assertEqual((before["runtime"], before["session_handle"]), ("claude-code", H))
+        res = self.client.patch("/api/v1/agents/a/profile", json={"role": "reviewer", "description": "Reviews changes"})
+        self.assertEqual(res.status_code, 200, res.text)
+        self.assertEqual(self._row("a")["description"], "Reviews changes")
+        res = self.client.patch("/api/v1/agents/a/profile", json={"role": "tester"})
+        self.assertEqual(res.status_code, 200, res.text)
+        after = self._row("a")
+        self.assertEqual((after["role"], after["description"]), ("tester", "Reviews changes"))
+        self.assertEqual({k: after[k] for k in HOST_FIELDS}, {k: before[k] for k in HOST_FIELDS})
+
     def test_an_unknown_agent_is_not_created(self):
         res = self.client.patch("/api/v1/agents/nobody/profile", json={"role": "coder"})
         self.assertEqual((res.status_code, res.json()["detail"]), (404, "Agent 'nobody' not found"))
