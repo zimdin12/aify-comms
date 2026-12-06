@@ -6,7 +6,9 @@ import json
 from pathlib import Path
 import sqlite3
 from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
+from service.api_core import agent_state_ingest
 from service.tests._base import FastApiTestCase
 
 # Byte copies of aify-env c695b52a3f1a3601a7ac8b22641b9299cea126cc, docs/agent-state/.
@@ -26,7 +28,71 @@ def _checked_fixture(root, name, expected):
     return raw
 
 
+# This projects only the envelope vocabulary from the pinned Draft-07 shape.
+# Runtime constraints, record checks and receiver ordering are not inferred here.
+_JSON_TYPES = {'string': str, 'integer': int, 'object': dict, 'array': list, 'boolean': bool}
+
+
+def _producer_envelope(schema):
+    assert schema['additionalProperties'] is False
+    shapes = {}
+    for branch in schema['oneOf']:
+        kind = branch['properties']['kind']['const']
+        required = set(schema['required']) | set(branch['required'])
+        excluded = branch['not']
+        forbidden = {name for condition in excluded.get('anyOf', [excluded]) for name in condition['required']}
+        allowed = schema['properties'].keys() - forbidden
+        assert required <= allowed
+        fields = {}
+        for name in allowed:
+            spec = schema['properties'][name] | branch['properties'].get(name, {})
+            if 'const' in spec:
+                value_type = type(spec['const'])
+            else:
+                if '$ref' in spec:
+                    prefix = '#/definitions/'
+                    assert spec['$ref'].startswith(prefix)
+                    spec = schema['definitions'][spec['$ref'][len(prefix):]]
+                value_type = _JSON_TYPES[spec['type']]
+            fields[name] = (value_type, name in required)
+        shapes[kind] = fields
+    return shapes
+
+
+def _receiver_envelope():
+    shapes = {}
+    for kind in agent_state_ingest._ENVELOPE_BY_KIND:
+        required, optional = agent_state_ingest._envelope_fields(kind)
+        shapes[kind] = ({name: (field_type, True) for name, field_type in required.items()} |
+                        {name: (field_type, False) for name, field_type in optional.items()})
+    return shapes
+
+
 class EnvPublicationsReachTheReceiver(FastApiTestCase):
+    def assert_envelopes_agree(self, schema):
+        producer, receiver = _producer_envelope(schema), _receiver_envelope()
+        self.assertEqual(producer.keys(), receiver.keys(), 'publication kind drift')
+        for kind, expected in producer.items():
+            actual = receiver[kind]
+            missing = sorted(expected.keys() - actual.keys())
+            extra = sorted(actual.keys() - expected.keys())
+            changed = sorted(name for name in expected.keys() & actual.keys() if expected[name] != actual[name])
+            self.assertEqual((missing, extra, changed), ([], [], []),
+                             f'{kind} envelope: producer-only={missing}; receiver-only={extra}; type/required={changed}')
+
+    def test_envelope_admission_agrees_with_the_env_schema(self):
+        self.assert_envelopes_agree(json.loads(_checked_fixture(_FIXTURE_ROOT, _SCHEMA, _DIGESTS[_SCHEMA])))
+
+    def test_envelope_agreement_refuses_one_sided_field_additions(self):
+        schema = json.loads(_checked_fixture(_FIXTURE_ROOT, _SCHEMA, _DIGESTS[_SCHEMA]))
+        self.assert_envelopes_agree(schema)
+        producer_only = copy.deepcopy(schema)
+        producer_only['properties']['producerField'] = {'type': 'string'}
+        with self.assertRaisesRegex(AssertionError, r"producer-only=\['producerField'\]"):
+            self.assert_envelopes_agree(producer_only)
+        with patch.dict(agent_state_ingest._ENVELOPE_COMMON, {'receiverField': str}):
+            with self.assertRaisesRegex(AssertionError, r"receiver-only=\['receiverField'\]"):
+                self.assert_envelopes_agree(schema)
     def publications(self, root=_FIXTURE_ROOT):
         fixtures = {name: _checked_fixture(root, name, digest) for name, digest in _DIGESTS.items()}
         examples = json.loads(fixtures[_PUBLICATIONS])
@@ -86,6 +152,23 @@ class EnvPublicationsReachTheReceiver(FastApiTestCase):
                 actual = {(r['machine_id'], r['instance'], r['agent_id']): json.loads(r['record_json']) for r in stored}
                 self.assertEqual(actual, {(machine, instance, agent): row
                     for (machine, instance), entries in expected.items() for agent, row in entries.items()})
+
+    def test_envelope_refuses_shapes_the_producer_never_sent(self):
+        examples = self.publications()
+        snapshot = next(entry['body'] for entry in examples if entry['body']['kind'] == 'snapshot')
+        retired = next(entry['body'] for entry in examples if entry['body']['kind'] == 'retired')
+        self.assertEqual(self.post(snapshot).status_code, 204)
+        before = self.stored()
+        missing = dict(snapshot)
+        del missing['removed']
+        nonempty = dict(snapshot, removed=[{'agentId': 'example', 'lifetime': 'ended'}])
+        retired_with_inputs = dict(retired, inputs={'example': 'tracked'})
+        for name, value in [('missing snapshot removals', missing), ('nonempty snapshot removals', nonempty),
+                            ('nonempty retirement inputs', retired_with_inputs)]:
+            with self.subTest(envelope=name):
+                answer = self.post(value)
+                self.assertEqual((answer.status_code, self.stored()), (422, before), answer.text)
+        self.assertEqual(self.post(retired).status_code, 204)
 
     def test_wrong_body_and_operator_attested_retirement_refuse_without_writes(self):
         examples = self.publications()

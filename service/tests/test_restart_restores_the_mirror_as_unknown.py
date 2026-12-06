@@ -130,8 +130,7 @@ class RestartRestoresTheMirrorAsUnknown(FastApiTestCase):
 
     def test_a_retired_publisher_stays_absent(self):
         self.apply(body())
-        retired = {k: v for k, v in body('unavailable', publication=2).items() if k != 'reason'}
-        self.assertTrue(self.apply(dict(retired, kind='retired', reason='shutdown')).applied)
+        self.assertTrue(self.apply(body('retired', publication=2)).applied)
         self.assertEqual(self.restart().retired, (KEY,))
         self.assertNotIn(KEY, self.state_mirror.mirror.view())
         self.assertEqual(self.view()[0], self.ov.Holders((), False), 'absent, so it holds nothing and hides nothing')

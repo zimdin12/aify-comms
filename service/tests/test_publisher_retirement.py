@@ -37,7 +37,7 @@ def changes(instance, publication, *, agents=(), removed=(), generation=10):
 
 def retired(instance, publication, generation=10, machine=MACHINE, **extra):
     value = dict(kind='retired', machineId=machine, instance=instance, generation=generation, incarnationId='boot',
-                 publication=publication, inputs={'operatorStop': 'not-tracked'}, reason='shutdown')
+                 publication=publication, inputs={}, reason='shutdown')
     value.update(extra)
     return value
 

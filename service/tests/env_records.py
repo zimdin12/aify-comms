@@ -81,9 +81,9 @@ def publish_state(case, machine, instance, kind, reason, headers=None):
     key = (str(case._db_path), machine, instance)
     _publication[key] = _publication.get(key, 0) + 1
     body = dict(kind=kind, machineId=machine, instance=instance, generation=1, incarnationId='test-boot',
-                publication=_publication[key], inputs={'operatorStop': 'not-tracked'}, reason=reason)
+                publication=_publication[key], inputs={}, reason=reason)
     if kind == 'unavailable':
-        body['reportEveryMs'] = EVERY_MS
+        body.update(inputs={'operatorStop': 'not-tracked'}, reportEveryMs=EVERY_MS)
     else:
         _held.pop(key, None)
     response = case.client.post('/api/v1/agent-state', content=json.dumps(body).encode('utf-8'),

@@ -30,6 +30,8 @@ def body(kind='snapshot', generation=10, publication=1, **extra):
                  incarnationId='boot', publication=publication, inputs={'operatorStop': 'not-tracked'})
     if kind == 'unavailable':
         value['reason'] = 'observation-incomplete'
+    elif kind == 'retired':
+        value.update(reason='shutdown', inputs={})
     else:
         value.update(agents=[row()], removed=[])
         if kind == 'snapshot':
@@ -183,7 +185,7 @@ class AgentStateReceiverTest(FastApiTestCase):
         records = self.sql('SELECT * FROM agent_state_rows WHERE instance=?', ('CaseSensitive',))
         alpha = next(r for r in records if r['agent_id'] == 'alpha')
         self.assertEqual(alpha['lifetime'], 'Real New ')
-        self.apply(body(publication=4, agents=[], removed=[{'agentId': 'alpha', 'lifetime': 'Real New '}]))
+        self.apply(body(publication=4, agents=[]))
         self.assertEqual(len(self.stored()[1]), 1)
         self.assertEqual(self.stored()[1][0]['instance'], 'other')
 
@@ -227,9 +229,9 @@ class AgentStateReceiverTest(FastApiTestCase):
             invalid.append(body(generation=9, agents=[row(), bad_row]))
         invalid.extend([body(agents=[row(), row()]), body(complete=False), body('changes', complete=True),
                         body('unavailable', agents=[]), body('unavailable', reason=''), body(agents={}),
-                        body(removed=[{'agentId': 'alpha', 'lifetime': None}]),
-                        body(removed=[{'agentId': 'alpha', 'lifetime': ''}]),
-                        body(removed=[{'agentId': 'alpha', 'lifetime': 'real', 'extra': True}])])
+                        body('changes', removed=[{'agentId': 'alpha', 'lifetime': None}]),
+                        body('changes', removed=[{'agentId': 'alpha', 'lifetime': ''}]),
+                        body('changes', removed=[{'agentId': 'alpha', 'lifetime': 'real', 'extra': True}])])
         for value in invalid:
             with self.subTest(value=value):
                 response = self.post(value)

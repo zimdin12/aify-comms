@@ -140,22 +140,45 @@ def _record(record):
             _flag(value)
 
 
+# Envelope shape is part of admission, not a second list for the contract test.
+_ENVELOPE_COMMON = {
+    'kind': str, 'machineId': str, 'instance': str, 'generation': int,
+    'incarnationId': str, 'publication': int, 'inputs': dict,
+}
+_ENVELOPE_RECORDS = {'agents': list, 'removed': list}
+_ENVELOPE_BY_KIND = {
+    'snapshot': {**_ENVELOPE_RECORDS, 'complete': bool},
+    'changes': _ENVELOPE_RECORDS,
+    'unavailable': {'reason': str},
+    'retired': {'reason': str},
+}
+
+
+def _envelope_fields(kind):
+    required = _ENVELOPE_COMMON | _ENVELOPE_BY_KIND[kind]
+    optional = {'build': str}
+    if kind != 'retired':
+        optional['reportEveryMs'] = int
+    return required, optional
+
+
 def _validate(body):
     _require(type(body) is dict, 'expected publication object')
     kind = body.get('kind')
-    _word(kind, {'snapshot', 'changes', 'unavailable', 'retired'})
-    common = ('kind', 'machineId', 'instance', 'generation', 'incarnationId', 'publication', 'inputs')
+    _word(kind, _ENVELOPE_BY_KIND)
+    required, optional = _envelope_fields(kind)
+    _object(body, required, optional)
+    for key, expected in (required | optional).items():
+        if key in body:
+            _require(type(body[key]) is expected, f'invalid publication field type: {key}')
     if kind == 'unavailable':
-        _object(body, (*common, 'reason'), ('build', 'reportEveryMs'))
         _text(body['reason'])
     elif kind == 'retired':
-        _object(body, (*common, 'reason'), ('build',))
         _word(body['reason'], RETIREMENT_REASONS)
+        _require(not body['inputs'], 'retirement inputs must be empty')
     elif kind == 'snapshot':
-        _object(body, (*common, 'complete', 'agents'), ('removed', 'build', 'reportEveryMs'))
         _require(body['complete'] is True, 'snapshot must be complete')
-    else:
-        _object(body, (*common, 'agents', 'removed'), ('build', 'reportEveryMs'))
+        _require(not body['removed'], 'snapshot removals must be empty')
     if 'build' in body:
         _build(body['build'])
     if 'reportEveryMs' in body:
@@ -164,16 +187,15 @@ def _validate(body):
         _text(body[key])
     for key in ('generation', 'publication'):
         _integer(body[key], 1)
-    _require(type(body['inputs']) is dict and all(type(v) is str for v in body['inputs'].values()), 'inputs must be string object')
+    _require(all(type(v) is str for v in body['inputs'].values()), 'inputs must be string object')
     if kind in ('unavailable', 'retired'):
         return
-    _require(type(body['agents']) is list and type(body.get('removed', [])) is list, 'expected row arrays')
     ids = set()
     for record in body['agents']:
         _record(record)
         _require(record['agentId'] not in ids, 'duplicate agentId')
         ids.add(record['agentId'])
-    for removed in body.get('removed', []):
+    for removed in body['removed']:
         _object(removed, ('agentId', 'lifetime'))
         _text(removed['agentId'])
         _text(removed['lifetime'])
