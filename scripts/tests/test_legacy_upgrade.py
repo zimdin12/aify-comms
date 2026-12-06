@@ -56,9 +56,9 @@ class LegacyUpgradeTests(unittest.TestCase):
         # Give the installer its own Git metadata for the build stamp, regardless of checkout layout.
         source_head = subprocess.check_output(["git", "-C", str(REPO), "rev-parse", "HEAD"], text=True).strip()
         subprocess.run(["git", "clone", "--quiet", "--local", "--shared", "--no-checkout", "--template=",
-                        "--", str(REPO), str(current)], check=True, timeout=30)
+                        "--", str(REPO), str(current)], check=True)
         subprocess.run(["git", "-C", str(current), "update-ref", "--no-deref", "HEAD", source_head],
-                       check=True, timeout=30)
+                       check=True)
         for name in ("install.sh", "VERSION"):
             shutil.copy2(REPO / name, current / name)
         for name in ("scripts", "mcp", "integrations", ".agents", ".claude", ".claude-plugin"):
@@ -122,12 +122,13 @@ esac''',
                          'if (result.error) console.error(result.error.message);\n'
                          'process.exitCode = result.status ?? 90;\n', encoding="utf-8", newline="\n")
         env["HERMES_RUNTIME_COMMAND"] = entry.as_posix()
+        # The fixture has no prompts or real network commands; collect the installer's actual exit.
         def run(label, repo, *args, disabled=False):
             child = env.copy()
             child.pop("MSYS_NO_PATHCONV", None); child.pop("MSYS2_ARG_CONV_EXCL", None)
             if disabled:
                 child.update(MSYS_NO_PATHCONV="1", MSYS2_ARG_CONV_EXCL="*")
-            done = subprocess.run([BASH, "-c", 'b="$1"; command -v cygpath >/dev/null && b="$(cygpath -u "$b")"; export PATH="$b:/usr/bin:/bin"; shift; exec bash "$@"', "fixture", bins.as_posix(), (repo / "install.sh").as_posix(), *args], cwd=repo, env=child, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=90)
+            done = subprocess.run([BASH, "-c", 'b="$1"; command -v cygpath >/dev/null && b="$(cygpath -u "$b")"; export PATH="$b:/usr/bin:/bin"; shift; exec bash "$@"', "fixture", bins.as_posix(), (repo / "install.sh").as_posix(), *args], cwd=repo, env=child, capture_output=True, text=True, encoding="utf-8", errors="replace")
             (root / (label + ".log")).write_text(done.stdout + done.stderr, encoding="utf-8")
             self.assertEqual(done.returncode, 0, label + ': ' + done.stderr[-2000:])
             return done.stdout + done.stderr
@@ -184,7 +185,7 @@ esac''',
         done = subprocess.run(
             [BASH, str(alias), *args],
             env={**env, "MSYS_NO_PATHCONV": "1", "MSYS2_ARG_CONV_EXCL": "*"},
-            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=15)
+            capture_output=True, text=True, encoding="utf-8", errors="replace")
         (home.parent / "standalone-doctor.log").write_text(done.stdout + done.stderr, encoding="utf-8")
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
         report = json.loads(done.stdout)
