@@ -13,8 +13,6 @@ from .base import RuntimeAdapter
 class ClaudeAdapter(RuntimeAdapter):
     name = "claude-code"
     session_env_vars = ["CLAUDE_SESSION_ID"]
-    supports_resident = True
-    supports_managed = True
     supports_steering = True
     supports_interrupt = True
     preferred_delivery_mode = "managed-via-wrapper"

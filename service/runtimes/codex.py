@@ -8,8 +8,6 @@ from .base import RuntimeAdapter
 class CodexAdapter(RuntimeAdapter):
     name = "codex"
     session_env_vars = ["CODEX_THREAD_ID"]
-    supports_resident = True
-    supports_managed = True
     supports_steering = True
     supports_interrupt = True
     preferred_delivery_mode = "managed-via-wrapper"

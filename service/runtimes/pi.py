@@ -14,8 +14,6 @@ from .base import RuntimeAdapter
 class PiAdapter(RuntimeAdapter):
     name = "pi"
     session_env_vars = ["PI_SESSION_ID", "OMP_SESSION_ID", "AIFY_PI_SESSION_ID"]
-    supports_resident = False
-    supports_managed = True
     supports_steering = True
     supports_interrupt = True
     preferred_delivery_mode = "managed"

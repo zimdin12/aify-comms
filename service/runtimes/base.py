@@ -5,14 +5,14 @@ subclass that fills in the following class attributes:
 
     name: str
     session_env_vars: list[str]
-    supports_resident: bool
-    supports_managed: bool
     supports_steering: bool
     supports_interrupt: bool
     preferred_delivery_mode: str  # "resident" | "managed" | "managed-via-wrapper"
 
-and overrides `console_argv` and `resume_command`. That is the whole surface the
-service reads. Session discovery, handle normalisation and delivery are the
+These are Comms policy and command facts. Managed/resident support comes from
+Env's published harness facts, except for OpenCode's legacy Comms adapter.
+Subclasses also implement `console_argv` and `resume_command`.
+Session discovery, handle normalisation and delivery are the
 bridge's job and live in the JS adapters under mcp/stdio/adapters/.
 """
 
@@ -20,10 +20,22 @@ from __future__ import annotations
 
 from typing import Any
 
+from service.api_core.vocabulary import ENV_RUNTIME_MODES
+
 
 class RuntimeAdapter:
-    # Class attributes set by subclasses. Accessing on the base class raises
-    # AttributeError, which surfaces missing overrides loudly in tests.
+    # Subclasses own command and delivery policy. Env owns platform mode support.
+    name: str
+
+    @property
+    def supports_resident(self) -> bool:
+        modes = ENV_RUNTIME_MODES.get(self.name)
+        return modes is not None and modes.resident
+
+    @property
+    def supports_managed(self) -> bool:
+        modes = ENV_RUNTIME_MODES.get(self.name)
+        return modes is not None and modes.managed
 
     def console_argv(self, **opts: Any) -> list[str]:
         """The console launch as ARGV - the program, then its arguments.

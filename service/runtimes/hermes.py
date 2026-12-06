@@ -10,8 +10,6 @@ from .base import RuntimeAdapter
 class HermesAdapter(RuntimeAdapter):
     name = "hermes"
     session_env_vars = ["HERMES_SESSION_ID", "HERMES_SESSION"]
-    supports_resident = True
-    supports_managed = True
     supports_steering = True
     supports_interrupt = True
     preferred_delivery_mode = "managed-via-wrapper"

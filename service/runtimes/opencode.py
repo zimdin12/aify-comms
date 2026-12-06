@@ -13,6 +13,8 @@ from .base import RuntimeAdapter
 class OpencodeAdapter(RuntimeAdapter):
     name = "opencode"
     session_env_vars = ["OPENCODE_SESSION_ID", "OPENCODE_SESSION"]
+    # ASYMMETRY(opencode): Env publishes no OpenCode row. Keep legacy Comms
+    # managed dispatch and refuse resident delivery; this does not admit a definition.
     supports_resident = False
     supports_managed = True
     supports_steering = True

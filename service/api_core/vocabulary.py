@@ -19,6 +19,7 @@ import hashlib
 import json
 from pathlib import Path
 from types import MappingProxyType
+from typing import NamedTuple
 
 CONTRACT_PATH = Path(__file__).resolve().parent.parent / "contracts" / "vocabulary.json"
 
@@ -65,27 +66,35 @@ _HARNESS_FACTS_PATH = CONTRACT_PATH.with_name("harness-facts-v1.json")
 _HARNESS_FACTS_SHA256 = "dabd9e5c9c71107c58310d7a73c26512b7616822614045021ebbf98edcb73d9f"
 
 
-def _definition_harnesses(facts: object) -> dict[str, str]:
+class HarnessModeSupport(NamedTuple):
+    managed: bool
+    resident: bool
+
+
+def _project_harness_facts(facts: object) -> tuple[dict[str, str], dict[str, HarnessModeSupport]]:
     if not isinstance(facts, dict) or type(facts.get("schemaVersion")) is not int or facts["schemaVersion"] != 1:
         raise RuntimeError("Env harness facts: unsupported schema")
     table = facts.get("harnesses")
     if not isinstance(table, dict):
         raise RuntimeError("Env harness facts: invalid harness table")
-    admitted = {}
+    admitted, modes = {}, {}
     for name, row in table.items():
-        if (not name or not isinstance(row, dict) or type(row.get("definition")) is not bool
-                or not isinstance(row.get("runtime"), str) or not row["runtime"]):
+        if (not name or not isinstance(row, dict) or not isinstance(row.get("runtime"), str)
+                or not row["runtime"] or any(type(row.get(field)) is not bool
+                                            for field in ("definition", "managed", "resident"))):
             raise RuntimeError(f"Env harness facts: invalid harness row {name!r}")
+        runtime = row["runtime"]
+        if runtime in modes:
+            raise RuntimeError(f"Env harness facts: duplicate runtime {runtime!r}")
+        modes[runtime] = HarnessModeSupport(managed=row["managed"], resident=row["resident"])
         if row["definition"]:
-            admitted[name] = row["runtime"]
+            admitted[name] = runtime
     if not admitted:
         raise RuntimeError("Env harness facts: no definition runtimes")
-    if len(set(admitted.values())) != len(admitted):
-        raise RuntimeError("Env harness facts: duplicate definition runtime")
-    return admitted
+    return admitted, modes
 
 
-def _load_definition_harnesses(path: Path, expected_sha256: str) -> dict[str, str]:
+def _load_harness_facts(path: Path, expected_sha256: str) -> tuple[dict[str, str], dict[str, HarnessModeSupport]]:
     try:
         raw = path.read_bytes()
     except OSError as exc:
@@ -96,9 +105,10 @@ def _load_definition_harnesses(path: Path, expected_sha256: str) -> dict[str, st
         facts = json.loads(raw)
     except (UnicodeDecodeError, json.JSONDecodeError) as exc:
         raise RuntimeError(f"invalid Env harness facts JSON at {path}") from exc
-    return _definition_harnesses(facts)
+    return _project_harness_facts(facts)
 
 
-#: Definition admission comes from Env. This does not set Comms' broader runtime or alias vocabulary.
-HARNESS_RUNTIME = _load_definition_harnesses(_HARNESS_FACTS_PATH, _HARNESS_FACTS_SHA256)
+# Definition admission and mode support are different projections of the same Env export.
+HARNESS_RUNTIME, _env_runtime_modes = _load_harness_facts(_HARNESS_FACTS_PATH, _HARNESS_FACTS_SHA256)
 RUNTIME_HARNESS = {runtime: harness for harness, runtime in HARNESS_RUNTIME.items()}
+ENV_RUNTIME_MODES = MappingProxyType(_env_runtime_modes)
