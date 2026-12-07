@@ -10,13 +10,9 @@ one artifact, so rendering it 60 times proves the same thing 59 extra times. `--
 deterministic given the same arguments: it writes the launchers and EXITS before npm, MCP
 registration, hook install or any environment mutation.
 
-THE CACHE RETURNS TEXT, NEVER A DIRECTORY. That is deliberate and it is the whole safety argument.
-The bridge suite made the other choice first -- it shared the rendered DIRECTORY -- and
-`claude-wrapper-contract.test.js` went red on the first run: `runWrapper` kept its stub runtime and
-its sealed HOME beside the wrapper, so a case asserting a launcher REFUSES to start found a stub an
-earlier case had installed, and started. A case that passes because an earlier case prepared state is
-the exact risk of consolidating an expensive fixture, and handing back immutable strings removes it by
-construction. A test that needs a directory to inspect, seed or delete renders its own.
+The cache holds immutable bytes and modes, never a shared directory or home. The bridge suite
+once shared a directory and picked up a stub installed by an earlier test. Text readers use
+render(); tests needing an existing file can materialize it in their own directory.
 
 Keyed by the FULL argument list, so `--with-hook` and `--delegate-spawns` are different
 artifacts and never answer for each other.
@@ -25,8 +21,10 @@ from __future__ import annotations
 
 import os
 import shutil
+import stat
 import subprocess
 import tempfile
+from dataclasses import dataclass
 from pathlib import Path
 from types import MappingProxyType
 from typing import Mapping
@@ -40,7 +38,16 @@ INSTALL_SH = REPO / "install.sh"
 #: launchers a test then runs, and this suite runs on a box with a working fleet.
 NOWHERE_URL = "http://127.0.0.2:1"
 
-_CACHE: dict[tuple[str, ...], Mapping[str, str]] = {}
+@dataclass(frozen=True)
+class RenderedFile:
+    content: bytes
+    mode: int
+
+    def text(self) -> str:
+        return self.content.decode("utf-8").replace("\r\n", "\n").replace("\r", "\n")
+
+
+_CACHE: dict[tuple[str, ...], Mapping[str, RenderedFile]] = {}
 
 
 def bash() -> str:
@@ -88,39 +95,43 @@ def _render_env(home: Path) -> dict[str, str]:
     return env
 
 
-def render(client: str, *extra: str, url: str = NOWHERE_URL) -> Mapping[str, str]:
-    """Every file this client renders, by name, as immutable text.
+def render_into(client: str, out: Path, home: Path, *extra: str, url: str = NOWHERE_URL) -> None:
+    """Run the real renderer against an owned home and output directory."""
+    result = subprocess.run(
+        [bash(), INSTALL_SH.as_posix(), "--client", client, url, *extra,
+         "--emit-wrappers", out.as_posix()],
+        capture_output=True, text=True, cwd=REPO, env=_render_env(home),
+    )
+    ran = home / HERMES_RAN
+    assert not ran.exists(), f"{client}: the render ran hermes: {ran.read_text(encoding='utf-8')}"
+    assert result.returncode == 0 and (out / f"{client}-aify").is_file(), (
+        f"{client}: nothing rendered (exit {result.returncode})\n{result.stdout}{result.stderr}"
+    )
 
-    Not just `{client}-aify`: a client renders its own launcher, the strict variant where there is
-    one, and the `aify-comms` environment-bridge launcher that carries the delegation setting. Reading
-    one of them is how a regression in exactly that setting reached a live host.
-    """
+
+def rendered_files(client: str, *extra: str, url: str = NOWHERE_URL) -> Mapping[str, RenderedFile]:
+    """Every emitted file, including strict variants and aliases, with its original bytes and mode."""
     key = (client, url, *extra)
     cached = _CACHE.get(key)
     if cached is not None:
         return cached
     with tempfile.TemporaryDirectory(prefix="aify-render-") as scratch:
         root = Path(scratch)
-        home, out = root / "home", root / "out"
-        home.mkdir()
+        out = root / "out"
         out.mkdir()
-        result = subprocess.run(
-            [bash(), INSTALL_SH.as_posix(), "--client", client, url, *extra,
-             "--emit-wrappers", out.as_posix()],
-            capture_output=True, text=True, cwd=REPO, env=_render_env(home),
-        )
+        render_into(client, out, root / "home", *extra, url=url)
         files = {
-            path.name: path.read_text(encoding="utf-8")
+            path.name: RenderedFile(path.read_bytes(), stat.S_IMODE(path.stat().st_mode))
             for path in sorted(out.iterdir()) if path.is_file()
         }
-        ran = home / HERMES_RAN
-        assert not ran.exists(), f"{client}: the render ran hermes: {ran.read_text(encoding='utf-8')}"
-    assert result.returncode == 0 and f"{client}-aify" in files, (
-        f"{client}: nothing rendered (exit {result.returncode})\n{result.stdout}{result.stderr}"
-    )
     frozen = MappingProxyType(files)
     _CACHE[key] = frozen
     return frozen
+
+
+def render(client: str, *extra: str, url: str = NOWHERE_URL) -> Mapping[str, str]:
+    """Return the immutable text view used by the launcher assertions."""
+    return MappingProxyType({name: file.text() for name, file in rendered_files(client, *extra, url=url).items()})
 
 
 def launcher(client: str, *extra: str, name: str | None = None, url: str = NOWHERE_URL) -> str:
