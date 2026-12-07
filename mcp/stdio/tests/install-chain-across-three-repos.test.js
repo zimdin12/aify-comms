@@ -47,8 +47,9 @@ function workspace() {
   return { dir, bin, registry: path.join(dir, "services.json") };
 }
 
-const install = (w) => spawnSync("bash", [
-  INSTALL, "--client", "claude", "--endpoint", NOWHERE, "--render-only", w.bin, "--registry", w.registry,
+const install = (w, { registryOnly = false } = {}) => spawnSync("bash", [
+  INSTALL, "--client", "claude", "--render-only", w.bin, "--registry", w.registry,
+  ...(registryOnly ? ["--no-own-service"] : ["--service", "aify-comms", "--endpoint", NOWHERE]),
 ], { encoding: "utf8", timeout: 120_000 });
 
 const check = (w, extra = []) => spawnSync(process.execPath, [
@@ -83,10 +84,15 @@ test("THE CHAIN: comms writes, wrapper bakes, the checker agrees — and heals a
     // a chain where nothing was found still produces matching values at every hop. Compare against the
     // empty case explicitly rather than trusting that the file was read.
     const emptyWorkspace = workspace();
-    install(emptyWorkspace);
-    const emptyDigest = fingerprintOf(path.join(emptyWorkspace.bin, "claude-aify"));
-    fs.rmSync(emptyWorkspace.dir, { recursive: true, force: true });
-    assert.notEqual(baked, emptyDigest, "the launcher was built from an ABSENT registry; the chain is vacuous");
+    try {
+      const empty = install(emptyWorkspace, { registryOnly: true });
+      assert.equal(empty.status, 0, empty.stdout + empty.stderr);
+      const emptyDigest = fingerprintOf(path.join(emptyWorkspace.bin, "claude-aify"));
+      assert.ok(emptyDigest, "the empty-registry control has no fingerprint");
+      assert.notEqual(baked, emptyDigest, "the launcher was built from an ABSENT registry; the chain is vacuous");
+    } finally {
+      fs.rmSync(emptyWorkspace.dir, { recursive: true, force: true });
+    }
 
     // 3. The checker agrees.
     assert.equal(check(w, ["--strict"]).status, 0, "a freshly installed launcher read as stale");

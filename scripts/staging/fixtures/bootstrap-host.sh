@@ -26,7 +26,7 @@ bash "$source_root/comms/install.sh" --standalone --client claude http://service
 bash "$source_root/comms/install.sh" --standalone --client codex http://service:8800 --with-hook
 # Select the tuple's actual helpers and templates for both clients used at the joint switch.
 for client in claude codex; do
-  bash "$source_root/wrapper/install.sh" --client "$client" --endpoint http://service:8800 \
+  bash "$source_root/wrapper/install.sh" --client "$client" --service aify-comms --endpoint http://service:8800 \
     --registry "$HOME/.aify/services.json" --bridge-dir "$HOME/.aify-comms/mcp/stdio" \
     --native-base "$HOME/.aify-comms" --wrapper-dir "$source_root/wrapper" \
     --host-repo "$source_root/comms"

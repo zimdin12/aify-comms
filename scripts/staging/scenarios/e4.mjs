@@ -68,7 +68,7 @@ bash /src/candidate/comms/install.sh --standalone --client claude http://service
 bash /src/candidate/comms/install.sh --standalone --client codex http://service:8800 --with-hook
 bash /src/candidate/env/install.sh --no-prompt
 for client in claude codex; do
-  bash /src/candidate/wrapper/install.sh --client "$client" --endpoint http://service:8800 --registry "$HOME/.aify/services.json" --bridge-dir "$HOME/.aify-comms/mcp/stdio" --native-base "$HOME/.aify-comms" --wrapper-dir /src/candidate/wrapper --host-repo /src/candidate/comms
+  bash /src/candidate/wrapper/install.sh --client "$client" --service aify-comms --endpoint http://service:8800 --registry "$HOME/.aify/services.json" --bridge-dir "$HOME/.aify-comms/mcp/stdio" --native-base "$HOME/.aify-comms" --wrapper-dir /src/candidate/wrapper --host-repo /src/candidate/comms
 done
 for role in comms env wrapper; do printf 'source %s ' "$role"; git -C "/src/candidate/$role" rev-parse HEAD; done`;
   const output = s.requireCommand(['exec', '-e', `AIFY_API_KEY=${s.layout.fixtureKey}`, host.name,
