@@ -156,8 +156,12 @@ class TheLaunchEnvironmentHasOneOwnerTests(unittest.TestCase):
     def test_an_inherited_role_alias_does_not_decide_the_workers_role(self):
         """The ANSWER, not the ingredients: blanking a name the consumer reads as absent is not
         neutralising it. With the role unknown, the worker must fall back to its own default."""
-        env = managed_launch_env(terminal=_terminal(), agent={})
-        role = env["AIFY_AGENT_ROLE"] or env["AIFY_COMMS_AGENT_ROLE"] or "coder"
+        from service.api_core.launch_env import NEVER_INHERITED
+
+        inherited = {"AIFY_COMMS_AGENT_ROLE": "manager"}
+        env = {name: value for name, value in inherited.items() if name not in NEVER_INHERITED}
+        env.update(managed_launch_env(terminal=_terminal(), agent={}))
+        role = env["AIFY_AGENT_ROLE"] or env.get("AIFY_COMMS_AGENT_ROLE") or "coder"
         self.assertEqual(role, "coder")
 
     def test_CLAUDE_CODE_ALWAYS_LAUNCHES_VIA_ITS_WRAPPER(self):

@@ -135,6 +135,7 @@ const outcome = await runOneControl({
     AIFY_AGENT_ID: 'parent-other',
     AIFY_ENVIRONMENT_BRIDGE: '1',
     CLAUDE_CODE_CHILD_SESSION: '1',
+    AIFY_COMMS_AGENT_ID: 'parent-alias',
     AIFY_COMMS_AGENT_ROLE: 'manager',
   },
   sender: { send: () => {}, flush: async () => {} },
@@ -317,9 +318,10 @@ class TheEnvPluginCanRunWhatTheLaunchAnswers(FastApiTestCase):
             "CLAUDE_CODE_CHILD_SESSION", env,
             "a child-session marker inherited by the host reached a managed worker, which launches it "
             "with its transcript off")
-        self.assertNotEqual(
-            env.get("AIFY_COMMS_AGENT_ROLE"), "manager",
-            "the host's own role reached the worker through the alias launch-identity falls back to")
+        aliases = {"AIFY_COMMS_AGENT_ID", "AIFY_COMMS_AGENT_ROLE"}
+        self.assertTrue(all(name in HARNESS for name in aliases), "fixture did not seed both legacy names")
+        self.assertTrue(aliases <= set(launch["unsetEnv"]), "the remote answer no longer strips both names")
+        self.assertEqual(sorted(aliases & env.keys()), [], "a retired identity name reached the worker")
 
     def test_the_aify_variables_this_service_sends_reach_the_process(self):
         """The overlay, and it is a separate obligation from starting at all.
@@ -332,6 +334,10 @@ class TheEnvPluginCanRunWhatTheLaunchAnswers(FastApiTestCase):
         self._register()
         self._terminal()
         launch = self._launch_answer()["launch"]
+        wire = launch["env"]
+        self.assertEqual((wire.get("AIFY_AGENT_ID"), wire.get("AIFY_AGENT_ROLE")), (AGENT_ID, ROLE))
+        self.assertEqual(sorted({"AIFY_COMMS_AGENT_ID", "AIFY_COMMS_AGENT_ROLE"} & wire.keys()), [],
+                         "the remote launch still writes legacy identity names")
         read = self._run_by_the_plugin({"launch": launch})
 
         env = read["started"][0]["env"]

@@ -50,7 +50,6 @@ ALWAYS_SET = (
     "AIFY_RUNTIME",
     "AIFY_HERMES_FRESH_CONTEXT",
     "AIFY_AGENT_ID",
-    "AIFY_COMMS_AGENT_ID",
     "AIFY_AGENT_ROLE",
     "AIFY_AGENT_CWD",
     "AIFY_SESSION_HANDLE",
@@ -59,7 +58,6 @@ ALWAYS_SET = (
     "AIFY_TERMINAL_ID",
     "AIFY_SESSION_MODE",
     "AIFY_MANAGED_VIA_WRAPPER",
-    "AIFY_COMMS_AGENT_ROLE",
     "AIFY_START_INTENT",
 )
 
@@ -194,11 +192,7 @@ def managed_launch_env(
         # until it reached 1.1M tokens against a 900k window and could no longer answer.
         "AIFY_HERMES_FRESH_CONTEXT": "1" if resume_policy == "fresh_context" else "",
         "AIFY_AGENT_ID": _text(terminal.get("agentId")) or _text(agent.get("id")),
-        "AIFY_COMMS_AGENT_ID": _text(terminal.get("agentId")) or _text(agent.get("id")),
         "AIFY_AGENT_ROLE": _text(agent.get("role")) or _text(terminal.get("role")),
-        # THE ALIAS TOO, so a host too old to apply `unsetEnv` still cannot hand the worker an
-        # inherited role through it: "" here makes the `||` chain reach its own default.
-        "AIFY_COMMS_AGENT_ROLE": _text(agent.get("role")) or _text(terminal.get("role")),
         "AIFY_AGENT_CWD": workspace or "",
         "AIFY_SESSION_HANDLE": resume_handle,
         # This worker is a WORKER. A bridge flag inherited into one is how a test process once became

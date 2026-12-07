@@ -4,6 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { HermesAdapter } from "../../adapters/hermes.js";
+import { writeSessionIdMarker } from "../../hermes-endpoint.js";
 import { tmpDir } from "../_tmpdir.js";
 
 const sessionDiscoveryEnv = [
@@ -31,6 +32,22 @@ test("HermesAdapter identity", () => {
   assert.strictEqual(a.name, "hermes");
   assert.strictEqual(a.displayName, "Hermes");
   assert.deepStrictEqual(a.sessionEnvVars, ["HERMES_SESSION_ID", "HERMES_SESSION"]);
+});
+
+test("HermesAdapter finds the session marker on an alias-only launch", async () => {
+  const dir = tmpDir("aify-hermes-alias-");
+  const previous = process.env.TEMP;
+  try {
+    process.env.TEMP = dir;
+    assert.ok(writeSessionIdMarker("old-hermes", "old-session", { tempDir: dir }));
+    const adapter = new HermesAdapter();
+    assert.equal(await adapter.discoverSessionId({ env: { AIFY_COMMS_AGENT_ID: "old-hermes" } }), "old-session");
+    assert.equal(await adapter.discoverSessionId({ env: {} }), null);
+  } finally {
+    if (previous === undefined) delete process.env.TEMP;
+    else process.env.TEMP = previous;
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test("HermesAdapter prefers HERMES_SESSION_ID over HERMES_SESSION", () => {

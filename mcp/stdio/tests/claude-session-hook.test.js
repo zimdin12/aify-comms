@@ -6,6 +6,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
 import { handleClaudeSessionHook } from "../claude-session-hook.js";
+import { ClaudeAdapter } from "../adapters/claude.js";
 import { readClaudeSessionId } from "../claude-session-store.js";
 import { tmpDir } from "./_tmpdir.js";
 import { sealedChildEnv } from "./_child-env.mjs";
@@ -23,12 +24,16 @@ test("handler writes the session_id keyed by AIFY_AGENT_ID", () => {
   }
 });
 
-test("handler accepts AIFY_COMMS_AGENT_ID as a fallback", () => {
+test("the session hook and adapter accept an alias-only Claude launch", async () => {
   const dir = tmpDir("aify-claude-hook-");
   try {
     const payload = JSON.stringify({ session_id: "hook-sid-fb" });
-    handleClaudeSessionHook({ stdin: payload, env: { AIFY_COMMS_AGENT_ID: "coder-fb" }, dir });
+    const env = { AIFY_COMMS_AGENT_ID: "coder-fb" };
+    handleClaudeSessionHook({ stdin: payload, env, dir });
     assert.strictEqual(readClaudeSessionId({ agentId: "coder-fb", dir }), "hook-sid-fb");
+    const adapter = new ClaudeAdapter();
+    assert.equal(await adapter.discoverSessionId({ env, dir, homeDir: dir }), "hook-sid-fb");
+    assert.equal(await adapter.discoverSessionId({ env: {}, dir, homeDir: dir }), null);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
