@@ -16,6 +16,8 @@ class ClaudeAdapter(RuntimeAdapter):
     supports_steering = True
     supports_interrupt = True
     preferred_delivery_mode = "managed-via-wrapper"
+    # ASYMMETRY(claude): the native CLI supports resuming into a distinct, caller-selected UUID.
+    supports_native_fork = True
     #: Read from Claude Code 2.1.283's own command table (the installed claude.exe):
     #: `{type:"local",name:"compact",description:"Free up context by summarizing the conversation
     #: so far",...}`.

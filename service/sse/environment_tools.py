@@ -78,11 +78,18 @@ async def comms_spawn(
     subject: str | None = Field(default=None, description="Initial task subject"),
     priority: Priority | None = Field(default=None, description="Priority for the initial task"),
     envVars: dict[str, str] | None = Field(default=None, description="Extra worker env vars (NAME: value); AIFY_* is reserved"),
+    forkFrom: str | None = Field(default=None, description="Source agent ID for native fork"),
 ):
-    """Create a persistent managed agent on an aify-env environment. An existing available agent needs no spawn: a send cold-starts it."""
+    """Create a managed agent. Send to start an existing available agent."""
     if not SAFE_NAME.match(agentId):
         return tool_error(f'Invalid agent ID: must be 1-128 alphanumeric chars, dots, hyphens, underscores. Got: "{agentId}"')
     wanted = _normalize_runtime(runtime)
+    if isinstance(forkFrom, str):
+        result = await call('POST', '/spawn-requests', dict(createdBy=caller_id(ctx), agentId=agentId, role=role,
+            runtime=wanted, environmentId=environmentId or '', workspace=workspace, name=name, model=model,
+            instructions=instructions, initialMessage=initialMessage, subject=subject, priority=priority or 'normal',
+            envVars=envVars, mode='managed-fork', forkFrom=forkFrom))
+        return f'Native fork queued, not yet started. Definition request: {result["definitionRequest"]["id"]}.'
     envs = (await call("GET", "/environments")).get("environments") or []
 
     def runs(env):

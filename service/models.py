@@ -545,6 +545,8 @@ class SpawnRequestCreate(BaseModel):
     priority: str = "normal"
     subject: Optional[str] = None
     mode: str = "managed-warm"
+    forkFrom: Optional[str] = None
+    forkFromSessionId: Optional[str] = None
     resumePolicy: str = "native_first"
     channelIds: Optional[list[str]] = None
     envVars: Optional[dict[str, Any]] = None

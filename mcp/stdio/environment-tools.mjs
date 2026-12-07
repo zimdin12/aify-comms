@@ -98,7 +98,7 @@ export function registerEnvironmentTools(server, z) {
 
   server.tool(
     "comms_spawn",
-    "Create a persistent managed agent on an aify-env environment. An existing available agent needs no spawn: a send cold-starts it.",
+    "Create a managed agent. Send to start an existing available agent.",
     {
       from: z.string().describe("Your agent ID"),
       environmentId: z.string().optional().describe("From comms_envs. Omit to use the first that can claim a spawn for this runtime."),
@@ -113,10 +113,17 @@ export function registerEnvironmentTools(server, z) {
       subject: z.string().optional().describe("Initial task subject"),
       priority: z.enum(["normal", "high", "urgent"]).optional().describe("Priority for the initial task"),
       envVars: z.record(z.string(), z.string()).optional().describe("Extra worker env vars (NAME: value); AIFY_* is reserved"),
+      forkFrom: z.string().optional().describe("Source agent ID for native fork"),
     },
-    async ({ from, environmentId, agentId, role, runtime, workspace, name, model, instructions, initialMessage, subject, priority, envVars }) => {
+    async ({ from, environmentId, agentId, role, runtime, workspace, name, model, instructions, initialMessage, subject, priority, envVars, forkFrom }) => {
       try { validateName(agentId, "agent ID"); } catch (e) { return { content: [{ type: "text", text: e.message }], isError: true }; }
       const resolvedRuntime = normalizeRuntime(runtime || "generic");
+      if (forkFrom !== undefined) {
+        const r = await httpCall('POST', '/spawn-requests', { createdBy: from, agentId, role, runtime: resolvedRuntime,
+          environmentId: environmentId || '', workspace, name, model, instructions, initialMessage, subject,
+          priority: priority || 'normal', envVars, mode: 'managed-fork', forkFrom });
+        return { content: [{ type: 'text', text: `Native fork queued, not yet started. Definition request: ${r.definitionRequest.id}.` }] };
+      }
       const envs = (await httpCall("GET", "/environments")).environments || [];
       const now = Date.now();
       const runs = (item) => (item.runtimes || []).some((r) => normalizeRuntime(r.runtime || "") === resolvedRuntime);

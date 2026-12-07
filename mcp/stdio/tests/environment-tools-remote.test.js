@@ -205,6 +205,19 @@ test("a FAILED SPAWN renders the environments IDENTICALLY to the listing", async
   assert.equal(failedLines, listedLines);
 });
 
+test("native fork submits one explicit mode without selecting a host or forwarding a native handle", async () => {
+  reset({ definitionRequest: { id: "queued-fixture" } });
+  const spawn = tool("comms_spawn");
+  assert.ok(spawn.schema.forkFrom.isOptional);
+  const result = await spawn.callback({ from: "fixture", agentId: "child", role: "coder", runtime: "claude-code", forkFrom: "parent" });
+  assert.deepEqual(REQUESTS.map(({ method, url }) => [method, url]), [["POST", "/api/v1/spawn-requests"]]);
+  const body = JSON.parse(REQUESTS[0].body);
+  assert.deepEqual({ mode: body.mode, forkFrom: body.forkFrom, environmentId: body.environmentId },
+    { mode: "managed-fork", forkFrom: "parent", environmentId: "" });
+  assert.equal(Object.hasOwn(body, "forkFromSessionId"), false);
+  assert.match(text(result), /queued, not yet started.*queued-fixture/i);
+});
+
 // ── spawn refusals ──────────────────────────────────────────────────────────────────────────────
 
 test("an INVALID agent id is refused before anything is created", async () => {

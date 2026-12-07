@@ -26,6 +26,7 @@ from service.api_core.vocabulary import ENV_RUNTIME_MODES
 class RuntimeAdapter:
     # Subclasses own command and delivery policy. Env owns platform mode support.
     name: str
+    supports_native_fork = False
 
     @property
     def supports_resident(self) -> bool:

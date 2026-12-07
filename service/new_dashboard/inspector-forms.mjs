@@ -105,8 +105,7 @@ export function openContinueForm(sid, splitIdentity) {
   const target = state.sessions.find((s) => String(sessionId(s)) === String(sid));
   if (!target) { toast('Session not found', 'warn'); return; }
   const agentId = sessionAgentId(target) || '';
-  // NATIVE IS OFFERED ONLY FOR COMPACT. Continue-as makes a new identity, which only a fresh session
-  // can be. Which runtimes and states allow native is the service's call, made when it is submitted.
+  const canFork = splitIdentity && target.supportsNativeFork === true && target.sessionHandle;
   const modes = splitIdentity ? '' : `
       <label class="settings-label">How<select id="cont-mode">
         <option value="handoff" selected>Handoff: a fresh session, briefed below</option>
@@ -116,7 +115,11 @@ export function openContinueForm(sid, splitIdentity) {
   byId('inspector-content').innerHTML = `
     <div class="agent-drawer continue-form">
       <div class="agent-drawer-head"><strong>${splitIdentity ? 'Continue as new agent' : 'Compact session'}</strong></div>
-      <p class="subtle">${splitIdentity ? 'Splits into a new agent identity, briefed by an editable handoff packet.' : 'Compacts the agent, keeping the same agent ID.'}</p>${modes}
+      <p class="subtle">${splitIdentity ? 'Start a new agent from this session.' : 'Compacts the agent, keeping the same agent ID.'}</p>${modes}
+      ${canFork ? `<label class="settings-label">How<select id="cont-mode"><option value="handoff">Handoff</option>
+        <option value="fork">Native fork</option></select></label>
+        <p class="subtle">Native fork uses the source environment, runtime and workspace. Live parents are not yet qualified.</p>
+        <label class="settings-label">Native fork brief (optional)<input id="cont-fork-brief" type="text"></label>` : ''}
       <fieldset class="agent-edit-env">
         <legend>Handoff</legend>
         <label class="settings-label">Agent ID<input id="cont-agent-id" type="text" value="${esc(splitIdentity ? '' : agentId)}" placeholder="${esc(agentId)}"></label>
@@ -135,7 +138,11 @@ export function openContinueForm(sid, splitIdentity) {
   state.inspector = inspectorOpening('continue', { runId: '', sessionId: String(sid) });
   byId('inspector')?.classList.add('open');
   byId('inspector')?.classList.remove('run-inspector-sheet');
-  // Returned so a caller (and a test) can wait for the packet; the click path does not need to.
+  if (canFork) {
+    byId('cont-mode')?.addEventListener?.('change', event => {
+      for (const id of ['cont-env', 'cont-runtime', 'cont-workspace', 'cont-recent', 'cont-packet']) byId(id).disabled = event.target.value === 'fork';
+    });
+  }
   return fillHandoffBrief(sid);
 }
 

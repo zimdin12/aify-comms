@@ -400,6 +400,21 @@ test("submitContinue posts the session's OWN environment and runtime", async () 
   } finally { h.restore(); }
 });
 
+test("Native fork sends the selected session once, without fetching a handoff or accepting edited scope", async () => {
+  const h = withActions({ fields: { 'cont-mode': 'fork', 'cont-agent-id': 'child', 'cont-env': 'wrong-env',
+    'cont-runtime': 'hermes', 'cont-workspace': '/wrong', 'cont-fork-brief': 'Child only' } });
+  try {
+    state.sessions = [{ id: 's1', agentId: 'parent', environmentId: 'env-real', runtime: 'claude-code', workspace: '/actual', supportsNativeFork: true }];
+    const requests = answer(h, { '/spawn-requests': { definitionRequest: { id: 'queued' } } });
+    await submitContinue('s1', true);
+    assert.deepEqual(requests, ['POST /spawn-requests']);
+    const body = JSON.parse(h.sent[0].body);
+    assert.deepEqual([body.mode, body.forkFrom, body.forkFromSessionId], ['managed-fork', 'parent', 's1']);
+    assert.deepEqual([body.environmentId, body.runtime, body.workspace, body.initialMessage], ['env-real', 'claude-code', '/actual', 'Child only']);
+    assert.equal(Object.hasOwn(body, 'resumePolicy'), false);
+  } finally { h.restore(); }
+});
+
 test("A SESSION WITH NO BINDING SENDS NOTHING, rather than posting the word on the screen", async () => {
   // THE DEFECT. `sessionEnvironmentId` used to answer the display sentinel 'unassigned' and
   // `sessionRuntime` answered 'runtime', so this exact call posted

@@ -436,6 +436,7 @@ DEFINITION_REQUEST_MIGRATIONS = {
     "consequence_failed_at": "ALTER TABLE definition_requests ADD COLUMN consequence_failed_at TEXT DEFAULT ''",
     # D8: a creation's brief, {"subject","body","priority"} as JSON, carried to the spawn it queues; '' for none.
     "brief": "ALTER TABLE definition_requests ADD COLUMN brief TEXT DEFAULT ''",
+    "native_fork": "ALTER TABLE definition_requests ADD COLUMN native_fork TEXT NOT NULL DEFAULT ''",
 }
 
 # D8: the brief a spawn hands its first attach. The table came in with D9a, before this column.

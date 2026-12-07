@@ -420,7 +420,16 @@ test("the continue form is prefilled from the session, and a missing session ope
 
   const { html: split } = await withFields(() => openContinueForm("s1", true));
   assert.match(split, /id="cont-agent-id" type="text" value=""/, "continuing as a new agent asks for a new id");
-  assert.doesNotMatch(split, /id="cont-mode"/, "a new identity can only be a fresh session, so native is not offered");
+  assert.doesNotMatch(split, /id="cont-mode"/, "a session without the service capability offers only handoff");
+  Object.assign(state.sessions[0], { runtime: 'claude-code', supportsNativeFork: true, sessionHandle: 'recorded-handle' });
+  const requested = asked.length;
+  let opening;
+  const { html: fork, els: forkFields } = await withFields(() => (opening = openContinueForm('s1', true)));
+  assert.match(fork, /<option value="handoff">Handoff<\/option>\s*<option value="fork">Native fork/);
+  assert.match(fork, /Live parents are not yet qualified/);
+  assert.equal(forkFields['cont-packet'].value, 'THE SERVICE BRIEF', 'fork-eligible default Handoff must have an editable packet');
+  assert.equal(typeof opening?.then, 'function', 'opening the drawer returns the handoff fill promise');
+  assert.deepEqual(asked.slice(requested), ['/api/v1/agents/coder/compact/handoff-brief?sessionId=s1']);
   state.sessions = [];
   assert.equal(render(() => openContinueForm("gone", true)), "", "no session, no form");
 });

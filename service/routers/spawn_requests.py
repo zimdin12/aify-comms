@@ -43,6 +43,7 @@ from service.api_core.host_proof import judge_host_proof, presented_proof
 from service.api_core.claim_emptiness import spawn_request_is_empty
 from service.api_core.definition_creation import admit_creation, created_agent
 from service.api_core.handoff_restart import continue_as_into_own_id, restart_with_brief, same_id_handoff
+from service.api_core.native_fork import FORK_MODE, fork_target
 from service.api_core.definition_start import StartRefused, start_binding
 from service.api_core.operator_authz import (
     operator_key_from, prove_operator, recorded_operator_actor, refuse_a_reserved_agent_id,
@@ -146,7 +147,7 @@ SPAWN_REQUEST_PATCHABLE_STATUSES = frozenset(SPAWN_REQUEST_STATUSES) - {"queued"
 
 # Domain-local: after the handlers moved, nothing outside this module referenced either.
 _SPAWN_TERMINAL_STATUSES = {"running", "failed", "cancelled"}
-_SPAWN_MODES = {"managed-warm"}
+_SPAWN_MODES = {"managed-warm", FORK_MODE}
 
 
 @router.get("/spawn-requests")
@@ -242,6 +243,9 @@ async def create_spawn_request(req: SpawnRequestCreate, request: Request):
     mode = str(req.mode or "managed-warm").strip()
     if mode not in _SPAWN_MODES:
         raise HTTPException(400, f'Unsupported spawn mode "{mode}"')
+    native = mode == FORK_MODE
+    if native != bool(req.forkFrom) or (not native and req.forkFromSessionId is not None):
+        raise HTTPException(422, 'managed-fork requires forkFrom; ordinary spawns cannot name a fork source')
     # REFUSED BEFORE ANYTHING IS WRITTEN. These now reach the worker's environment, so a value no
     # environment can hold must fail here, loudly, rather than launch a worker without it.
     env_problems = spawn_env_problems(req.envVars)
@@ -264,7 +268,7 @@ async def create_spawn_request(req: SpawnRequestCreate, request: Request):
         if continue_as_into_own_id(req.agentId, req.metadata):
             raise HTTPException(422, f'Continue as needs a new agent id, not "{req.agentId}"; to restart '
                                      f'"{req.agentId}" into a fresh conversation with the brief, use Compact')
-        if same_id_handoff(req.agentId, req.metadata):
+        if not native and same_id_handoff(req.agentId, req.metadata):
             brief = ({"subject": req.subject or f"Handoff {req.agentId}", "body": req.initialMessage,
                       "priority": req.priority or "normal"} if str(req.initialMessage or "").strip() else None)
             restarted = await restart_with_brief(db, req.agentId, runtime=normalized_runtime, brief=brief,
@@ -290,7 +294,9 @@ async def create_spawn_request(req: SpawnRequestCreate, request: Request):
         if await (await db.execute("SELECT 1 FROM agents WHERE id = ?", (req.agentId,))).fetchone():
             raise HTTPException(409, f'Agent "{req.agentId}" already exists and no host defines it; define it on its '
                                      f'host (`aify-env agents import --write`), then start it')
-        env_cursor = await db.execute("SELECT * FROM environments WHERE id = ?", (req.environmentId,))
+        fork = await fork_target(db, req, normalized_runtime) if native else None
+        environment_id = fork['environmentId'] if fork else req.environmentId
+        env_cursor = await db.execute("SELECT * FROM environments WHERE id = ?", (environment_id,))
         env_row = await env_cursor.fetchone()
         if not env_row:
             raise HTTPException(404, f'Environment "{req.environmentId}" not found')
@@ -360,7 +366,7 @@ async def create_spawn_request(req: SpawnRequestCreate, request: Request):
                 409,
                 f'Environment "{req.environmentId}" cannot launch runtime "{normalized_runtime}". {unlaunchable}',
             )
-        workspace = _normalize_workspace_for_environment(environment, req.workspace or "")
+        workspace = _normalize_workspace_for_environment(environment, fork['workspace'] if fork else req.workspace or "")
         workspace_root = _workspace_root_for(environment, workspace)
         if not workspace and workspace_root:
             workspace = workspace_root
@@ -382,7 +388,7 @@ async def create_spawn_request(req: SpawnRequestCreate, request: Request):
         brief = ({"subject": req.subject or f"Spawn {req.agentId}", "body": req.initialMessage,
                   "priority": req.priority or "normal"} if str(req.initialMessage or "").strip() else None)
         queued = await admit_creation(db, req.agentId, str(environment.get("machineId") or ""), agent, brief,
-                                      created_by, _now())
+                                      created_by, _now(), fork=fork)
         await db.commit()
         return {"ok": True, "spawnRequest": None, "definitionRequest": queued}
     finally:

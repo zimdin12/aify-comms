@@ -14,6 +14,7 @@ from service.api_core.settings import _load_settings
 from service.api_core.terminal_status import _terminal_status_transition
 from service.api_core.running_spawn import _hand_settled_spawn_to_dispatch
 from service.api_core.restart_continuations import reserve_before_replacement
+from service.api_core.native_fork import default_profile, fork_source
 
 
 async def recorded_binding(db, session_id):
@@ -83,9 +84,21 @@ async def prepare_launch(db, environment, request_id, body, now):
     if old:
         if (old['environment_id'], old['bridge_id']) != (environment['id'], body['bridgeId']):
             raise HTTPException(409, 'prepared launch belongs to another environment or bridge')
-        return json.loads(old['launch_json'])
+        replay = json.loads(old['launch_json'])
+        if 'fork' in replay:
+            raise HTTPException(409, 'native fork launch already issued; it will not be issued again')
+        return replay
     workspace, _ = _workspace_for_environment(env, binding.workspace)
-    handle = await _native_resume_handle(db, request, binding.runtime, agent)
+    intent = json.loads(request['intent']) if request['action'] == 'spawn' else {}
+    fork = None
+    if 'fork' in intent:
+        fork = intent['fork']
+        if (request['action'] != 'spawn' or request['expected_lifetime'] is not None or not isinstance(fork, dict)
+                or (binding.runtime, environment['id'], workspace) != (fork.get('runtime'), fork.get('environmentId'), fork.get('workspace'))
+                or not default_profile('', binding.env)
+                or await fork_source(db, fork['agentId'], fork['sessionId']) != fork):
+            raise HTTPException(409, 'native fork source or destination scope moved')
+    handle = str(uuid.uuid4()) if fork else await _native_resume_handle(db, request, binding.runtime, agent)
     if binding.runtime == 'pi' and not handle.strip():
         raise HTTPException(409, 'pi launch requires an actual native session handle')
     session_id, terminal_id, spec_id = ('life_session_' + uuid.uuid4().hex, 'life_term_' + uuid.uuid4().hex, 'life_spec_' + uuid.uuid4().hex)
@@ -97,7 +110,7 @@ async def prepare_launch(db, environment, request_id, body, now):
         'runtimeState': {'resumePolicy': 'fresh_context'} if request['fresh_context'] else {},
         'herdrSpace': herdr_space_of(agent),
     }, spec['model'], runtime_config)
-    session = {'agent_id': request['agent_id'], 'runtime': binding.runtime, 'session_handle': handle}
+    session = {'agent_id': request['agent_id'], 'runtime': binding.runtime, 'session_handle': '' if fork else handle}
     argv = _default_console_argv(session, workspace)
     terminal = {'id': terminal_id, 'agentId': request['agent_id'], 'runtime': binding.runtime, 'sessionHandle': handle, 'role': binding.role}
     launch = {
@@ -110,11 +123,13 @@ async def prepare_launch(db, environment, request_id, body, now):
         'unsetEnv': list(NEVER_INHERITED), 'herdrSpace': projection['herdrSpace'],
         'definition': {'storeId': binding.store_id, 'incarnation': binding.incarnation, 'revision': binding.revision},
     }
+    if fork:
+        launch.update(argv=[], fork={'sourceHandle': fork['sourceHandle'], 'argv': argv})
     if request['action'] == 'restart':
         await reserve_before_replacement(db, request_id, environment['id'], binding.runtime, now)
     await _insert(db, 'spawn_specs', dict(id=spec_id, agent_id=request['agent_id'], environment_id=environment['id'], workspace=workspace, created_at=now, updated_at=now, **spec))
-    await _insert(db, 'agent_sessions', dict(id=session_id, agent_id=request['agent_id'], environment_id=environment['id'], runtime=binding.runtime, workspace=workspace, owner_bridge_id=body['bridgeId'], terminal_id=terminal_id, terminal_status='starting', terminal_command=launch['command'], terminal_workspace=workspace, session_handle=handle, spawn_spec_id=spec_id, spawn_request_id=None, status='starting', started_at=now, last_seen=now))
-    await _insert(db, 'terminal_sessions', dict(id=terminal_id, session_id=session_id, agent_id=request['agent_id'], environment_id=environment['id'], bridge_id=body['bridgeId'], runtime=binding.runtime, workspace=workspace, command=launch['command'], argv=json.dumps(argv), status='starting', requested_by=request['requested_by'], created_at=now, updated_at=now, start_intent='start'))
+    await _insert(db, 'agent_sessions', dict(id=session_id, agent_id=request['agent_id'], environment_id=environment['id'], runtime=binding.runtime, workspace=workspace, owner_bridge_id=body['bridgeId'], terminal_id=terminal_id, terminal_status='starting', terminal_command=launch['command'], terminal_workspace=workspace, session_handle='' if fork else handle, spawn_spec_id=spec_id, spawn_request_id=None, status='starting', started_at=now, last_seen=now))
+    await _insert(db, 'terminal_sessions', dict(id=terminal_id, session_id=session_id, agent_id=request['agent_id'], environment_id=environment['id'], bridge_id=body['bridgeId'], runtime=binding.runtime, workspace=workspace, command=launch['command'], argv=json.dumps(launch['argv']), status='starting', requested_by=request['requested_by'], created_at=now, updated_at=now, start_intent='start'))
     await _insert(db, 'lifecycle_launches', dict(request_id=request_id, environment_id=environment['id'], bridge_id=body['bridgeId'], session_id=session_id, terminal_id=terminal_id, spec_id=spec_id, launch_json=json.dumps(launch), created_at=now))
     return launch
 

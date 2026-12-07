@@ -37,7 +37,7 @@ def created_agent(agent_id: str, *, name: str, role: str, runtime: str, workspac
 
 
 async def admit_creation(db, agent_id: str, machine_id: str, agent: dict, brief: Optional[dict], requested_by: str,
-                         now: str) -> dict:
+                         now: str, *, fork=None) -> dict:
     """Queue the creation of `agent_id` on `machine_id`'s current store. The caller holds the write lock and
     has checked that no host defines the id."""
     store = await (await db.execute(
@@ -57,9 +57,9 @@ async def admit_creation(db, agent_id: str, machine_id: str, agent: dict, brief:
     request_id = f"defreq_{int(time.time() * 1000)}_{uuid.uuid4().hex[:8]}"
     await db.execute(
         "INSERT INTO definition_requests (id, agent_id, machine_id, store_id, expected_incarnation, expected_revision, "
-        "patch, requested_by, created_at, expires_at, brief) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        "patch, requested_by, created_at, expires_at, brief, native_fork) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         (request_id, agent_id, machine_id, store["store_id"], *requests.CREATION, json.dumps(agent), requested_by,
-         now, _iso_add_seconds(now, requests.REQUEST_TTL_SECONDS), json.dumps(brief) if brief else ""))
+         now, _iso_add_seconds(now, requests.REQUEST_TTL_SECONDS), json.dumps(brief) if brief else "", json.dumps(fork) if fork else ""))
     return await requests.request_by_id(db, request_id)
 
 
@@ -87,11 +87,12 @@ async def _spawn(db, row, held, now: str) -> tuple[str, str, str]:
         reason = f"{row['agent_id']} is now defined by {held['machine_id']} at another lifetime"
         return 'none', reason, f"nothing spawned: {reason}"
     request_id = f"spawn-{row['id']}"
+    fork = row['native_fork']
     intent = json.dumps({"agentId": row["agent_id"], "action": "spawn", "requestedBy": row["requested_by"],
-                         "createdBy": row["id"]}, sort_keys=True)
+                         "createdBy": row["id"], **({'fork': json.loads(fork)} if fork else {})}, sort_keys=True)
     try:
         await lifecycle.queue_lifecycle(db, request_id, held, action="spawn", actor=row["requested_by"],
-                                        expected_lifetime=None, fresh_context=True, intent=intent, now=now,
+                                        expected_lifetime=None, fresh_context=not fork, intent=intent, now=now,
                                         brief=row["brief"] or "")
     except HTTPException as refused:
         message = refused.detail['message'] if isinstance(refused.detail, dict) else refused.detail

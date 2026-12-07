@@ -5,6 +5,8 @@ What is open now: known limitations, deferred work, and things to watch. Complem
 and superseded entries are in [docs/archive/KNOWN_ISSUES-archive.md](docs/archive/KNOWN_ISSUES-archive.md),
 kept as evidence. Last reviewed 2026-10-13.
 
+- **Native fork requires a recorded default-profile source** (#57). Custom or unrecorded profiles are refused, not
+  started fresh. Reopen when Comms records native profile custody for the source and destination.
 - **Deferred by the operator: Codex work** (2026-11-29, "no to codex related stuff"). Three pieces wait for Codex
   to be resumed:
   - native Codex HTTP integration (aify-wrapper#24, closed);

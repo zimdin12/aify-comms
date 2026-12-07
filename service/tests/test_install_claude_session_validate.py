@@ -21,6 +21,8 @@ rendered output.
 
 from __future__ import annotations
 
+import re
+
 from service.tests._launchers import launcher
 
 
@@ -48,9 +50,11 @@ def test_claude_wrapper_validate_is_non_fatal():
 
     A stale session id must degrade to a fresh session, never to a wrapper that refuses to start.
     """
-    text = _rendered_wrapper()
-    assert "if [ -n \"${CLAUDE_RESUME_ID:-}\" ] && ! validate_claude_session_id" in text, (
-        "the validator must be called inside a condition, where a non-zero return is not fatal"
+    calls = [line.strip() for line in _rendered_wrapper().splitlines()
+             if not line.lstrip().startswith('#') and re.search(r'\bvalidate_claude_session_id\s+', line)]
+    assert calls, 'the rendered launcher must call the validator'
+    assert all(re.fullmatch(r'if\s+.+&&\s+!\s+validate_claude_session_id\s+[^;]+;\s*then', line) for line in calls), (
+        'the validator must be called inside a condition, where a non-zero return is not fatal'
     )
 
 

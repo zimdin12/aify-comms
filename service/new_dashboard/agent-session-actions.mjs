@@ -252,30 +252,34 @@ export async function submitContinue(sid, splitIdentity) {
   if (!splitIdentity && v('cont-mode') === 'native') { await submitNativeCompact(sourceAgent, sid); return; }
   const newAgentId = splitIdentity ? v('cont-agent-id') : (v('cont-agent-id') || sourceAgent);
   if (!newAgentId) { toast('Agent ID is required', 'error'); return; }
+  const nativeFork = splitIdentity && v('cont-mode') === 'fork';
+  if (nativeFork && target.supportsNativeFork !== true) { toast('Native fork is not supported for this runtime', 'error'); return; }
   // SAY WHICH FIELD IS MISSING, HERE, rather than posting a value the server has to reject.
   // These two fell back to `sessionEnvironmentId`/`sessionRuntime`, which used to answer the display
   // sentinels 'unassigned' and 'runtime' — so a session with no binding posted
   // `environmentId: "unassigned"` and the operator was told `Environment "unassigned" not found`,
   // naming an environment that has never existed anywhere. Empty is now empty, and the form says so.
-  const environmentId = v('cont-env') || sessionEnvironmentId(target);
+  const environmentId = (!nativeFork && v('cont-env')) || sessionEnvironmentId(target);
   if (!environmentId) { toast('Environment is required — this session has no binding, so type one', 'error'); return; }
-  const runtime = v('cont-runtime') || sessionRuntime(target);
+  const runtime = (!nativeFork && v('cont-runtime')) || sessionRuntime(target);
   if (!runtime) { toast('Runtime is required — this session does not name one, so type one', 'error'); return; }
   try {
     // AN EMPTY PACKET IS FETCHED, NOT SENT. The form fills it once the brief arrives; a submit that beats
     // that fetch, or a failed one, must not start a fresh session with no first message at all.
     // A brief filled in for another count than the form now names is fetched again for this one.
     const fresh = !v('cont-packet') || briefIsStale(byId('cont-packet'), v('cont-recent'));
-    const packet = fresh ? (await loadHandoffBrief(sourceAgent, sid, v('cont-recent'))).text : v('cont-packet');
+    const packet = nativeFork ? v('cont-fork-brief') : fresh ? (await loadHandoffBrief(sourceAgent, sid, v('cont-recent'))).text : v('cont-packet');
     await api('/spawn-requests', {
       method: 'POST',
       body: JSON.stringify({
         createdBy: 'dashboard', environmentId,
         agentId: newAgentId, role: v('cont-role') || 'coder', runtime,
-        workspace: v('cont-workspace') || target.workspace || target.cwd, initialMessage: packet,
+        workspace: (!nativeFork && v('cont-workspace')) || target.workspace || target.cwd, initialMessage: packet,
         subject: splitIdentity ? `Continue as from ${sourceAgent}` : `Handoff compact from ${sourceAgent}`,
-        mode: 'managed-warm', resumePolicy: 'fresh_context',
-        metadata: { continuedFromSessionId: sid, continuedFromAgentId: sourceAgent, compactMode: 'handoff', sameAgentId: newAgentId === sourceAgent, splitIdentity },
+        ...(nativeFork ? { mode: 'managed-fork', forkFrom: sourceAgent, forkFromSessionId: sid } : {
+          mode: 'managed-warm', resumePolicy: 'fresh_context',
+          metadata: { continuedFromSessionId: sid, continuedFromAgentId: sourceAgent, compactMode: 'handoff', sameAgentId: newAgentId === sourceAgent, splitIdentity },
+        }),
       }),
     });
     toast(splitIdentity ? `Continue-as queued for ${newAgentId}` : `Compact queued for ${newAgentId}`, 'ok');

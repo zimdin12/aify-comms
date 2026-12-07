@@ -19,6 +19,7 @@ from typing import Any, Optional
 from service.secret_redaction import redact_config, redact_secrets
 from service.api_core.terminal_tail_buffer import current_seq, current_tail
 from service.api_core.capabilities import _row_capabilities
+from service.api_core.native_fork import supports_native_fork
 from service.api_core.liveness import _agent_wake_mode
 from service.api_core.runtime import _normalize_runtime, _normalize_session_mode
 from service.api_core.serialization import _json_loads_or
@@ -176,6 +177,7 @@ def _agent_session_to_dict(row) -> dict[str, Any]:
         "appServerUrl": row["app_server_url"] or "",
         "spawnSpecId": row["spawn_spec_id"] or "",
         "spawnRequestId": row["spawn_request_id"] or "",
+        "supportsNativeFork": supports_native_fork(row["runtime"]),
         "capabilities": _json_loads_or(row["capabilities"], {}),
         "telemetry": _json_loads_or(row["telemetry"], {}),
         "status": row["status"] or "",
