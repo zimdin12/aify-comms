@@ -72,12 +72,14 @@ class HermesFileToolsTests(unittest.TestCase):
     def setUp(self):
         _StandIn.received.clear()
         self.file_tools._schemas = None
+        self.file_tools._query_launch.cache_clear()
         # Every input the CLI resolves, sealed: the stand-in's URL, a fixture key, a fixture agent.
         url = f"http://127.0.0.1:{self.server.server_address[1]}"
         self.env = mock.patch.dict(os.environ, {
             "AIFY_COMMS_MCP": "http", "AIFY_SERVER_URL": url, "CLAUDE_MCP_SERVER_URL": url, "AIFY_SERVER_URLS": "",
             "AIFY_API_KEY": "fixture-key", "CLAUDE_MCP_API_KEY": "", "AIFY_AGENT_ID": "hermes-probe",
-            "AIFY_COMMS_AGENT_ID": "",
+            "AIFY_COMMS_AGENT_ID": "", "AIFY_LAUNCH_SERVICE": "", "AIFY_LAUNCH_ENDPOINT": "",
+            "AIFY_LAUNCH_MCP_TRANSPORT": "",
         })
         self.env.start()
         self.addCleanup(self.env.stop)
@@ -98,15 +100,30 @@ class HermesFileToolsTests(unittest.TestCase):
         self.assertEqual(self.registered(), {})
 
     def test_a_binary_file_is_shared_byte_for_byte_as_the_agent(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            source = Path(tmp) / "a.zip"
-            source.write_bytes(PAYLOAD)
-            reply = self.registered()["comms_share_file"]["handler"]({"filePath": str(source)})
+        os.environ.update(AIFY_LAUNCH_SERVICE="aify-comms", AIFY_LAUNCH_ENDPOINT=os.environ["AIFY_SERVER_URL"],
+                          AIFY_LAUNCH_MCP_TRANSPORT="http", AIFY_COMMS_MCP="", AIFY_SERVER_URL="",
+                          CLAUDE_MCP_SERVER_URL="")
+        with mock.patch.object(self.file_tools, "_run", wraps=self.file_tools._run) as run:
+            tools = self.registered()
+            self.assertEqual(self.registered().keys(), tools.keys())
+            with tempfile.TemporaryDirectory() as tmp:
+                source = Path(tmp) / "a.zip"
+                source.write_bytes(PAYLOAD)
+                reply = tools["comms_share_file"]["handler"]({"filePath": str(source)})
+            self.assertEqual([call.args[0][0] for call in run.call_args_list], ["--list", "comms_share_file"])
+            self.assertEqual(run.call_args_list[0].args[0], ["--list", "--launch-transport"])
         self.assertIn(f'Shared "a.zip" ({len(PAYLOAD)} bytes)', reply)
         [post] = _StandIn.received
         self.assertEqual((post["path"], post["key"]), ("/api/v1/shared", "fixture-key"))
         self.assertIn(PAYLOAD, post["body"], "the file's bytes did not reach the service unchanged")
         self.assertIn(b"hermes-probe", post["body"], "the sender is not the agent")
+
+    def test_absent_node_cannot_admit_an_owned_transport_but_keeps_legacy_selection(self):
+        owned = {"AIFY_LAUNCH_SERVICE": "aify-comms", "AIFY_LAUNCH_ENDPOINT": os.environ["AIFY_SERVER_URL"],
+                 "AIFY_LAUNCH_MCP_TRANSPORT": "http"}
+        with mock.patch.object(self.file_tools.shutil, "which", return_value=None):
+            self.assertFalse(self.file_tools.holds_file_tools(owned))
+            self.assertTrue(self.file_tools.holds_file_tools({**owned, "AIFY_COMMS_MCP": "HTTP "}))
 
     def test_a_shared_binary_is_saved_byte_for_byte(self):
         with tempfile.TemporaryDirectory() as tmp:

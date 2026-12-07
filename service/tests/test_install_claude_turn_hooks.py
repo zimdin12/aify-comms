@@ -62,6 +62,5 @@ def test_turn_hooks_are_installed_for_claude(install_text: str):
         ), f"{hook} is called somewhere, but not inside any `CLIENT = claude` branch"
 
 
-def test_turn_hooks_noop_without_agent_or_destination(install_text: str):
-    # A plain session has no identity; old-only hooks still work and a bound env needs no comms URL.
-    assert '[ -n "${AIFY_AGENT_ID:-}" ] && { [ -n "${AIFY_COMMS_URL:-}" ] || { [ -n "${AIFY_ENV_INSTANCE:-}" ] && [ -n "${AIFY_LIFETIME:-}" ]; }; }' in install_text
+# The rendered command's identity and destination gates are exercised under dash in
+# test_a_claude_hook_is_timed_by_the_shell_even_under_dash.py.

@@ -34,7 +34,7 @@ import { resolveServiceKeySync } from "aify-env/client/credentials";
 // The credential aify-env holds for this service, read the way that daemon stores it. See
 // `API_KEY` below for why the environment alone was not enough.
 import { keyForEndpoint, sameEndpoint, transportBase } from "./registry-credential.mjs";
-import { API_KEY_ENV_NAMES, ENDPOINT_ENV_NAMES } from "./service-env-names.mjs";
+import { API_KEY_ENV_NAMES, ENDPOINT_ENV_NAMES, commsBridgeEndpoint } from "./service-env-names.mjs";
 export { API_KEY_ENV_NAMES, ENDPOINT_ENV_NAMES };
 
 
@@ -95,9 +95,7 @@ export function legacyExportedKey(url, env) {
  */
 
 
-const SERVER_URL = transportBase(
-  ENDPOINT_ENV_NAMES.map((name) => process.env[name]).find(Boolean) || "",
-);
+const SERVER_URL = transportBase(commsBridgeEndpoint());
 
 /**
  * The key this process authenticates with: the environment first, then the credential aify-env holds.

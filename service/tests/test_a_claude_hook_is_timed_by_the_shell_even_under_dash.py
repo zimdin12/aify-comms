@@ -59,13 +59,27 @@ class AClaudeHookIsTimedByTheShellTests(unittest.TestCase):
             )
             command = rendered.stdout
             self.assertIn("node", command, f"CONTROL: nothing was rendered: {rendered.stderr}")
-            env = {k: v for k, v in os.environ.items() if k != "EPOCHREALTIME"}
-            env.update(AIFY_AGENT_ID="dash-agent", AIFY_COMMS_URL="http://127.0.0.1:9", RECORD=str(record))
-            before = time.time()
-            subprocess.run([dash, "-c", command], env=env)
-            after = time.time()
-            self.assertTrue(record.exists(), "CONTROL: the stub never ran, so this test judged nothing")
-            fired = record.read_text(encoding="utf-8").strip()
-        self.assertRegex(fired, r"^\d+[.,]\d{6,9}$", f"under dash the hook handed node no time of its own: {fired!r}")
-        seconds = float(fired.replace(",", "."))
-        self.assertTrue(before - 1 <= seconds <= after + 1, f"{seconds} is not when the hook ran ({before}..{after})")
+            env = {k: v for k, v in os.environ.items() if k != "EPOCHREALTIME" and not k.startswith("AIFY_")}
+            env.update(AIFY_AGENT_ID="dash-agent", RECORD=str(record))
+            url = "http://127.0.0.1:9"
+            launch = dict(AIFY_LAUNCH_SERVICE="aify-comms", AIFY_LAUNCH_ENDPOINT=url, AIFY_LAUNCH_MCP_TRANSPORT="http")
+            for label, inputs, runs in (
+                ("old launch", {"AIFY_COMMS_URL": url}, True),
+                ("owned launch", launch, True),
+                ("bound Env", {"AIFY_ENV_INSTANCE": "fixture", "AIFY_LIFETIME": "fixture"}, True),
+                ("foreign launch", {**launch, "AIFY_LAUNCH_SERVICE": "other"}, False),
+                ("partial launch", {**launch, "AIFY_LAUNCH_MCP_TRANSPORT": ""}, False),
+                ("anonymous launch", {**launch, "AIFY_AGENT_ID": ""}, False),
+                ("no destination", {}, False),
+            ):
+                with self.subTest(launch=label):
+                    before = time.time()
+                    subprocess.run([dash, "-c", command], env={**env, **inputs}, check=True)
+                    after = time.time()
+                    self.assertEqual(record.exists(), runs, f"hook startup for {label}")
+                    if runs:
+                        fired = record.read_text(encoding="utf-8").strip()
+                        record.unlink()
+                        self.assertRegex(fired, r"^\d+[.,]\d{6,9}$", f"under dash the hook handed node no time: {fired!r}")
+                        seconds = float(fired.replace(",", "."))
+                        self.assertTrue(before - 1 <= seconds <= after + 1, f"{seconds} is not when the hook ran ({before}..{after})")

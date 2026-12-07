@@ -20,7 +20,8 @@ class CodexMcpForwardsAuthNamesNotValues(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix='codex-auth-allowlist-') as temporary:
             home = Path(temporary)
             config = home / 'config.toml'
-            config.write_text('[mcp_servers.aify-comms]\ncommand = "node"\nenv_vars = ["OLD_NAME"]\n')
+            config.write_text('[mcp_servers.aify-comms]\ncommand = "node"\nenv_vars = ["OLD_NAME"]\n'
+                              '[mcp_servers.other]\ncommand = "node"\nenv_vars = ["OTHER_NAME"]\n')
             token = 'fixture-token-must-not-be-written-to-toml'
             url = 'ws://127.0.0.1:18888/fixture-not-a-server'
             env = {name: value for name, value in os.environ.items()
@@ -35,7 +36,11 @@ class CodexMcpForwardsAuthNamesNotValues(unittest.TestCase):
             )
             self.assertEqual(result.returncode, 0, result.stderr)
             rendered = config.read_text()
-            forwarded = tomllib.loads(rendered)['mcp_servers']['aify-comms']['env_vars']
+            servers = tomllib.loads(rendered)['mcp_servers']
+            self.assertEqual(servers['other']['env_vars'], ['OTHER_NAME'])
+            forwarded = servers['aify-comms']['env_vars']
+            self.assertEqual([name for name in forwarded if name.startswith('AIFY_LAUNCH_')],
+                             ['AIFY_LAUNCH_SERVICE', 'AIFY_LAUNCH_ENDPOINT', 'AIFY_LAUNCH_MCP_TRANSPORT'])
             self.assertIn('AIFY_CODEX_APP_SERVER_URL', forwarded, 'control: writer did not emit its existing names')
             for name in ('AIFY_CODEX_REMOTE_AUTH_TOKEN_ENV', 'AIFY_CODEX_APP_SERVER_TOKEN'):
                 with self.subTest(required=name):

@@ -61,6 +61,24 @@ def test_still_reads_a_pre_contract_launcher():
         assert _ask(directory) == "http://192.168.1.9:8800"
 
 
+@pytest.mark.parametrize("marker,expected", [
+    ('"https://fixture.invalid:8821/base"', "https://fixture.invalid:8821/base"),
+    ("'https://fixture.invalid:8821/base'", "https://fixture.invalid:8821/base"),
+    ("https://fixture.invalid:8821/base", "https://fixture.invalid:8821/base"),
+    ('"https://$(printf fixture.invalid)"', "http://192.168.1.9:8800"),
+    ('"https://$HOST/path"', "http://192.168.1.9:8800"),
+])
+def test_reads_the_baked_literal_before_legacy_without_running_launcher(tmp_path, marker, expected):
+    launcher = tmp_path / "claude-aify"
+    launcher.write_text(
+        f'#!/bin/bash\n: > "{(tmp_path / "executed").as_posix()}"\n'
+        f'HARNESS_BAKED_ENDPOINT={marker}\n' + LEGACY, encoding="utf-8",
+    )
+    launcher.chmod(0o755)
+    assert _ask(tmp_path) == expected
+    assert not (tmp_path / "executed").exists()
+
+
 def test_neither_update_path_carries_its_own_copy_of_the_regex():
     """The two paths drifted because each had its own. A grep for the pre-contract pattern in either
     script means somebody added a second reader back."""

@@ -55,6 +55,7 @@ def run_tail(tmp_path, *, windows=False, mode="assets-only", client="claude", st
     env = {**os.environ, "HOME": home.as_posix(), "USERPROFILE": str(home),
            "SCRIPT_DIR": scripts.parent.as_posix(), "AIFY_BRIDGE_DIR": bridge.as_posix(),
            "CLIENT": client, "MODE": mode, "SERVER_URL": "http://fixture.invalid:8800",
+           "AIFY_SERVICE_REGISTRY": (home / "registry with space.json").as_posix(),
            "WITH_HOOK": "false", "WINDOWS": "1" if windows else "0", "TRACE": trace.as_posix(),
            "ARGV_FILE": argv.as_posix(), "CHANNEL_STATUS": str(status), "EARLIER_STATUS": "73" if fail_earlier else "0"}
     result = subprocess.run([bash(), script.as_posix()], env=env, capture_output=True, text=True)
@@ -74,6 +75,7 @@ def test_policy_refusal_is_after_the_last_writer_and_suppresses_completion(tmp_p
     assert [value.decode() for value in args] == [
         f"native:{bridge.as_posix()}/node_modules/aify-wrapper/lib/channel-install.mjs",
         "install", "--bridge-dir", f"native:{bridge.as_posix()}",
+        "--registry", f"native:{(home / 'registry with space.json').as_posix()}", "--service", "aify-comms",
     ]
     # Same completed assets can be retried; this is caller continuation, not a claim of real plugin idempotence.
     good, calls, _, _, _ = run_tail(tmp_path, windows=windows)

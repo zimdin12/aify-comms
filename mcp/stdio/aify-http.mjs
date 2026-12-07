@@ -22,10 +22,9 @@
 
 import { keyForUrl } from "./aify-service-endpoint.mjs";
 import { transportBase } from "./registry-credential.mjs";
+import { commsBridgeEndpoint } from "./service-env-names.mjs";
 
-export const AIFY_SERVER_URL = transportBase(
-  process.env.CLAUDE_MCP_SERVER_URL || process.env.AIFY_SERVER_URL || "",
-).replace(/\/+$/, "");
+export const AIFY_SERVER_URL = transportBase(commsBridgeEndpoint()).replace(/\/+$/, "");
 /**
  * The key this process authenticates with, RE-EXPORTED rather than resolved again.
  *

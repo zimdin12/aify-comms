@@ -1407,10 +1407,10 @@ remove_hermes_notify_hook() {
 }
 
 agent_state_hook_command() {
-  # One resident state change, posted with the key the bridge resolves; the guard keeps plain sessions
-  # from starting node, and aify-env orders the background hooks by the fired time.
-  local script="$AIFY_BRIDGE_DIR/agent-state-event.mjs"
-  printf '%s' 'if [ -n "${AIFY_AGENT_ID:-}" ] && { [ -n "${AIFY_COMMS_URL:-}" ] || { [ -n "${AIFY_ENV_INSTANCE:-}" ] && [ -n "${AIFY_LIFETIME:-}" ]; }; }; then AIFY_HOOK_FIRED_AT="${EPOCHREALTIME:-$(date +%s.%N 2>/dev/null)}" node "'"$script"'" '"$1${2:+ $2}"' >/dev/null 2>&1 || true; fi'
+  # The launch endpoint only gates hook startup; Env still receives the event at its own descriptor.
+  local script="$AIFY_BRIDGE_DIR/agent-state-event.mjs" guard='[ -n "${AIFY_AGENT_ID:-}" ] && { { [ "${AIFY_LAUNCH_SERVICE:-}" = aify-comms ] && [ -n "${AIFY_LAUNCH_ENDPOINT:-}" ] && { [ "${AIFY_LAUNCH_MCP_TRANSPORT:-}" = http ] || [ "${AIFY_LAUNCH_MCP_TRANSPORT:-}" = stdio ]; }; } || [ -n "${AIFY_COMMS_URL:-}" ] || { [ -n "${AIFY_ENV_INSTANCE:-}" ] && [ -n "${AIFY_LIFETIME:-}" ]; }; }'
+  if [ "$1" = --guard ]; then printf '%s' "$guard"; return; fi
+  printf '%s' 'if '"$guard"'; then AIFY_HOOK_FIRED_AT="${EPOCHREALTIME:-$(date +%s.%N 2>/dev/null)}" node "'"$script"'" '"$1${2:+ $2}"' >/dev/null 2>&1 || true; fi'
 }
 
 install_codex_turn_hooks() {
@@ -1487,7 +1487,7 @@ install_hermes_turn_hooks() {
     IFS=: read -r event script state <<<"$spec"
     cat > "$hook_dir/$script" <<EOF
 #!/usr/bin/env bash
-if [ -n "\${AIFY_AGENT_ID:-}" ] && { [ -n "\${AIFY_COMMS_URL:-}" ] || { [ -n "\${AIFY_ENV_INSTANCE:-}" ] && [ -n "\${AIFY_LIFETIME:-}" ]; }; }; then
+if $(agent_state_hook_command --guard); then
   AIFY_HOOK_FIRED_AT="\${EPOCHREALTIME:-}" node $(shell_quote "$node_state_script") $state </dev/null >/dev/null 2>&1 &
 fi
 EOF
@@ -2032,7 +2032,7 @@ DOCTOR_PATH="$DOCTOR_BIN_DIR/aify-doctor"
 chmod +x "$DOCTOR_PATH" 2>/dev/null || true
 install_windows_cmd_shim "aify-doctor" "$DOCTOR_BIN_DIR"
 if [ "$MODE" = assets-only ] && [ "$CLIENT" = claude ]; then
-  node "$(path_for_node "$AIFY_BRIDGE_DIR/node_modules/aify-wrapper/lib/channel-install.mjs")" install --bridge-dir "$(path_for_node "$AIFY_BRIDGE_DIR")"
+  node "$(path_for_node "$AIFY_BRIDGE_DIR/node_modules/aify-wrapper/lib/channel-install.mjs")" install --bridge-dir "$(path_for_node "$AIFY_BRIDGE_DIR")" --registry "$(path_for_node "$AIFY_SERVICE_REGISTRY")" --service aify-comms
 fi
 echo ""
 [ "$standalone_status" -ne 0 ] || echo "=== Installation complete ==="

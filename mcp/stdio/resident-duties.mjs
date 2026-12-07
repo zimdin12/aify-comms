@@ -24,6 +24,7 @@ import { BRIDGE_BUILD_TAG } from "./bridge-build.mjs";
 import { BRIDGE_INSTANCE_ID } from "./bridge-instance.mjs";
 import { AIFY_AGENT_ID } from "./launch-identity.mjs";
 import { startLivenessHeartbeat } from "./liveness-heartbeat.js";
+import { ownedCommsLaunch } from "./service-env-names.mjs";
 import { __HEARTBEAT_MS } from "./poll-intervals.mjs";
 import { reportResidentLost } from "./resident-lost.mjs";
 import { __runtimeAdapter } from "./runtime-adapter.mjs";
@@ -33,8 +34,9 @@ import { makeDefaultHandlePoster, startSessionHandleHeartbeat } from "./session-
 const RESIDENT_LOST_BOUND_MS = 1500;
 
 /** Whether this launch's local comms process holds the resident duties. An RPC child (`AIFY_BRIDGE_DISABLED=1`) never does. */
-export function holdsResidentDuties(env = process.env) {
-  return String(env.AIFY_COMMS_MCP || "").trim().toLowerCase() === "http"
+export function holdsResidentDuties(env = process.env, launch = ownedCommsLaunch(env)) {
+  const transport = launch?.transport ?? String(env.AIFY_COMMS_MCP || "").trim().toLowerCase();
+  return transport === "http"
     && String(env.AIFY_BRIDGE_DISABLED || "").trim() !== "1";
 }
 

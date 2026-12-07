@@ -40,6 +40,11 @@ assert.doesNotMatch(text, /AIFY_MANAGED_DISPATCH = "1"/);
 assert.match(text, /env_vars = \[[^\]]*"AIFY_AGENT_ID"[^\]]*\]/);
 assert.match(text, /env_vars = \[[^\]]*"AIFY_MANAGED_VIA_WRAPPER"[^\]]*\]/);
 assert.match(text, /env_vars = \[[^\]]*"AIFY_SESSION_MODE"[^\]]*\]/);
+const ownedServer = text.split("[mcp_servers.aify-comms]")[1].split(/\n\[/)[0];
+const forwarded = JSON.parse(ownedServer.match(/^env_vars = (.+)$/m)[1]);
+assert.deepEqual(forwarded.filter(name => name.startsWith("AIFY_LAUNCH_")), [
+  "AIFY_LAUNCH_SERVICE", "AIFY_LAUNCH_ENDPOINT", "AIFY_LAUNCH_MCP_TRANSPORT",
+]);
 assert.match(text, /\[projects\."\/mnt\/c\/Users\/dev\/project_s"\]/);
 assert.doesNotMatch(text, /openmemory/);
 assert.doesNotMatch(text, /host\.docker\.internal/);

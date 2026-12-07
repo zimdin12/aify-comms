@@ -68,8 +68,10 @@ function carriersReadBy(fileName) {
   for (const match of source.matchAll(READ_LITERAL)) {
     if (SELECTS_A_SERVICE.test(match[1])) literals.add(match[1]);
   }
-  // Recognize the shared list's actual read expression, not just its name or import.
-  const readsList = /\bENDPOINT_ENV_NAMES\.map\(\s*\(?(\w+)\)?\s*=>\s*process\.env\[\1\]\s*\)/.test(source);
+  // Follow the called resolver, then check that it actually reads the registry's endpoint list.
+  const helper = readFileSync(join(STDIO, "service-env-names.mjs"), "utf8");
+  const readsList = /\bcommsBridgeEndpoint\(/.test(source)
+    && /return ENDPOINT_ENV_NAMES\.map\(\s*(\w+)\s*=>\s*env\[\1\]\s*\)/.test(helper);
   return { literals, throughList: readsList ? [...ENDPOINT_ENV_NAMES] : [] };
 }
 

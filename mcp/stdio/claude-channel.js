@@ -33,7 +33,7 @@ import {
 import { controlContent, dispatchContent } from "./claude-channel-content.js";
 import { TRUST_RULE } from "./tool-response-format.mjs";
 import { channelSource, isThisRoutesProducer, PLUGIN_ROUTE, USER_SCOPE_CHANNEL_SOURCE } from "./channel-producer.mjs";
-import { ENDPOINT_ENV_NAMES } from "./service-env-names.mjs";
+import { commsBridgeEndpoint, ownedCommsLaunch } from "./service-env-names.mjs";
 import { SERVICE_NAME } from "./service-name.mjs";
 import { ResidentDuties, holdsResidentDuties } from "./resident-duties.mjs";
 import { SHARED_FILE_TOOLS, callSharedFileTool } from "./shared-file-transfer.mjs";
@@ -50,9 +50,10 @@ const launchOutboxAgent = validTurnAddress(launchTurnAddress) ? launchTurnAddres
 // The plugin handoff is launch context, not a value a settings file supplies.
 const launchChannelService = process.env.AIFY_CHANNEL_ROUTE === PLUGIN_ROUTE ? process.env.AIFY_CHANNEL_SERVICE : undefined;
 const launchChannelEndpoint = process.env.AIFY_CHANNEL_ENDPOINT;
+const ownedLaunch = ownedCommsLaunch();
 loadSettingsEnv();
 
-const SERVER_URL = coerceLoopbackToIPv4(ENDPOINT_ENV_NAMES.map(name => process.env[name]).find(Boolean) || "");
+const SERVER_URL = coerceLoopbackToIPv4(commsBridgeEndpoint(process.env, ownedLaunch));
 const SERVER_URLS = uniqueServerUrls([
   SERVER_URL,
   ...splitServerUrls(process.env.CLAUDE_MCP_FALLBACK_URLS || process.env.AIFY_SERVER_FALLBACK_URLS || ""),
@@ -524,7 +525,7 @@ export async function runChannel({ fromPlugin = false } = {}) {
     await mcp.connect(new StdioServerTransport());
     return;
   }
-  const holdsResidency = holdsResidentDuties();
+  const holdsResidency = holdsResidentDuties(process.env, ownedLaunch);
   mcp = producerServer(fromPlugin, holdsResidency);
   // Write our claude-code runtime marker from this long-lived bridge process.
   // This must happen here, not in the wrapper's bash CLI call, because on

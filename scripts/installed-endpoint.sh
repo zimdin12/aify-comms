@@ -30,7 +30,14 @@ for name in claude-aify codex-aify hermes-aify pi-aify omp-aify; do
   file="$dir/$name"
   [ -f "$file" ] || continue
 
-  # The current shape, at ANY nesting depth. claude nests once:
+  # An owned launch records its baked endpoint separately from operator overrides.
+  found="$(sed -nE "s/^HARNESS_BAKED_ENDPOINT=(\"([^\"]*)\"|'([^']*)'|([^[:space:]\"']+))\r?$/\2\3\4/p" "$file" | head -1)"
+  case "$found" in
+    *[[:space:]\$\`\\]*) ;;  # Shell expressions are not baked literals.
+    http://?*|https://?*) printf '%s' "$found"; exit 0 ;;
+  esac
+
+  # The legacy shape, at ANY nesting depth. claude nests once:
   #   HARNESS_ENDPOINT="${HARNESS_ENDPOINT-${AIFY_COMMS_URL:-<url>}}"
   # hermes nests twice, because it falls back through a second variable first:
   #   HARNESS_ENDPOINT="${HARNESS_ENDPOINT-${AIFY_SERVER_URL:-${AIFY_COMMS_URL:-<url>}}}"

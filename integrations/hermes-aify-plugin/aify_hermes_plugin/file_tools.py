@@ -13,6 +13,7 @@ import json
 import os
 import shutil
 import subprocess
+from functools import cache
 from pathlib import Path
 
 #: The bridge copy beside this package: <root>/integrations/hermes-aify-plugin/aify_hermes_plugin -> <root>/mcp/stdio.
@@ -22,18 +23,41 @@ TOOLSET = "aify-comms-files"
 TIMEOUT_S = 300
 
 _schemas: list[dict] | None = None
+_LAUNCH_NAMES = ("AIFY_LAUNCH_SERVICE", "AIFY_LAUNCH_ENDPOINT", "AIFY_LAUNCH_MCP_TRANSPORT")
 
 
-def holds_file_tools(env=os.environ) -> bool:
-    return env.get("AIFY_COMMS_MCP", "").strip().lower() == "http"
-
-
-def _run(args: list[str]) -> subprocess.CompletedProcess:
+def _run(args: list[str], *, env=None) -> subprocess.CompletedProcess:
     node = shutil.which("node")
     if not node:
         raise RuntimeError("node is not on PATH")
     return subprocess.run([node, str(CLI), *args], capture_output=True, text=True, encoding="utf-8",
-                          timeout=TIMEOUT_S)
+                          timeout=TIMEOUT_S, env=env)
+
+
+@cache
+def _query_launch(facts: tuple[str, ...]) -> tuple[str | None, list[dict] | None]:
+    # Schema loading already runs Node. Ask the same command for the decision and cache both per launch.
+    try:
+        env = {**os.environ, **dict(zip(_LAUNCH_NAMES, facts, strict=True))}
+        result = _run(["--list", "--launch-transport"], env=env)
+        if result.returncode == 0:
+            answer = json.loads(result.stdout)
+            if (isinstance(answer, dict) and "transport" in answer and answer["transport"] in (None, "http", "stdio")
+                    and isinstance(answer.get("tools"), list)):
+                return answer["transport"], answer["tools"]
+    except (OSError, RuntimeError, subprocess.SubprocessError, ValueError):
+        pass
+    return None, None
+
+
+def _launch_info(env) -> tuple[str | None, list[dict] | None]:
+    facts = tuple(env.get(name, "") for name in _LAUNCH_NAMES)
+    return _query_launch(facts) if all(facts) else (None, None)
+
+
+def holds_file_tools(env=os.environ) -> bool:
+    transport, _ = _launch_info(env)
+    return (transport or env.get("AIFY_COMMS_MCP", "").strip().lower()) == "http"
 
 
 def _handler(name: str):
@@ -52,7 +76,8 @@ def register(ctx) -> None:  # noqa: ANN001 - hermes PluginContext
     if ctx is None or not holds_file_tools():
         return
     if _schemas is None:
-        _schemas = json.loads(_run(["--list"]).stdout)
+        _, tools = _launch_info(os.environ)
+        _schemas = tools if tools is not None else json.loads(_run(["--list"]).stdout)
     for schema in _schemas:
         ctx.register_tool(name=schema["name"], toolset=TOOLSET, schema=schema, handler=_handler(schema["name"]),
                           description=schema["description"])

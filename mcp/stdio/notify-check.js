@@ -11,6 +11,7 @@ import fs from "fs";
 import path from "path";
 import { createHash, randomBytes } from "crypto";
 import { destinationKeyResolver } from "./aify-service-endpoint.mjs";
+import { commsBridgeEndpoint, ownedCommsLaunch } from "./service-env-names.mjs";
 import { loadSettingsEnv } from "./load-env.js";
 import { envAgentId } from "./bound-agent-id.mjs";
 import {
@@ -18,13 +19,12 @@ import {
   rememberSeen, seenForSession, seenRecord,
 } from "./notify-notice.mjs";
 
-// Settings env first: the endpoint and the key may only be named in ~/.claude/settings.local.json.
+// Capture launch facts before filling legacy endpoint and key settings from settings.local.json.
+const ownedLaunch = ownedCommsLaunch();
 loadSettingsEnv();
 
-// AIFY_COMMS_URL last: it is the only one claude-aify exports into the harness, so without it every
-// launched Claude agent's hook stopped here (2026-10-14), as agent-state-event.mjs already allows for.
-const SERVER_URL = process.argv[2] || process.env.CLAUDE_MCP_SERVER_URL || process.env.AIFY_SERVER_URL
-  || process.env.AIFY_COMMS_URL || "";
+// The explicit hook endpoint wins; AIFY_COMMS_URL still covers older launchers.
+const SERVER_URL = process.argv[2] || commsBridgeEndpoint(process.env, ownedLaunch) || process.env.AIFY_COMMS_URL || "";
 if (!SERVER_URL) process.exit(0);
 // The same resolution every other bridge component uses: an exported key first, then the credential
 // the service registry names for THIS endpoint (and only this one).
