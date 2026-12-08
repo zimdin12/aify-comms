@@ -9,17 +9,12 @@
 // because the harness runs the launcher synchronously.
 
 import assert from "node:assert/strict";
-import { execFileSync, spawn } from "node:child_process";
+import { spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
-import { fileURLToPath } from "node:url";
 
-import { sealedChildEnv } from "./_child-env.mjs";
-import { runWrapper } from "./wrapper-harness.mjs";
-
-const STDIO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const REPO = path.resolve(STDIO, "..", "..");
+import { renderWrapper, runWrapper } from "./wrapper-harness.mjs";
 const KEY = "resume-recovery-key";
 const SEEDED_ID = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
 
@@ -41,13 +36,6 @@ function startService() {
   });
 }
 
-function renderAgainstThisCheckout() {
-  const dir = fs.mkdtempSync(path.join(fs.realpathSync(process.env.TEMP || "/tmp"), "aify-resume-key-"));
-  execFileSync("bash", [path.join(REPO, "install.sh"), "--client", "claude", "http://127.0.0.1:8899",
-    "--emit-wrappers", dir], { stdio: "ignore", env: sealedChildEnv({ AIFY_HOME: REPO.replace(/\\/g, "/") }) });
-  return dir;
-}
-
 function seedTranscript(home) {
   const dir = path.join(home, ".claude", "projects", "p");
   fs.mkdirSync(dir, { recursive: true });
@@ -55,8 +43,8 @@ function seedTranscript(home) {
 }
 
 test("--resume recovers the agent from a service that requires a key", async () => {
+  const rendered = renderWrapper("claude");
   const { child, url } = await startService();
-  const rendered = renderAgainstThisCheckout();
   try {
     const launcher = path.join(rendered, "claude-aify");
     const run = (env) => runWrapper(launcher, {

@@ -16,17 +16,18 @@ import path from "node:path";
 import { test } from "node:test";
 
 import { tmpDir } from "./_tmpdir.js";
-import { INSTALL_SH, RENDER_ENV } from "./wrapper-harness.mjs";
+import { INSTALL_SH, RENDER_ENV, seedRenderRegistry } from "./wrapper-harness.mjs";
 
 const NOWHERE = "http://127.0.0.2:1";
 const COMMS = { "aify-comms": { endpoint: NOWHERE, endpointEnv: ["AIFY_SERVER_URL"], mcp: [{ name: "aify-comms", command: "node", args: ["/b/server.js"] }] } };
 const DASHBOARD = { endpoint: "http://127.0.0.2:9700", credentialRef: "aify-dashboard.key", sessionInject: { mcp: true },
   mcp: [{ name: "aify-dashboard", command: "node", args: ["--experimental-strip-types", "/d/bridge/main.ts", "serve"] }] };
 
-function render(registryText, client = "claude") {
+function render(registryText, client = "claude", { owned = false } = {}) {
   const dir = tmpDir("aify-fragments-");
   const registry = path.join(dir, "services.json");
   fs.writeFileSync(registry, registryText);
+  if (owned) seedRenderRegistry(registry, NOWHERE);
   const out = path.join(dir, "out");
   // Its own temp root, so whatever the installer leaves in it is this run's.
   const temp = path.join(dir, "temp");
@@ -48,7 +49,7 @@ const sessionFragment = (text) => {
 };
 
 test("AN OPTED-IN SERVICE is baked into the launcher as the session fragment the pinned package computes", () => {
-  const { result, text, left } = render(JSON.stringify({ version: 1, services: { ...COMMS, "aify-dashboard": DASHBOARD } }));
+  const { result, text, left } = render(JSON.stringify({ version: 1, services: { "aify-dashboard": DASHBOARD } }), "claude", { owned: true });
   assert.equal(result.status, 0, result.stderr);
   assert.deepEqual(left, [], "CONTROL: a completed render removes its stage");
   const baked = sessionFragment(text);
@@ -59,7 +60,7 @@ test("AN OPTED-IN SERVICE is baked into the launcher as the session fragment the
 });
 
 test("CONTROL: a registry with nothing opted in bakes an empty fragment", () => {
-  const { result, text } = render(JSON.stringify({ version: 1, services: COMMS }));
+  const { result, text } = render(JSON.stringify({ version: 1, services: {} }), "claude", { owned: true });
   assert.equal(result.status, 0, result.stderr);
   assert.equal(sessionFragment(text), "");
 });

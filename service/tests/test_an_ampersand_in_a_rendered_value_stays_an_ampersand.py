@@ -14,6 +14,8 @@ from pathlib import Path
 
 import pytest
 
+from service.tests._launchers import seed_render_registry
+
 REPO = Path(__file__).resolve().parents[2]
 INSTALL_SH = REPO / "install.sh"
 PACKAGE = REPO / "mcp" / "stdio" / "node_modules" / "aify-wrapper"
@@ -26,8 +28,9 @@ def _render(tmp_path: Path, url: str) -> str:
     if not (PACKAGE / "render.sh").is_file():
         pytest.skip("aify-wrapper package not installed — run 'npm install' in mcp/stdio")
     out = tmp_path / "out"
+    env = seed_render_registry(tmp_path / "services.json")
     done = subprocess.run([bash, str(INSTALL_SH), "--client", "claude", url, "--emit-wrappers", str(out)],
-                          capture_output=True, text=True)
+                          capture_output=True, text=True, env=env)
     assert done.returncode == 0, done.stderr[-2000:]
     return (out / "claude-aify").read_text(encoding="utf-8")
 
@@ -55,7 +58,8 @@ def test_a_refused_render_fails_the_install_with_its_status(tmp_path):
     template = package / "wrappers" / "claude-aify.sh.in"
     template.write_text(template.read_text(encoding="utf-8") + "\n# @@NOBODY_SUPPLIES_THIS@@\n", encoding="utf-8")
     out = tmp_path / "out"
-    env = {**__import__("os").environ, "AIFY_WRAPPER_TEMPLATE_DIR": str(package / "wrappers").replace("\\", "/")}
+    env = seed_render_registry(tmp_path / "services.json")
+    env["AIFY_WRAPPER_TEMPLATE_DIR"] = (package / "wrappers").as_posix()
     done = subprocess.run([bash, str(INSTALL_SH), "--client", "claude", "http://127.0.0.2:1", "--emit-wrappers", str(out)],
                           capture_output=True, text=True, env=env)
     assert done.returncode == 78, (done.returncode, done.stderr[-1500:])

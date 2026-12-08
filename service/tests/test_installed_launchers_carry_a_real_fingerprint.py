@@ -24,6 +24,8 @@ from pathlib import Path
 
 import pytest
 
+from service.tests._launchers import seed_render_registry
+
 REPO = Path(__file__).resolve().parents[2]
 INSTALL_SH = REPO / "install.sh"
 REGISTRY_CLI = REPO / "mcp" / "stdio" / "node_modules" / "aify-wrapper" / "lib" / "registry-cli.mjs"
@@ -62,14 +64,15 @@ def _fingerprint_of(registry_file: Path) -> str:
     return out.stdout.strip()
 
 
-def _render_with_registry(tmp: Path, registry_file: Path) -> str:
+def _render_with_registry(tmp: Path, registry_file: Path, client: str = "claude") -> str:
     out = tmp / "out"
-    env = {**os.environ, "AIFY_SERVICE_REGISTRY": _posix(registry_file)}
+    env = (seed_render_registry(registry_file) if client == "claude"
+           else {**os.environ, "AIFY_SERVICE_REGISTRY": _posix(registry_file)})
     subprocess.run(
-        [_bash(), str(INSTALL_SH), "--client", "claude", RENDER_URL, "--emit-wrappers", _posix(out)],
+        [_bash(), str(INSTALL_SH), "--client", client, RENDER_URL, "--emit-wrappers", _posix(out)],
         check=True, capture_output=True, env=env,
     )
-    text = (out / "claude-aify").read_text(encoding="utf-8")
+    text = (out / f"{client}-aify").read_text(encoding="utf-8")
     for line in text.splitlines():
         if line.startswith(MARKER):
             return line[len(MARKER):].rstrip('"')
@@ -104,13 +107,12 @@ def test_a_different_registry_produces_a_different_fingerprint():
         assert _render_with_registry(tmp, one) != _render_with_registry(tmp, two)
 
 
-def test_an_absent_registry_still_renders_and_says_so():
-    """A host with no registry yet is a legitimate state, not a failure: the empty-registry
-    fingerprint is a real answer, and the install must not stop for it."""
+def test_codex_still_renders_and_names_an_absent_registry():
+    """The empty fingerprint is real. Codex does not need a Claude channel declaration."""
     with tempfile.TemporaryDirectory(prefix="aify-fp3-") as tmp:
         tmp = Path(tmp)
         missing = tmp / "nothing-here.json"
-        baked = _render_with_registry(tmp, missing)
+        baked = _render_with_registry(tmp, missing, "codex")
         assert baked == _fingerprint_of(missing), "absent must fingerprint as the empty registry"
 
 

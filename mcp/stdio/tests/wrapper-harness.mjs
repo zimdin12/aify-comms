@@ -38,6 +38,15 @@ export const INSTALL_SH = path.join(REPO, "install.sh");
  */
 export const RENDER_ENV = sealedChildEnv({ AIFY_HOME: REPO });
 
+// The real service registration owns the channel declaration, even in render-only fixtures.
+export function seedRenderRegistry(registry, endpoint, env = RENDER_ENV) {
+  const bridge = path.join(REPO, "mcp", "stdio").split(path.sep).join("/");
+  execFileSync(process.execPath, [path.join(bridge, "register-service-cli.mjs"), registry, endpoint, bridge], {
+    env: { ...env, CREDENTIAL_REF: "" }, stdio: ["ignore", "pipe", "pipe"],
+  });
+  return { ...env, AIFY_SERVICE_REGISTRY: registry };
+}
+
 // Rendered into the wrapper as its baked-in endpoint. A literal so the text is identical on every
 // machine, and deliberately NOT the operator's 8800.
 export const RENDER_URL = "http://127.0.0.1:8899";
@@ -73,7 +82,9 @@ export function renderWrapper(client, { url = RENDER_URL } = {}) {
   const cached = rendered.get(key);
   if (cached) return cached;
   const dir = tmpDir(`aify-${client}-wrapper-`);
-  execFileSync("bash", [INSTALL_SH, "--client", client, url, "--emit-wrappers", dir], { stdio: "ignore", env: RENDER_ENV });
+  const env = client === "claude"
+    ? seedRenderRegistry(path.join(tmpDir("aify-render-registry-"), "services.json"), url) : RENDER_ENV;
+  execFileSync("bash", [INSTALL_SH, "--client", client, url, "--emit-wrappers", dir], { stdio: ["ignore", "pipe", "pipe"], env });
   rendered.set(key, dir);
   return dir;
 }

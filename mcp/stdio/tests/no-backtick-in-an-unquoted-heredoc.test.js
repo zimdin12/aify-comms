@@ -29,9 +29,7 @@
 // produce shell text that was never literally in a template, which is why the rendered arm exists and
 // is not redundant with upstream's.
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, readdirSync, rmSync, existsSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync, readdirSync, existsSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -42,6 +40,7 @@ import { fileURLToPath } from "node:url";
 // here. What stays local is the POPULATION -- this repo's own shell producers, the bytes its pin
 // resolved to, and what it renders from them.
 import { scanHeredocs } from "aify-wrapper/lib/heredoc-scan.mjs";
+import { renderWrapper } from "./wrapper-harness.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const BRIDGE = path.resolve(HERE, "..");
@@ -97,16 +96,10 @@ test("THE RENDERED ARM: no launcher this installer writes contains one either", 
   // launcher can carry shell text that was never literally in a template -- and it is the rendered
   // file that a human runs. `--emit-wrappers` exits before npm, MCP registration, hook install or any
   // environment mutation, so this cannot touch a live host's bin.
-  const dir = mkdtempSync(path.join(tmpdir(), "aify-heredoc-"));
-  try {
-    execFileSync("bash", [path.join(REPO, "install.sh"), "--client", "claude", "http://127.0.0.2:1",
-      "--emit-wrappers", dir], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
-    const files = readdirSync(dir).filter((name) => !name.endsWith(".cmd") && !name.endsWith(".ps1"));
-    assert.ok(files.length, "--emit-wrappers produced nothing");
-    for (const name of files) clean(`rendered/${name}`, readFileSync(path.join(dir, name), "utf8"));
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
+  const dir = renderWrapper("claude", { url: "http://127.0.0.2:1" });
+  const files = readdirSync(dir).filter((name) => !name.endsWith(".cmd") && !name.endsWith(".ps1"));
+  assert.ok(files.length, "--emit-wrappers produced nothing");
+  for (const name of files) clean(`rendered/${name}`, readFileSync(path.join(dir, name), "utf8"));
 });
 
 // ---- controls ------------------------------------------------------------------------------------

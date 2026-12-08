@@ -28,10 +28,11 @@ const BRIDGE = path.resolve(HERE, "..");
 const REPO = path.resolve(BRIDGE, "..", "..");
 const TEMPLATES = path.join(BRIDGE, "node_modules", "aify-wrapper", "wrappers");
 
-// `export NAME=` with any leading whitespace. Only EXPORTED names cross into the runtime's
-// environment; a plain `NAME=` is a shell local the launcher uses to build its own command line, and
-// no reader could see it however hard it looked.
-const EXPORTED = /^[ \t]*export[ \t]+(AIFY_[A-Z0-9_]+)=/gm;
+// Scan assignment words on `export` lines, including a tuple exported on one line. This is
+// deliberately a scan of the literal assignment form, not a shell parser.
+const EXPORT_LINE = /^[ \t]*export[ \t]+([^\r\n]*)/gm;
+const ASSIGNMENT = /(?:^|[ \t])([A-Z_][A-Z0-9_]*)=(?:"(?:\\.|[^"\\])*"|'[^']*'|[^ \t"']*)/g;
+const INPUT_BOUNDARY = path.join(TEMPLATES, "..", "bin", "aify-input-boundary.sh");
 
 // Where a reader can live. install.sh and the templates are excluded deliberately: they WRITE these
 // names, so counting them would make every assertion below pass by finding the producer.
@@ -46,11 +47,16 @@ const READER_EXT = [".js", ".mjs", ".py", ".sh"];
 const SKIP_DIRS = new Set(["node_modules", "tests", "fixtures", "__pycache__", ".git", "new_dashboard"]);
 
 export function exportedNames(dir = TEMPLATES) {
+  const files = fs.readdirSync(dir).filter(name => name.endsWith(".sh.in")).map(name => path.join(dir, name));
+  if (dir === TEMPLATES) files.push(INPUT_BOUNDARY);
   const found = new Set();
-  for (const entry of fs.readdirSync(dir)) {
-    if (!entry.endsWith(".sh.in")) continue;
-    const text = fs.readFileSync(path.join(dir, entry), "utf8");
-    for (const match of text.matchAll(EXPORTED)) found.add(match[1]);
+  for (const file of files) {
+    const text = fs.readFileSync(file, "utf8");
+    for (const [, words] of text.matchAll(EXPORT_LINE)) {
+      for (const [, name] of words.matchAll(ASSIGNMENT)) {
+        if (name.startsWith("AIFY_")) found.add(name);
+      }
+    }
   }
   return found;
 }
@@ -68,7 +74,9 @@ function readerText() {
       if (entry.isDirectory()) {
         if (!SKIP_DIRS.has(entry.name)) walk(path.join(dir, entry.name));
       } else if (READER_EXT.some((e) => entry.name.endsWith(e))) {
-        all += fs.readFileSync(path.join(dir, entry.name), "utf8");
+        const file = path.join(dir, entry.name);
+        // The shared boundary writes and clears the tuple. Neither operation is a consumer.
+        if (file !== INPUT_BOUNDARY) all += fs.readFileSync(file, "utf8");
       }
     }
   };
@@ -83,12 +91,13 @@ test("both scans find what is known to be there, or every result below is vacuou
   }
   const exports = exportedNames();
   assert.ok(exports.size >= 4, `implausibly few exported names: ${[...exports]}`);
-  assert.ok(exports.has("AIFY_SERVER_URL"), "the endpoint export is missing from the scan");
+  const tuple = ["AIFY_LAUNCH_SERVICE", "AIFY_LAUNCH_ENDPOINT", "AIFY_LAUNCH_MCP_TRANSPORT"];
+  for (const name of tuple) assert.ok(exports.has(name), `${name} is missing from the export scan`);
   assert.equal(exports.has("AIFY_NOT_A_REAL_NAME"), false, "the export scan must be able to say no");
 
   const text = readerText();
   assert.ok(text.length > 100_000, `implausibly little reader source scanned: ${text.length} bytes`);
-  assert.ok(text.includes("AIFY_SERVER_URL"), "a known reader is missing from the scan");
+  for (const name of tuple) assert.ok(text.includes(name), `the reader scan missed ${name}`);
   assert.ok(text.includes("pane report-agent"), "the wrapper package's own state script is missing from the scan");
   assert.equal(text.includes("AIFY_NOT_A_REAL_NAME"), false, "the reader scan must be able to say no");
 });
@@ -110,18 +119,20 @@ test("the orphan check can actually find one, against input it is given", () => 
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "aify-exports-"));
   fs.writeFileSync(path.join(dir, "probe-aify.sh.in"), [
     "#!/bin/bash",
-    "export AIFY_READ_BY_SOMETHING=1",
+    'export AIFY_READ_BY_SOMETHING="value AIFY_NOT_A_NAME=1" AIFY_SECOND_WORD=1',
     "  export AIFY_DEFINITELY_NOBODY_READS_THIS=1",
     "AIFY_A_SHELL_LOCAL=1",
   ].join(String.fromCharCode(10)));
 
   const names = exportedNames(dir);
   assert.ok(names.has("AIFY_READ_BY_SOMETHING"), "an unindented export must be found");
+  assert.ok(names.has("AIFY_SECOND_WORD"), "the second assignment in a tuple must be found");
+  assert.equal(names.has("AIFY_NOT_A_NAME"), false, "assignment text inside a quoted value is not a name");
   assert.ok(names.has("AIFY_DEFINITELY_NOBODY_READS_THIS"), "an indented export must be found too");
   assert.equal(names.has("AIFY_A_SHELL_LOCAL"), false,
     "a plain assignment never reaches the runtime's environment, so it is not this test's business");
 
-  const pretendReaders = "const x = process.env.AIFY_READ_BY_SOMETHING;";
+  const pretendReaders = "const x = process.env.AIFY_READ_BY_SOMETHING ?? process.env.AIFY_SECOND_WORD;";
   const orphans = [...names].filter((n) => !pretendReaders.includes(n)).sort();
   assert.deepEqual(orphans, ["AIFY_DEFINITELY_NOBODY_READS_THIS"],
     "the orphan path must report exactly the name with no reader");

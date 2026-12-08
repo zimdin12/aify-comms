@@ -14,7 +14,6 @@ to hold a regex matching the pre-contract shape while everything around it looke
 An agreement test rather than a shared implementation, because the sharing is what is impossible here.
 """
 
-import os
 import re
 import shutil
 import subprocess
@@ -22,6 +21,8 @@ import tempfile
 from pathlib import Path
 
 import pytest
+
+from service.tests._launchers import render_into
 
 REPO = Path(__file__).resolve().parents[2]
 INSTALL_SH = REPO / "install.sh"
@@ -99,12 +100,9 @@ def test_both_readers_find_the_endpoint_for_every_client_the_installer_renders(c
     hermes-only host would have had every wrapper repointed at 127.0.0.1 by the command that exists to
     preserve its endpoint. Found by comms-fixturedeveloper in pre-deploy review; the tests were green.
     """
-    bash, _ = _tools()
+    _tools()
     out = tmp_path / client
-    subprocess.run(
-        [bash, str(INSTALL_SH), "--client", client, URL, "--emit-wrappers", _posix(out)],
-        check=True, capture_output=True, env={**os.environ, "AIFY_NO_PROMPT": "1"},
-    )
+    render_into(client, out, tmp_path / "home", url=URL)
     rendered = sorted(p.name for p in out.iterdir())
     assert rendered, f"nothing rendered for {client}, so nothing was read"
 

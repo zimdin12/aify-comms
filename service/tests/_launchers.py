@@ -95,12 +95,28 @@ def _render_env(home: Path) -> dict[str, str]:
     return env
 
 
+def seed_render_registry(registry: Path, url: str = NOWHERE_URL, env: dict[str, str] | None = None,
+                         *, repo: Path = REPO) -> dict[str, str]:
+    """Use the real service writer, including its owned Claude channel declaration."""
+    if env is None:
+        env = _render_env(registry.parent / "render-home")
+    bridge = repo / "mcp" / "stdio"
+    subprocess.run(
+        ["node", str(bridge / "register-service-cli.mjs"), str(registry), url, bridge.as_posix()],
+        env={**env, "CREDENTIAL_REF": ""}, capture_output=True, text=True, check=True,
+    )
+    return {**env, "AIFY_SERVICE_REGISTRY": registry.as_posix()}
+
+
 def render_into(client: str, out: Path, home: Path, *extra: str, url: str = NOWHERE_URL) -> None:
     """Run the real renderer against an owned home and output directory."""
+    env = _render_env(home)
+    if client == "claude":
+        env = seed_render_registry(home / "services.json", url, env)
     result = subprocess.run(
         [bash(), INSTALL_SH.as_posix(), "--client", client, url, *extra,
          "--emit-wrappers", out.as_posix()],
-        capture_output=True, text=True, cwd=REPO, env=_render_env(home),
+        capture_output=True, text=True, cwd=REPO, env=env,
     )
     ran = home / HERMES_RAN
     assert not ran.exists(), f"{client}: the render ran hermes: {ran.read_text(encoding='utf-8')}"

@@ -18,6 +18,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from service.tests._launchers import seed_render_registry
+
 REPO = Path(__file__).resolve().parents[2]
 INSTALL_SH = REPO / "install.sh"
 TEMPLATES = REPO / "mcp" / "stdio" / "node_modules" / "aify-wrapper" / "wrappers"
@@ -42,8 +44,8 @@ class InstallKeepsTheInstalledEnvEndpointTests(unittest.TestCase):
 
     def _install(self, *extra):
         env = {k: v for k, v in os.environ.items() if not k.startswith(("AIFY_", "CLAUDE_MCP"))}
-        env.update(HOME=_posix(self.tmp), USERPROFILE=_posix(self.tmp),
-                   AIFY_SERVICE_REGISTRY=_posix(self.tmp / "services.json"))
+        env.update(HOME=_posix(self.tmp), USERPROFILE=_posix(self.tmp))
+        env = seed_render_registry(self.tmp / "services.json", "http://127.0.0.1:8800", env)
         return subprocess.run(
             [self.bash, _posix(INSTALL_SH), "--client", "claude", "http://127.0.0.1:8800", *extra,
              "--emit-wrappers", _posix(self.out)],

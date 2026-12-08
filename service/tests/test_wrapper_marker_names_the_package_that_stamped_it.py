@@ -15,7 +15,7 @@ from pathlib import Path
 
 import pytest
 
-from service.tests._launchers import launcher
+from service.tests._launchers import launcher, seed_render_registry
 
 REPO = Path(__file__).resolve().parents[2]
 INSTALL_SH = REPO / "install.sh"
@@ -66,7 +66,8 @@ def test_the_marker_follows_the_package_and_not_aify_comms(tmp_path):
     (package / "VERSION").write_text(sentinel + "\n", encoding="utf-8")
 
     out = tmp_path / "out"
-    env = {**os.environ, "AIFY_WRAPPER_TEMPLATE_DIR": str(package / "wrappers").replace("\\", "/")}
+    env = seed_render_registry(tmp_path / "services.json", RENDER_URL)
+    env["AIFY_WRAPPER_TEMPLATE_DIR"] = (package / "wrappers").as_posix()
     subprocess.run(
         [bash, str(INSTALL_SH), "--client", "claude", RENDER_URL, "--emit-wrappers", str(out)],
         check=True,
@@ -91,7 +92,8 @@ def test_a_package_with_no_version_reports_unknown_rather_than_borrowing(tmp_pat
     shutil.copytree(WRAPPER_PACKAGE / "wrappers", package / "wrappers")  # deliberately no VERSION
 
     out = tmp_path / "out"
-    env = {**os.environ, "AIFY_WRAPPER_TEMPLATE_DIR": str(package / "wrappers").replace("\\", "/")}
+    env = seed_render_registry(tmp_path / "services.json", RENDER_URL)
+    env["AIFY_WRAPPER_TEMPLATE_DIR"] = (package / "wrappers").as_posix()
     subprocess.run(
         [bash, str(INSTALL_SH), "--client", "claude", RENDER_URL, "--emit-wrappers", str(out)],
         check=True,

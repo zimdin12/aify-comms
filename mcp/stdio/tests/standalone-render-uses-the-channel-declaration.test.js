@@ -110,17 +110,19 @@ test("declared endpoint aliases and channel-filtered fragments travel as one ren
   assert.deepEqual(config?.mcpServers["fixture-tools"]?.args, [`${bridge}/server.js`]);
 });
 
-test("an older registry entry still launches with the legacy channel", t => {
-  const rendered = render(t, entry => {
-    delete entry.channel;
-    delete entry.endpointOverrideEnv;
-    return true;
+test("an owned Claude emit refuses an empty registry before publishing", t => {
+  const world = fs.mkdtempSync(path.join(os.tmpdir(), "aify-empty-channel-"));
+  t.after(() => fs.rmSync(world, { recursive: true, force: true }));
+  const registry = path.join(world, "services.json");
+  const out = path.join(world, "out");
+  const emitted = spawnSync("bash", [INSTALL_SH, "--client", "claude", endpoint, "--emit-wrappers", out], {
+    env: sealedChildEnv({ HOME: world, USERPROFILE: world, AIFY_HOME: REPO, AIFY_SERVICE_REGISTRY: registry }),
+    encoding: "utf8",
   });
-  assert.equal(rendered.emitted.status, 0, rendered.emitted.stderr);
-  const { result, config } = start(rendered, { standaloneChannel: true });
-  assert.equal(result.status, 0, result.stderr);
-  assert.deepEqual(result.argv.slice(0, 2), channelArgs);
-  assert.equal(config?.mcpServers?.["aify-comms-channel"], undefined);
+  assert.equal(emitted.status, 78, emitted.stderr);
+  assert.match(emitted.stderr, /Service 'aify-comms' has no declared Claude channel/);
+  assert.deepEqual(fs.readdirSync(out), []);
+  assert.equal(fs.existsSync(registry), false, "emit must not create the registry");
 });
 
 test("a declaration that cannot name an absolute development script refuses before publishing", t => {

@@ -23,6 +23,8 @@ from pathlib import Path
 
 import pytest
 
+from service.tests._launchers import render_into
+
 REPO = Path(__file__).resolve().parents[2]
 REDEPLOY = REPO / "redeploy.sh"
 INSTALL_SH = REPO / "install.sh"
@@ -74,10 +76,7 @@ def _install_launcher(home: Path, endpoint: str) -> None:
     """A launcher in the shape install.sh writes today, at the path redeploy.sh looks in."""
     dest = home / ".local" / "bin"
     dest.mkdir(parents=True, exist_ok=True)
-    subprocess.run(
-        [_bash(), str(INSTALL_SH), "--client", "claude", endpoint, "--emit-wrappers", _posix(dest)],
-        check=True, capture_output=True,
-    )
+    render_into("claude", dest, home, url=endpoint)
     assert (dest / "claude-aify").exists(), "nothing rendered, so nothing was resolved against"
 
 

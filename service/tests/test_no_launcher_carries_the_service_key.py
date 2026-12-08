@@ -44,6 +44,8 @@ from typing import Mapping
 
 import pytest
 
+from service.tests._launchers import seed_render_registry
+
 REPO = Path(__file__).resolve().parents[2]
 INSTALL_SH = REPO / "install.sh"
 
@@ -84,7 +86,7 @@ def _render(directory: Path, key: str | None) -> dict[str, str]:
     result = subprocess.run(
         [_bash(), str(INSTALL_SH), "--client", "claude", URL,
          "--emit-wrappers", directory.as_posix()],
-        capture_output=True, text=True, env=env,
+        capture_output=True, text=True, env=seed_render_registry(directory / "registry" / "services.json", URL, env),
     )
     assert result.returncode == 0, result.stderr
     rendered = {

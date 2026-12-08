@@ -132,8 +132,8 @@ test("hermes-aify wrapper: Task 4 — HERMES_AUTO defaults true and the interact
 
 test("hermes-aify wrapper: the contract is resolved before anything is started", () => {
   const text = sharedText();
-  const contractAt = text.indexOf("HARNESS_ENDPOINT=");
-  assert.ok(contractAt >= 0, "the wrapper must resolve HARNESS_ENDPOINT");
+  const contractAt = text.search(/^aify_owned_launch hermes .*\|\| exit 78\r?$/m);
+  assert.ok(contractAt >= 0, "the wrapper must resolve or refuse its owned launch");
 
   // Everything this wrapper does that touches the machine must come AFTER the contract block.
   for (const marker of ["aify_hermes_kill_prior", "ensure-host", "nohup"]) {
@@ -147,16 +147,16 @@ test("hermes-aify wrapper: the contract is resolved before anything is started",
   }
 });
 
-test("hermes-aify wrapper: contract inputs fall back to the legacy AIFY_* names", () => {
-  // The whole reason a live fleet survives this change: with no HARNESS_* set, every input resolves
-  // to exactly what the wrapper used before the contract existed.
+test("hermes-aify wrapper: hands its baked endpoint to the owned-launch boundary", () => {
   const text = sharedText();
   assert.match(text, /HARNESS_IDENTITY="\$\{HARNESS_IDENTITY:-\$\{AIFY_AGENT_ID:-\}\}"/);
   assert.match(text, /HARNESS_ROLE="\$\{HARNESS_ROLE:-\$\{AIFY_AGENT_ROLE:-\}\}"/);
   assert.match(text, /HERMES_AIFY_AGENT_ID="\$HARNESS_IDENTITY"/, "identity must flow from the contract");
-  assert.match(text, /export AIFY_SERVER_URL="\$HARNESS_ENDPOINT"/, "and so must the endpoint");
-  // `-` not `:-` on the endpoint: an explicitly emptied value is a configuration error, not unset.
-  assert.doesNotMatch(text, /HARNESS_ENDPOINT="\$\{HARNESS_ENDPOINT:-/);
+  const sourceAt = text.indexOf('/bin/aify-input-boundary.sh" || exit 78');
+  const endpointAt = text.search(/^HARNESS_BAKED_ENDPOINT="http:\/\/[^"\r\n]+"\r?$/m);
+  const boundaryAt = text.search(/^aify_owned_launch hermes "aify-comms" "http" "[^"\r\n]*" "\$HARNESS_BAKED_ENDPOINT" \|\| exit 78\r?$/m);
+  assert.ok(sourceAt >= 0 && endpointAt > sourceAt && boundaryAt > endpointAt,
+    "the real boundary must be loaded and given the baked endpoint for the owned Comms launch");
 });
 
 test("hermes-aify wrapper: --check reports and exits before any side effect", () => {

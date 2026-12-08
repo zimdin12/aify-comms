@@ -368,12 +368,14 @@ class InstallCarriesTheKeyTests(unittest.TestCase):
     def test_emit_wrappers_renders_and_records_nothing(self):
         """The render-only hook every launcher test uses keeps the caller's HOME, so a record it wrote would land in the
         operator's real ~/.aify/launchers. It renders into the directory it was given and leaves nothing beside a registry."""
+        from service.tests._launchers import seed_render_registry
+
         with tempfile.TemporaryDirectory() as home:
             out = Path(home) / "out"
+            env = seed_render_registry(Path(home) / ".aify" / "services.json", env=self._environment(home), repo=self.fixture_repo)
             result = subprocess.run(
                 [bash(), str(self.fixture_repo / "install.sh"), "--client", "claude", "http://127.0.0.2:1", "--emit-wrappers", out.as_posix()],
-                cwd=str(self.fixture_repo), capture_output=True, text=True,
-                env=self._environment(home))
+                cwd=str(self.fixture_repo), capture_output=True, text=True, env=env)
             self.assertEqual(result.returncode, 0, result.stdout[-2000:] + result.stderr[-2000:])
             self.assertTrue((out / "claude-aify").is_file(), "CONTROL: the hook rendered its launcher")
             self.assertFalse((Path(home) / ".aify" / "launchers").exists(), "--emit-wrappers wrote a render record")
