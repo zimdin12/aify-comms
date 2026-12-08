@@ -5,6 +5,13 @@ What is open now: known limitations, deferred work, and things to watch. Complem
 and superseded entries are in [docs/archive/KNOWN_ISSUES-archive.md](docs/archive/KNOWN_ISSUES-archive.md),
 kept as evidence. Last reviewed 2026-10-13.
 
+- **A rare slow answer on aify-env's turn-event route, not reproduced since its fixes** (aify-env#39, closed
+  2026-12-08). A hook sender once waited over 2 s on a loaded host. Both planned fixes landed in aify-env (b8bb57fe,
+  ad1f8403). On aify-env 7b9cb11f a loaded scratch run with two CPU/fsync workers applied 800 of 800 events with
+  none at or over 2 s (client p95 19.48 ms). A planted 2.25 s delay was caught, as a positive control. What to do if
+  it recurs: when a sender reports a timeout, read `/health.turnEventTiming` from the same aify-env instance just
+  before and after, and report the sender's elapsed time and the durable result separately. Don't pause or restart
+  a live daemon to force it, and don't change the sender deadline.
 - **Native fork requires a recorded default-profile source** (#57). Custom or unrecorded profiles are refused, not
   started fresh. Reopen when Comms records native profile custody for the source and destination.
 - **Deferred by the operator: Codex work** (2026-11-29, "no to codex related stuff"). Three pieces wait for Codex
