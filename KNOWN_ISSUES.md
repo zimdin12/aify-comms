@@ -19,6 +19,9 @@ kept as evidence. Last reviewed 2026-10-13.
   - native Codex HTTP integration (aify-wrapper#24, closed);
   - Codex's move from the stdio tool copy to `/mcp/http`, and then deleting that copy (the Codex part of #47);
   - restart continuation for Codex agents (the Codex part of #67).
+  - the idle bridge check-in of a managed Codex agent (the Codex part of #48 slice 2). A managed Codex app-server's
+    stdio bridge has no execution mode and still beats and reads settings every 3 s; no Claude or Hermes launch
+    reaches that branch. When Codex resumes, replace it with one held read on the existing long-poll bus.
 
   Meanwhile Codex keeps the stdio tool copy, and its restarts get no queued-run continuation. Reopen when the
   operator resumes Codex.
