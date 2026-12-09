@@ -11,9 +11,13 @@ This repo owns messaging, channels, dispatch and the agent dashboard. Keep those
 - [Decisions](DECISIONS.md) and [known issues](KNOWN_ISSUES.md): rationale and open limits. Dated notes live in [the archive](docs/archive/CLAUDE-history.md).
 - [Comms skill](.agents/skills/aify-comms/SKILL.md) and [debug skill](.agents/skills/aify-comms-debug/SKILL.md): messaging and troubleshooting. Use the debug skill before lifecycle or interruption work.
 
-## Three repos, one product
+## Stack boundaries
 
-Comms stores records and routes work. [aify-env](https://github.com/zimdin12/aify-env) owns processes, PTYs, state and busy; it is the only spawner. [aify-wrapper](https://github.com/zimdin12/aify-wrapper) owns launchers and is a pinned dependency. See the [Env boundary](docs/AIFY_ENV_BOUNDARY.md). Keep **one uvicorn worker**: several tables are mirrored in process memory ([state inventory](docs/ARCHITECTURE.md#where-state-lives-and-the-constraint-that-follows)). Starting or restarting aify-env is the operator's action: a new process supersedes the old one and reaps its managed workers. Check with `aify-env doctor`, not a bare launch. Keep `.env` out of Git.
+Read [stack roles and evidence](docs/README.md#stack-roles-and-evidence) before cross-repo work or recording evidence.
+
+Comms stores records and routes work. aify-env owns processes, PTYs, state and busy and is the only spawner; aify-wrapper owns launchers and is a pinned dependency (see the [Env boundary](docs/AIFY_ENV_BOUNDARY.md)).
+
+Keep **one uvicorn worker**: tables are mirrored in [process memory](docs/ARCHITECTURE.md#where-state-lives-and-the-constraint-that-follows). Only the operator starts or restarts aify-env; a new process replaces the old one and reaps its managed workers. Use `aify-env doctor`, not a bare launch. Keep `.env` out of Git.
 
 ## Developing on this repo
 

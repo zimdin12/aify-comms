@@ -114,7 +114,7 @@ const isAlwaysLoaded = (rel) => rel.endsWith("/SKILL.md");
 // These root instructions also enter context automatically. Count with normalized newlines so
 // checkout policy cannot change the measured ceiling.
 const rootContext = (name) => readFileSync(path.join(REPO, name), "utf8").replace(/\r\n/g, "\n");
-const ROOT_CONTEXT_CEILINGS = { "AGENTS.md": 6_841, "CLAUDE.md": 139 };
+const ROOT_CONTEXT_CEILINGS = { "AGENTS.md": 6_825, "CLAUDE.md": 139 };
 
 test("root context stays within its measured ceilings and hard limit", () => {
   for (const [name, ceiling] of Object.entries(ROOT_CONTEXT_CEILINGS)) {

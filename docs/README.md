@@ -4,9 +4,7 @@ Most of `docs/` is a **record of work already finished**; a smaller part is **re
 do work now**. This index tells them apart. Nothing is deleted for being history: a finished-work
 record is evidence, and this project argues from evidence. It just needs a label.
 
-**How each file was placed:** its last commit date, whether an entry point (`README.md`, `AGENTS.md`,
-`docs/ARCHITECTURE.md`) links it, and what its own first heading claims to be. Where those disagree
-the file is listed as UNCLASSIFIED rather than guessed at.
+When the file's stated purpose and its current use disagree, list it as unclassified rather than guessing.
 
 ---
 
@@ -20,6 +18,26 @@ the file is listed as UNCLASSIFIED rather than guessed at.
 | [`AGENT_GUIDE.md`](AGENT_GUIDE.md) · [`COMMUNICATION_GUIDE.md`](COMMUNICATION_GUIDE.md) | Using the thing as an agent. |
 | [`SESSION_MODEL.md`](SESSION_MODEL.md) | What a session, an agent and a handle actually are. Read before any lifecycle work. |
 | [`OPERATING_MODES.md`](OPERATING_MODES.md) | Managed and resident agents, delivery per runtime, compaction and runtime settings, as the operator meets them. |
+
+## Stack roles and evidence
+
+| Repo | Owns | What ships |
+|---|---|---|
+| [aify-wrapper](https://github.com/zimdin12/aify-wrapper) | Launchers that pass identity and MCP configuration to the runtime. | npm package with launchers and live contracts. |
+| [aify-env](https://github.com/zimdin12/aify-env) | Host processes, PTYs, agent state and busy. It is the only spawner. | npm package with host code and live contracts. |
+| [aify-comms](https://github.com/zimdin12/aify-comms) | Messages, dispatch, run outcomes, and the Comms UI. | Service image and native bridge. |
+| [aify-dashboard](https://github.com/zimdin12/aify-dashboard) | Project knowledge, questions, events, and manual controls through the owning APIs. | Dashboard image and npm bridge. |
+| [aify-project-graph](https://github.com/zimdin12/aify-project-graph) | Code structure, briefs, and code intelligence for Dashboard. | Source checkout. |
+
+**Keep evidence where the work lives.** Use `docs/evidence/` for proof and `docs/archive/` for retired
+or finished guidance. Classify by use, not date: active contracts stay current and ship where consumed.
+Keep evidence and archives tracked, but out of npm packages, images, default dashboard file search and
+agent orientation. Dashboard names what it excluded; open a cited path directly in the checkout.
+This fence does not make public Git private. Commit only minimal, sanitized evidence: no private
+transcripts, host configuration, or credentials. Keep history; link to it instead of loading it as instruction.
+
+Link to this section from agent instructions instead of repeating it. When touching a comment, keep the
+current invariant or non-obvious reason there; put history in the decision record or commit message.
 
 ## Live reference — current design, read before changing that area
 

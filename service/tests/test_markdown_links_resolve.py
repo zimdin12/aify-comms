@@ -92,6 +92,13 @@ def test_working_rules_section_links_resolve():
     assert not broken, broken
 
 
+def test_working_rules_lead_to_the_stack_roles_and_evidence_convention():
+    rules = (REPO / "AGENTS.md").read_text(encoding="utf-8")
+    assert "](docs/README.md#stack-roles-and-evidence)" in rules, "link the canonical stack section from AGENTS.md"
+    index = (REPO / "docs/README.md").read_text(encoding="utf-8")
+    assert "## Stack roles and evidence" in index.splitlines(), "the stack link must open a real section"
+
+
 def test_every_relative_link_in_tracked_markdown_resolves():
     broken = []
     for name in tracked_markdown():
