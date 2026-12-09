@@ -439,40 +439,5 @@ class OnlyASocketThatAskedIsSentChanges(unittest.TestCase):
         self.assertEqual(events(old), ["message_sent"], "a socket that did not ask was sent data_changed")
 
 
-class TheStatusPushRunsOnlyWhileSomebodyWatches(unittest.TestCase):
-    def test_no_socket_no_recompute(self):
-        from service import status_push
-
-        calls = []
-
-        async def recompute():
-            calls.append(1)
-            return 0
-
-        class Manager:
-            count = 0
-
-            def change_subscribers(self):
-                return ["subscriber"] * self.count
-
-        async def body():
-            manager = Manager()
-            with mock.patch.object(status_push, "refresh_expired_statuses_once", recompute):
-                task = asyncio.create_task(status_push.periodic_status_push(manager, interval_s=0.01))
-                await asyncio.sleep(0.1)
-                idle_calls = len(calls)
-                manager.count = 1
-                await asyncio.sleep(0.1)
-                task.cancel()
-                try:
-                    await task
-                except asyncio.CancelledError:
-                    pass
-            return idle_calls
-        idle_calls = asyncio.run(body())
-        self.assertEqual(idle_calls, 0, "statuses were recomputed with no dashboard connected")
-        self.assertGreater(len(calls), 0, "control: a connected dashboard got no recompute")
-
-
 if __name__ == "__main__":
     unittest.main()

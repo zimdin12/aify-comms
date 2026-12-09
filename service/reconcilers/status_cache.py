@@ -32,6 +32,7 @@ def _live_state_set(agent_id: str, data: dict[str, Any]) -> None:
     key = str(agent_id or "").strip()
     previous = _LIVE_STATE_CACHE.get(key)
     _LIVE_STATE_CACHE[key] = data
+    CHANGE_FEED.set_status_deadline(key, data.get("status_deadline"))
     # Tell dashboard readers when a refresh changes the cached status.
     # The first value has no transition to report.
     if previous and (previous.get("status") or "") != (data.get("status") or ""):
@@ -39,7 +40,9 @@ def _live_state_set(agent_id: str, data: dict[str, Any]) -> None:
 
 
 def _live_state_drop(agent_id: str) -> None:
-    _LIVE_STATE_CACHE.pop(str(agent_id or "").strip(), None)
+    key = str(agent_id or "").strip()
+    _LIVE_STATE_CACHE.pop(key, None)
+    CHANGE_FEED.set_status_deadline(key, None)
 
 
 def _live_state_expire(agent_id: str) -> None:
@@ -166,5 +169,10 @@ async def _reap_stale_orphan_bridges(db, *, stale_seconds: int, limit: int = 500
 
 
 async def invalidate_agent_live_state(db, agent_id: str) -> None:
-    # Mark the entry due for refresh without a database write or cache eviction.
-    _live_state_expire(agent_id)
+    # Keep read recovery, and queue proactive work only after the writer commits.
+    key = str(agent_id or "").strip()
+    if key:
+        _live_state_expire(key)
+        invalidate = getattr(db, "invalidate_status", None)
+        if invalidate is not None:
+            invalidate(key)

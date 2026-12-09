@@ -16,6 +16,7 @@ from datetime import datetime
 from typing import Any
 
 ISO_SECONDS = "%Y-%m-%dT%H:%M:%SZ"
+wall_epoch = time.time
 
 
 def now() -> str:

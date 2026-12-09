@@ -55,6 +55,7 @@ async def _refresh_agent_live_state(db, agent_id: str, *, settings: Optional[dic
         await db.execute("SELECT * FROM agents WHERE id = ?", (agent_id,))
     ).fetchone()
     if not row:
+        status_cache._live_state_drop(agent_id)
         return None
     cache = await status_entry(db, row, settings=settings, now=now)
     # THE WORD is the operational view's (0.9.8 switch, plan page 3, SW5): aify-env's record, unknown first, the D8

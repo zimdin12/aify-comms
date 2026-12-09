@@ -9,7 +9,8 @@ back its `View`, so every reader asks the same question the same way:
 
 The binding is taken once per question, so one evaluation reads one frozen mirror and one clock.
 """
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
+from math import ceil
 
 from service.api_core import operational_view as ov
 from service.api_core import agent_state_mirror as state_mirror
@@ -39,7 +40,7 @@ def eligibility_view(agent_row, binding=None, run_occupied=False):
     return ov.comms_view(_holders(agent_row, binding or state_mirror.bind()), ov.Messaging(run_occupied=bool(run_occupied)))
 
 
-async def messaging_for(db, agent_row, dispatch_state=None):
+async def messaging_for(db, agent_row, dispatch_state=None, *, usage_limited_until=None):
     """comms' own facts about the agent, as the word's D8 rows and row 5 read them. `dispatch_state` is the caller's
     when it holds one (a status-cache entry carries the active run); only a stopped agent costs the definition read."""
     from service.api_core.definition_guard import defined_on
@@ -57,20 +58,20 @@ async def messaging_for(db, agent_row, dispatch_state=None):
         run_running=active.get('status') == 'running',
         operator_stopped=stopped and not await defined_on(db, agent_id),  # D8 row 1: a defined agent's stop is env's
         wake_handle_absent=str(_agent_wake_mode(agent_row) or '').endswith('-missing-handle'),
-        usage_limited_until=_usage_limited_until(agent_row),
+        usage_limited_until=usage_limited_until,
     )
 
 
-def _usage_limited_until(agent_row):
-    """When the agent's quota pool, as last read, is at its limit until; None when it is not or that is not known."""
+def _usage_for(agent_row):
     from service.api_core.serialization import _json_loads_or
-    from service.usage_cache import limited_until, usage_get, usage_source_of
+    from service.usage_cache import limit_state, usage_get, usage_source_of
 
     try:
         source = usage_source_of(agent_row['runtime'], _json_loads_or(agent_row['runtime_config'], {}))
     except (KeyError, IndexError, TypeError):
-        return None  # a row without the runtime columns names no pool
-    return limited_until(usage_get(source)) if source else None
+        source = None  # a row without the runtime columns names no pool
+    until, deadline = limit_state(usage_get(source)) if source else (None, None)
+    return source, until, deadline
 
 
 def dispatch_state_of(cache):
@@ -82,8 +83,13 @@ def dispatch_state_of(cache):
 
 async def view_for(db, agent_row, dispatch_state=None, binding=None):
     """The whole view: the word, its last-known note, eligibility, busy and the delivery hold."""
-    messaging = await messaging_for(db, agent_row, dispatch_state)
-    return ov.comms_view(_holders(agent_row, binding or state_mirror.bind()), messaging)
+    _, until, _ = _usage_for(agent_row)
+    return await _view_for(db, agent_row, dispatch_state, binding or state_mirror.bind(), until)
+
+
+async def _view_for(db, agent_row, dispatch_state, binding, usage_until):
+    messaging = await messaging_for(db, agent_row, dispatch_state, usage_limited_until=usage_until)
+    return ov.comms_view(_holders(agent_row, binding), messaging)
 
 
 #: Why a queued run to an undefined agent comms cannot read waits, as the send's answer says it (SW5 review R3, the
@@ -173,19 +179,27 @@ async def word_into(db, agent_row, cache, dispatch_state=None):
     binding = state_mirror.bind()
     if dispatch_state is None and 'active_run_id' in cache:
         dispatch_state = dispatch_state_of(cache)
-    view = await view_for(db, agent_row, dispatch_state, binding)
+    source, usage_until, usage_deadline = _usage_for(agent_row)
+    view = await _view_for(db, agent_row, dispatch_state, binding, usage_until)
     cache['reason'] = await served_note(db, agent_row, view)
     cache['status'] = view.status
     cache['last_known'] = last_known_api(view)
-    until = fresh_until(agent_row, binding)
-    if until and (not cache.get('refresh_after') or until < cache['refresh_after']):
-        cache['refresh_after'] = until
+    cache['usage_source'] = source
+    # These are input transitions, not the generic TTL used for recovery on reads.
+    deadlines = (fresh_until(agent_row, binding), usage_deadline if view.status == 'blocked' else None)
+    deadline = min((at for at in deadlines if at is not None), default=None)
+    cache['status_deadline'] = deadline
+    if deadline is not None:
+        until = datetime.fromtimestamp(ceil(deadline), timezone.utc).strftime(ISO_SECONDS)
+        if until < cache['refresh_after']:
+            cache['refresh_after'] = until
     return cache
 
 
 def _plus_ms(iso, ms):
     start = datetime.fromisoformat(iso.replace('Z', '+00:00'))
-    return (start + timedelta(milliseconds=ms)).strftime(ISO_SECONDS)
+    # Mirror bindings use whole seconds. Wake at the first stamp that can see the expiry.
+    return ceil((start + timedelta(milliseconds=ms)).timestamp())
 
 
 def fresh_until(agent_row, binding):
@@ -205,7 +219,7 @@ def fresh_until(agent_row, binding):
             try:
                 ends.append(_plus_ms(received_at, MISSED_REPORTS * every_ms))
             except (AttributeError, TypeError, ValueError, OverflowError):
-                return binding.at  # an unreadable clock re-reads at once rather than serving it as fresh
+                continue  # no clock deadline can be armed for an unrepresentable timestamp
     return min(ends) if ends else None
 
 

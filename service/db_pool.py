@@ -101,7 +101,7 @@ def _retire(conn: aiosqlite.Connection) -> None:
 class PooledConnection:
     """One checkout. Behaves as the `aiosqlite.Connection` it wraps; `close()` returns it to the pool."""
 
-    __slots__ = ("_pool", "_conn", "_path", "_busy_ms", "_dirty", "_writes", "_rows_changed")
+    __slots__ = ("_pool", "_conn", "_path", "_busy_ms", "_dirty", "_writes", "_rows_changed", "_status_ids")
 
     def __init__(self, pool: "ConnectionPool", conn: aiosqlite.Connection, path, busy_ms: int) -> None:
         object.__setattr__(self, "_pool", pool)
@@ -111,6 +111,7 @@ class PooledConnection:
         object.__setattr__(self, "_dirty", False)
         # What this checkout has written since its last commit or rollback, in statement order.
         object.__setattr__(self, "_writes", [])
+        object.__setattr__(self, "_status_ids", set())
         # The connection's running count of rows changed, at checkout and after each commit or rollback.
         object.__setattr__(self, "_rows_changed", conn.total_changes)
 
@@ -172,30 +173,40 @@ class PooledConnection:
         # sqlite3 COMMITS whatever is pending before a script and runs the script outside a
         # transaction, so both are durable the moment it returns.
         cursor = await self._target().executescript(sql_script)
-        writes = self._take_writes() + written_tables_of_script(sql_script)
-        if self._rows_changed_since_last():
-            self._report(writes)
+        self._report_committed(written_tables_of_script(sql_script))
         return cursor
+
+    def invalidate_status(self, agent_id: str) -> None:
+        if self._target().in_transaction:
+            self._status_ids.add(agent_id)
+        else:
+            # Some callers invalidate after their own commit (e.g. definition publication).
+            self._pool.report_status_commit({agent_id})
 
     async def commit(self) -> None:
         await self._target().commit()
+        self._report_committed()
+
+    def _report_committed(self, script_writes=()) -> None:
         writes = self._take_writes()
+        writes.extend(script_writes)
+        status_ids = self._status_ids.copy()
+        self._status_ids.clear()
         # A transaction whose statements matched no rows changed nothing, and says so. MEASURED
         # 2026-09-17: with nothing running, the reconcile sweep's settling UPDATEs matched no rows every
         # minute and made every open dashboard refetch its contracts, runs, messages and stats.
         if self._rows_changed_since_last():
-            self._report(writes)
+            self._pool.report_status_commit(status_ids)
+            if writes:
+                self._pool.report_commit(writes)
 
     async def rollback(self) -> None:
         try:
             await self._target().rollback()
         finally:
             self._take_writes()
+            self._status_ids.clear()
             self._rows_changed_since_last()
-
-    def _report(self, writes) -> None:
-        if writes:
-            object.__getattribute__(self, "_pool").report_commit(writes)
 
     def __getattr__(self, name):
         attr = getattr(self._target(), name)
@@ -237,9 +248,11 @@ class ConnectionPool:
 
     def __init__(self, open_connection: Callable[[object, int], Awaitable[aiosqlite.Connection]],
                  *, idle_max: int = POOL_IDLE_MAX,
-                 on_commit: Optional[Callable[[list], None]] = None) -> None:
+                 on_commit: Optional[Callable[[list], None]] = None,
+                 on_status_commit: Optional[Callable[[set[str]], None]] = None) -> None:
         self._open = open_connection
         self._on_commit = on_commit
+        self._on_status_commit = on_status_commit
         self._idle_max = idle_max
         self._idle: dict[int, list[aiosqlite.Connection]] = {}
         self._path = None
@@ -286,6 +299,13 @@ class ConnectionPool:
             except Exception:  # noqa: BLE001 -- a broken connection still has to be let go
                 _retire(conn)
         return len(idle)
+
+    def report_status_commit(self, agent_ids: set[str]) -> None:
+        if self._on_status_commit is not None and agent_ids:
+            try:
+                self._on_status_commit(agent_ids)
+            except Exception:
+                logger.exception("status invalidation after commit failed")
 
     def report_commit(self, writes: list) -> None:
         """A checkout committed `writes`. Never raises into the request that committed them."""

@@ -397,6 +397,11 @@ async def lifespan(app: FastAPI):
         mirror_restore.state_mirror.quarantine()
         logger.error(f"Startup mirror restore failed, the mirror is quarantined: {e}")
 
+    # Attach before startup recovery so its first cache entries arm their deadlines.
+    from service.status_push import refresh_committed_statuses
+    app.state.ws_manager = ConnectionManager()
+    CHANGE_FEED.attach(app.state.ws_manager, refresh_statuses=refresh_committed_statuses)
+
     # Bounded startup reconcile: drain delivered dispatch runs that never got
     # a terminal state (reply-linked, or stale and not requiring a reply) so
     # the open-run ledger does not accumulate forever. Conservative — never
@@ -418,13 +423,6 @@ async def lifespan(app: FastAPI):
     # to sessionMode=managed. 5s tick keeps the flip latency tight.
     from service.pi_resident_flip import _periodic_pi_resident_flip_loop
     pi_flip_task = asyncio.create_task(_periodic_pi_resident_flip_loop())
-
-    # WebSocket manager
-    app.state.ws_manager = ConnectionManager()
-    # Committed writes and derived status changes reach dashboards as `data_changed` from here on.
-    CHANGE_FEED.attach(app.state.ws_manager)
-    from service.status_push import periodic_status_push
-    status_push_task = asyncio.create_task(periodic_status_push(app.state.ws_manager))
 
     # Store config on app state
     app.state.config = config
@@ -464,11 +462,6 @@ async def lifespan(app: FastAPI):
             await reconcile_task
         except asyncio.CancelledError:
             pass
-        status_push_task.cancel()
-        try:
-            await status_push_task
-        except asyncio.CancelledError:
-            pass
         pi_flip_task.cancel()
         try:
             await pi_flip_task
@@ -478,8 +471,9 @@ async def lifespan(app: FastAPI):
         if not await drain_terminal_output_writes():
             logger.warning("shutdown: terminal output still queued after %s s; the remainder is lost", SHUTDOWN_DRAIN_SECONDS)
         # After every background task has stopped, so nothing checks a connection out again.
+        BACKGROUND_REFRESH["enabled"] = False
+        await CHANGE_FEED.stop()
         await CONNECTION_POOL.aclose()
-        CHANGE_FEED.detach()
 
     # --- SHUTDOWN ---
     logger.info(f"Shutting down {config.name}")

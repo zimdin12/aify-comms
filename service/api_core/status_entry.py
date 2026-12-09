@@ -8,8 +8,8 @@ environment, session and terminal (the registration gate's managed-environment f
 signals only for the switch to discard it.
 
 THE EXPIRY IS A BACKSTOP. Every input the view reads moves through an event that invalidates the entry: a publication
-re-derives it, a run start or end, a stop, a registration. Report age is the one input that moves with time, and
-`word_into` caps the expiry at the moment a fresh holder goes stale. The backstop bounds any invalidation a writer
+re-derives it, a run start or end, a stop, a registration. `word_into` also sets the earlier of a publisher's
+contact expiry and a relevant quota reset. The generic cache TTL covers any invalidation a writer
 forgot, at the agent-liveness window the cascade used for live agents, counted from now so a long-dead agent is not
 expired on every read.
 """

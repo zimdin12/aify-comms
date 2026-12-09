@@ -307,14 +307,8 @@ async def _run_dispatch_reconcile_once() -> dict[str, int]:
         ended_terminal_controls_failed = await _commit_step(await _reconcile_ended_terminal_controls(db, limit=500))
         # A host's `done` removal whose consequence here never ran: finished from the stored state (P0 C4).
         finished_owed_removals = await _commit_step(await finish_owed_removals(db, limit=50))
-        # Server-side status self-heal. The live-status cache is otherwise
-        # refreshed only on request (GET /agents, send, GET /agents/{id}), and
-        # the only periodic driver was a CLIENT-SIDE dashboard setInterval that
-        # browsers throttle/pause for background tabs. Without this sweep the
-        # whole roster freezes on its last-computed verdict whenever no
-        # dashboard is actively polling — e.g. a transient env-offline blip
-        # sticking for 10+ minutes. Recomputes only rows whose refresh_after
-        # has passed, so it is cheap.
+        # Prime the status cache on startup. The periodic pass is a recovery backstop;
+        # no known status writer depends on it for its change notification.
         await _refresh_expired_agent_live_states(db)
         await db.commit()
         # A host's definitions going stale is the clock's doing, so no write announces it (P0 C11).

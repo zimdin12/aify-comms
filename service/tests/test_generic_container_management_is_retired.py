@@ -6,7 +6,7 @@ from unittest.mock import AsyncMock, Mock
 
 from fastapi.testclient import TestClient
 
-from service import config, db, main, pi_resident_flip, status_push
+from service import config, db, main, pi_resident_flip
 from service.tests.served_routes import walk_routes
 
 
@@ -33,7 +33,6 @@ def test_an_old_container_definition_is_ignored_on_startup(tmp_path, monkeypatch
     monkeypatch.setattr(main, '_periodic_dispatch_reconcile', AsyncMock())
     monkeypatch.setattr(main, 'get_relay', lambda: SimpleNamespace(enabled=False, start=Mock(), stop=AsyncMock()))
     monkeypatch.setattr(pi_resident_flip, '_periodic_pi_resident_flip_loop', AsyncMock())
-    monkeypatch.setattr(status_push, 'periodic_status_push', AsyncMock())
     monkeypatch.setattr(db, '_db_path', tmp_path / 'data' / 'aify.db')
     # The old build must not reach a Docker daemon even on the negative control.
     retired = ModuleType('service.containers.manager')

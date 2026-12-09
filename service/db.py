@@ -624,7 +624,8 @@ async def _open_connection(path, busy_timeout_ms: int) -> aiosqlite.Connection:
 #: `get_db()` opens a fresh connection, exactly as before -- see service/db_pool.py for why and what a
 #: pooled connection may never carry across requests.
 #: Every commit through it is reported to the change feed, which tells dashboards what to refetch.
-CONNECTION_POOL = ConnectionPool(_open_connection, on_commit=CHANGE_FEED.committed)
+CONNECTION_POOL = ConnectionPool(_open_connection, on_commit=CHANGE_FEED.committed,
+                                 on_status_commit=CHANGE_FEED.status_invalidated)
 
 
 async def get_db(busy_timeout_ms: int = SQLITE_BUSY_TIMEOUT_MS) -> aiosqlite.Connection:

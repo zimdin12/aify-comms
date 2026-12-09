@@ -33,6 +33,7 @@ from service.api_core.serialization import _json_loads_or
 from service.api_core.settings import _load_settings
 from service.env_status import live_environment_bridge_ids
 from service.db import get_db
+from service.reconcilers.status_cache import invalidate_agent_live_state
 from service.clock import now as _now
 from service.routers.agents.shared import logger
 from service.api_core.request_body import json_object_body
@@ -67,6 +68,7 @@ async def patch_usage_source(agent_id: str, request: Request):
         else:
             rc.pop("usageSource", None)
         await db.execute("UPDATE agents SET runtime_config = ? WHERE id = ?", (json.dumps(rc), agent_id))
+        await invalidate_agent_live_state(db, agent_id)
         await db.commit()
         return {"ok": True, "agentId": agent_id, "usageSource": source}
     finally:

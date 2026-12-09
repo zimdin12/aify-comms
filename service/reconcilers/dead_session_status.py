@@ -236,11 +236,8 @@ async def _reconcile_dead_session_status(db, *, lease_seconds: int, limit: int =
             if aid:
                 mutated_agents.add(aid)
 
-    # Phase 3 item 5 (2026-06-03): invalidate the live-state cache for every agent
-    # whose session we just mutated, so the derived agent dot refreshes in the SAME
-    # reconcile pass (the closing _refresh_expired_agent_live_states only recomputes
-    # rows already past refresh_after). Best-effort — never let a cache invalidate
-    # fail the reconcile.
+    # Invalidate the affected agents for the closing refresh and the post-commit feed.
+    # Best-effort: a cache invalidation must never fail reconcile.
     for aid in mutated_agents:
         try:
             await _invalidate_agent_live_state(db, aid)

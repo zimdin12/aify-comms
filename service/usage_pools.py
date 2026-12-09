@@ -19,7 +19,7 @@ from service.api_core.settings_spec import BY_KEY
 from service.clock import now as _now
 from service.db import get_db
 from service.usage_anthropic import collect_anthropic_pool
-from service.usage_cache import limited_until, usage_all, usage_get, usage_set
+from service.usage_cache import limit_state, usage_all, usage_get, usage_set
 from service.usage_openai import collect_openai_pool
 
 logger = logging.getLogger("aify_comms.usage_pools")
@@ -110,15 +110,17 @@ async def read_pools():
 
 
 def record_pool(source_id: str, pool: dict[str, Any]) -> None:
-    """Keep a pool reading, and when it moves an agent across its usage limit, have every cached word re-derived on
-    its next read, so `blocked` comes and goes with the reading rather than with the cache's own expiry."""
+    """Refresh cached consumers when their pool's limit or deadline changes."""
     from service.api_core.switched_view import expire_words
+    from service.change_feed import CHANGE_FEED
     from service.reconcilers.status_cache import _LIVE_STATE_CACHE
 
-    before = limited_until(usage_get(source_id))
+    before = limit_state(usage_get(source_id))
     usage_set(source_id, pool)
-    if limited_until(usage_get(source_id)) != before:
-        expire_words(list(_LIVE_STATE_CACHE))
+    if limit_state(usage_get(source_id)) != before:
+        ids = {aid for aid, entry in _LIVE_STATE_CACHE.items() if entry.get('usage_source') == source_id}
+        expire_words(ids)
+        CHANGE_FEED.status_invalidated(ids)
 
 
 #: Whether a roster read may start a provider read. ENABLED ONLY BY THE SERVICE'S LIFESPAN (service/main.py), like the

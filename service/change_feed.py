@@ -36,7 +36,8 @@ import uuid
 from functools import lru_cache
 from typing import Mapping, Optional
 
-from service import longpoll
+from service import clock, longpoll
+from service.status_deadlines import StatusDeadlines
 
 logger = logging.getLogger(__name__)
 
@@ -189,19 +190,33 @@ class ChangeFeed:
         self._liveness: set[str] = set()
         self._flush_handle: Optional[asyncio.TimerHandle] = None
         self._flush_at: float = 0.0
+        self._batch_at: Optional[float] = None
+        self._flush_task: Optional[asyncio.Task] = None
+        self._refresh_statuses = None
+        self._status_ids: set[str] = set()
+        self._status_deadlines = StatusDeadlines()
+        self._status_changes: Optional[set[str]] = None
 
     # ── lifecycle ────────────────────────────────────────────────────────────────────────────────
-    def attach(self, manager) -> None:
-        """Start publishing to `manager` (service/ws.py). Until then every change is dropped."""
+    def attach(self, manager, *, refresh_statuses=None) -> None:
+        """Start publishing to `manager`. Status work does not depend on its subscribers."""
         self._manager = manager
+        self._refresh_statuses = refresh_statuses
 
     def detach(self) -> None:
         self._manager = None
-        if self._flush_handle is not None:
-            self._flush_handle.cancel()
-            self._flush_handle = None
+        self._refresh_statuses = None
+        self._cancel_timer()
+        self._batch_at = None
         self._changed.clear()
         self._liveness.clear()
+        self._status_ids.clear()
+        self._status_deadlines = StatusDeadlines()
+
+    async def stop(self) -> None:
+        self.detach()
+        if self._flush_task is not None:
+            await self._flush_task  # let the in-flight read return its checkout before pool shutdown
 
     # ── input ────────────────────────────────────────────────────────────────────────────────────
     def committed(self, writes) -> None:
@@ -224,12 +239,25 @@ class ChangeFeed:
                 self._changed.add(write.table)
         self._schedule()
 
+    def status_invalidated(self, agent_ids: set[str]) -> None:
+        if self._refresh_statuses is None or not agent_ids:
+            return
+        self._status_ids.update(agent_ids)
+        self._schedule()
+
+    def set_status_deadline(self, agent_id: str, deadline: Optional[float]) -> None:
+        if self._refresh_statuses is not None and self._status_deadlines.replace(agent_id, deadline):
+            self._arm_timer()
+
     def agent_status_moved(self, agent_id: str) -> None:
-        """An agent's DERIVED status changed without a write that says so -- a lease that ran out."""
+        """An agent's derived word changed. Include it in the batch doing the recompute, if any."""
         if self._manager is None:
             return
-        self._changed.add("agents")
-        self._schedule()
+        if self._status_changes is not None:
+            self._status_changes.add("agents")
+        else:
+            self._changed.add("agents")
+            self._schedule()
 
     def derived_moved(self, table: str) -> None:
         """Something derived from `table` changed with no write: the clock moved it. Reported as a change
@@ -244,31 +272,77 @@ class ChangeFeed:
         return frozenset(self._changed), frozenset(self._liveness - self._changed)
 
     def _schedule(self) -> None:
-        if not self._changed and not self._liveness:
+        if not (self._changed or self._liveness or self._status_ids):
             return
         try:
             loop = asyncio.get_running_loop()
         except RuntimeError:
             return
-        delay = COALESCE_S if self._changed else LIVENESS_COALESCE_S
+        delay = COALESCE_S if self._changed or self._status_ids else LIVENESS_COALESCE_S
         due = loop.time() + delay
-        if self._flush_handle is not None:
-            if self._flush_at <= due:
-                return
-            # Liveness was waiting its long window and a real change arrived: send sooner.
-            self._flush_handle.cancel()
-        self._flush_at = due
-        self._flush_handle = loop.call_at(due, lambda: loop.create_task(self.flush()))
+        if self._batch_at is None or due < self._batch_at:
+            self._batch_at = due
+            self._arm_timer()
 
-    async def flush(self) -> Optional[dict]:
-        """Send what is waiting as one event. Returns the payload sent, or None."""
+    def _cancel_timer(self) -> None:
+        if self._flush_handle is not None:
+            self._flush_handle.cancel()
+            self._flush_handle = None
+
+    def _arm_timer(self) -> None:
+        if self._flush_task is not None:
+            return  # the active flush arms its successor after the read and send
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:
+            return
+        due = self._batch_at
+        if (at := self._status_deadlines.next_at) is not None:
+            deadline = loop.time() + max(0, at - clock.wall_epoch())
+            due = deadline if due is None else min(due, deadline)
+        if self._flush_handle is not None and due == self._flush_at:
+            return
+        self._cancel_timer()
+        if due is not None:
+            self._flush_at = due
+            self._flush_handle = loop.call_at(due, self._start_flush)
+
+    def _start_flush(self) -> None:
         self._flush_handle = None
-        changed, liveness = self.pending()
-        self._changed.clear()
-        self._liveness.clear()
+        self._flush_task = asyncio.create_task(self._run_flush())
+
+    async def _run_flush(self) -> None:
+        try:
+            await self.flush(due_only=True)
+        finally:
+            self._flush_task = None
+            self._arm_timer()
+
+    async def flush(self, *, due_only: bool = False) -> Optional[dict]:
+        """Recompute due statuses, then send the ready batch as one event."""
+        loop = asyncio.get_running_loop()
         manager = self._manager
-        if manager is None or (not changed and not liveness):
+        if manager is None:
             return None
+        changed, liveness, ids = set(), set(), set()
+        if not due_only or (self._batch_at is not None and self._batch_at <= loop.time()):
+            self._batch_at = None
+            changed, self._changed = self._changed, set()
+            liveness, self._liveness = self._liveness, set()
+            ids, self._status_ids = self._status_ids, set()
+        if self._status_deadlines.next_at is not None:
+            ids.update(self._status_deadlines.take_due(clock.wall_epoch()))
+        if ids and self._refresh_statuses is not None:
+            self._status_changes = changed
+            try:
+                await self._refresh_statuses(ids)
+            except Exception:
+                logger.exception("status refresh failed for %d agents", len(ids))
+            finally:
+                self._status_changes = None
+        if manager is not self._manager or (not changed and not liveness):
+            return None
+        liveness.difference_update(changed)
         self.seq += 1
         payload = {
             "seq": self.seq,

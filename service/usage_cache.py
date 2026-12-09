@@ -83,29 +83,33 @@ def limited_until(pool: Optional[dict[str, Any]], now: Optional[datetime] = None
     A window is exhausted at 100% used. OpenAI also says `limit_reached` for the account; then every window with a
     reset is a candidate. A window whose reset has passed is no longer exhausted, whatever its number says, so the
     word clears at the reset with no new reading."""
-    if not pool or pool.get("stale") or pool.get("unknown"):
+    return limit_state(pool, now)[0]
+
+
+def _timestamp(at):
+    try:
+        parsed = datetime.fromisoformat(str(at).replace("Z", "+00:00")) if at else None
+    except (ValueError, TypeError):
         return None
+    return parsed.replace(tzinfo=parsed.tzinfo or timezone.utc) if parsed else None
+
+
+def limit_state(pool: Optional[dict[str, Any]], now: Optional[datetime] = None) -> tuple[Optional[str], Optional[float]]:
+    """The limit note and next instant at which this reading can cease to prove it."""
+    if not pool or pool.get("stale") or pool.get("unknown"):
+        return None, None
     now = now or datetime.now(timezone.utc)
     windows = [w for w in (pool.get("five_hour"), pool.get("weekly")) if isinstance(w, dict)]
-
-    def reset_of(window):
-        at = window.get("resets_at")
-        try:
-            parsed = datetime.fromisoformat(str(at).replace("Z", "+00:00")) if at else None
-        except ValueError:
-            return None
-        return parsed.replace(tzinfo=parsed.tzinfo or timezone.utc) if parsed else None
-
     exhausted = [w for w in windows if isinstance(w.get("used_pct"), (int, float)) and w["used_pct"] >= 100]
     if not exhausted and pool.get("limit_reached") is True:
-        exhausted = [w for w in windows if reset_of(w)]
+        exhausted = [w for w in windows if _timestamp(w.get("resets_at"))]
         if not exhausted:
-            return ""
-    resets = [r for r in map(reset_of, exhausted) if r is None or r > now]
+            return "", None
+    resets = [r for r in (_timestamp(w.get("resets_at")) for w in exhausted) if r is None or r > now]
     if not resets:
-        return None
-    known = [r for r in resets if r is not None]
-    return max(known).strftime(ISO_SECONDS) if known else ""
+        return None, None
+    latest = max((r for r in resets if r is not None), default=None)
+    return (latest.strftime(ISO_SECONDS), latest.timestamp()) if latest else ("", None)
 
 
 # Latest per-(agent) consumption rows reported by the env-bridge collector.

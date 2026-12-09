@@ -43,6 +43,7 @@ from service.api_core.definition_requests import assignment_for_its_host
 from service.api_core.ws import _get_ws
 from service.clock import now as _now
 from service.db import get_db
+from service.reconcilers.status_cache import invalidate_agent_live_state
 
 # Imported for ANNOTATIONS as well as calls: under postponed evaluation a missing model does not fail
 # import, it silently demotes the request body to a query parameter and the endpoint 422s.
@@ -256,6 +257,7 @@ async def assign_agent_environment(agent_id: str, req: AgentEnvironmentAssignReq
                 agent_id,
             ),
         )
+        await invalidate_agent_live_state(db, agent_id)
         await db.commit()
         ws = await _get_ws(request)
         if ws:
