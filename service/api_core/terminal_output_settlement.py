@@ -88,9 +88,34 @@ async def _settle_bridge_takeover_for_output(db, terminal, terminal_id: str, new
                 raise HTTPException(409, "Terminal is owned by a different bridge")
 
 
+async def _settle_spawn_after_inventory_omission(db, terminal, terminal_id, end_statuses, now) -> None:
+    """An accepted inventory ended a confirmed PTY, even though its exit report never arrived."""
+    placeholders = ",".join("?" for _ in end_statuses)
+    reason = "Terminal absent from the host's held list; no exit code or signal was reported."
+    session_id, agent_id = terminal["session_id"], terminal["agent_id"]
+    await db.execute(
+        f"""
+        UPDATE spawn_requests
+        SET status = 'failed', finished_at = ?, updated_at = ?, error = ?
+        WHERE session_id = ? AND agent_id = ?
+          AND id = (SELECT spawn_request_id FROM agent_sessions WHERE id = ? AND agent_id = ?)
+          AND status = 'running' AND COALESCE(finished_at, '') = ''
+          AND NOT EXISTS (
+              SELECT 1 FROM terminal_sessions sibling
+              WHERE sibling.session_id = ? AND sibling.id != ?
+                AND LOWER(TRIM(COALESCE(sibling.status, ''))) NOT IN ({placeholders})
+          )
+        """,
+        (now, now, reason, session_id, agent_id, session_id, agent_id, session_id, terminal_id, *end_statuses),
+    )
+
+
 async def _close_out_terminal_on_end_status(db, terminal, terminal_id: str, status: str,
-                                            _TERMINAL_END_STATUSES, *, ending_output: str = "") -> None:
-        """A terminal-ending status arrived with the output. Close what it invalidates.
+                                            _TERMINAL_END_STATUSES, *, ending_output: str = "",
+                                            inventory_omission: bool = False) -> None:
+        """Close what a terminal-ending status invalidates.
+
+        Only the accepted host inventory path may assert `inventory_omission`.
 
         The set is PASSED IN rather than imported, so the caller keeps ownership of which statuses end
         a terminal. It is read in several places in the router, and a second copy here is the
@@ -149,6 +174,8 @@ async def _close_out_terminal_on_end_status(db, terminal, terminal_id: str, stat
                     """,
                     (now, now, reason, terminal["session_id"], terminal["session_id"], terminal_id, *_TERMINAL_END_STATUSES),
                 )
+            elif inventory_omission:
+                await _settle_spawn_after_inventory_omission(db, terminal, terminal_id, _TERMINAL_END_STATUSES, now)
             await db.execute(
                 """
                 UPDATE terminal_sessions

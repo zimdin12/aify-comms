@@ -169,7 +169,9 @@ async def end_terminals_the_host_no_longer_holds(db, environment_id: str, held_t
             "UPDATE terminal_sessions SET error = COALESCE(NULLIF(error, ''), ?) WHERE id = ?",
             (ENDED_REASON, terminal_id),
         )
-        await _close_out_terminal_on_end_status(db, terminal, terminal_id, ENDED_STATUS, _TERMINAL_END_STATUSES)
+        await _close_out_terminal_on_end_status(
+            db, terminal, terminal_id, ENDED_STATUS, _TERMINAL_END_STATUSES, inventory_omission=True,
+        )
         await _append_terminal_event(db, terminal_id, "host_no_longer_holds_terminal", json.dumps({
             "environmentId": environment_id, "previousStatus": str(terminal["status"] or ""),
             "reason": ENDED_REASON,

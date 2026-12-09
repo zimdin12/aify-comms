@@ -266,6 +266,122 @@ class AHeartbeatEndsTheTerminalsItNoLongerHolds(FastApiTestCase):
         self.assertEqual(self._terminal("t-fresh")["status"], "stopped",
                          "a host going offline holding nothing left its terminal attached")
 
+    # Spawn settlement observes the same accepted inventory, without running a sweep.
+    def _spawn_rows(self, sql, params=()):
+        import sqlite3
+        from contextlib import closing
+
+        with closing(sqlite3.connect(self._db_path)) as conn, conn:
+            conn.row_factory = sqlite3.Row
+            return [dict(row) for row in conn.execute(sql, params)]
+
+    def _bind_spawn(self, terminal_id, *, agent_id=None):
+        agent_id = agent_id or f"agent-{terminal_id}"
+        session_id, spawn_id, spec_id = (f"{kind}-{terminal_id}" for kind in ("sess", "spawn", "spec"))
+        self._spawn_rows(
+            "INSERT INTO spawn_specs (id, agent_id, environment_id, runtime, created_at, updated_at) VALUES (?,?,?,?,?,?)",
+            (spec_id, agent_id, ENV, "claude-code", LONG_AGO, LONG_AGO),
+        )
+        self._spawn_rows(
+            "INSERT INTO spawn_requests (id, spawn_spec_id, agent_id, environment_id, runtime, status, session_id, "
+            "created_at, updated_at) VALUES (?,?,?,?,?,'running',?,?,?)",
+            (spawn_id, spec_id, agent_id, ENV, "claude-code", session_id, LONG_AGO, LONG_AGO),
+        )
+        self._spawn_rows("UPDATE agent_sessions SET agent_id=?, spawn_spec_id=?, spawn_request_id=? WHERE id=?",
+                         (agent_id, spec_id, spawn_id, session_id))
+        self._spawn_rows("UPDATE terminal_sessions SET agent_id=? WHERE id=?", (agent_id, terminal_id))
+        return spawn_id
+
+    def _spawn_outcome(self, spawn_id):
+        return self._spawn_rows("SELECT status, finished_at, updated_at, error FROM spawn_requests WHERE id=?",
+                                (spawn_id,))[0]
+
+    def _assert_omission_settled(self, spawn_id):
+        row = self._spawn_outcome(spawn_id)
+        self.assertEqual(row["status"], "failed", "accepted inventory ended the terminal but left the bound spawn running")
+        self.assertTrue(row["finished_at"], "the omitted terminal's spawn has no finish time")
+        self.assertEqual(row["error"], "Terminal absent from the host's held list; no exit code or signal was reported.")
+        return row
+
+    def test_an_accepted_inventory_omission_settles_the_bound_spawn_without_a_sweep(self):
+        self._beat(bridge="old-bridge")
+        self._seed("t-gone")
+        self._seed("t-held")
+        spawn_id = self._bind_spawn("t-gone")
+        held_spawn = self._bind_spawn("t-held")
+        reply = self._beat(started=_iso(datetime.now(timezone.utc) - timedelta(seconds=5)), heldTerminals=["t-held"])
+        self.assertIs(reply["claimer"]["accepted"], True)
+        self.assertEqual(self._terminal("t-gone")["status"], "stopped", "control: the omitted terminal must have ended")
+        self.assertEqual(self._spawn_rows("SELECT exit_code, exit_signal FROM terminal_sessions WHERE id='t-gone'")[0],
+                         {"exit_code": None, "exit_signal": None})
+        self._assert_omission_settled(spawn_id)
+        self.assertEqual(self._spawn_outcome(held_spawn)["status"], "running", "still-held spawn was settled")
+
+    def test_a_heartbeat_without_inventory_does_not_settle_the_spawn(self):
+        self._beat()
+        self._seed("t-gone", bridge=BRIDGE)
+        spawn_id = self._bind_spawn("t-gone")
+        before = self._spawn_outcome(spawn_id)
+        self.assertIs(self._beat()["claimer"]["accepted"], True)
+        self.assertEqual(self._spawn_outcome(spawn_id), before, "missing inventory settled a spawn")
+        self.assertEqual(self._terminal("t-gone")["status"], "attached")
+
+    def test_a_refused_inventory_does_not_settle_the_spawn(self):
+        self._beat(started=_iso(datetime.now(timezone.utc) - timedelta(seconds=5)))
+        self._seed("t-gone", bridge="old-bridge")
+        spawn_id = self._bind_spawn("t-gone")
+        before = self._spawn_outcome(spawn_id)
+        reply = self._beat(bridge="old-bridge", heldTerminals=[])
+        self.assertIs(reply["claimer"]["accepted"], False, reply)
+        self.assertEqual(self._spawn_outcome(spawn_id), before, "refused inventory settled a spawn")
+        self.assertEqual(self._terminal("t-gone")["status"], "attached")
+
+    def test_another_live_terminal_on_the_session_keeps_its_spawn_running(self):
+        self._beat()
+        self._seed("t-gone", bridge=BRIDGE)
+        self._seed("t-sibling", bridge=BRIDGE)
+        spawn_id = self._bind_spawn("t-gone")
+        self._spawn_rows("UPDATE terminal_sessions SET session_id='sess-t-gone', agent_id='agent-t-gone' WHERE id='t-sibling'")
+        self.assertIs(self._beat(heldTerminals=["t-sibling"])["claimer"]["accepted"], True)
+        self.assertEqual(self._terminal("t-gone")["status"], "stopped")
+        self.assertEqual(self._terminal("t-sibling")["status"], "attached")
+        self.assertEqual(self._spawn_outcome(spawn_id)["status"], "running", "omission settled a spawn with a live sibling")
+
+    def test_omission_settles_only_the_spawn_linked_by_the_session(self):
+        self._beat()
+        self._seed("t-gone", bridge=BRIDGE)
+        self._seed("t-successor", bridge=BRIDGE)
+        spawn_id = self._bind_spawn("t-gone")
+        successor = self._bind_spawn("t-successor", agent_id="agent-t-gone")
+        self._spawn_rows(
+            "INSERT INTO spawn_requests (id, spawn_spec_id, agent_id, environment_id, runtime, status, session_id, "
+            "created_at, updated_at) SELECT 'unlinked', spawn_spec_id, agent_id, environment_id, runtime, status, "
+            "session_id, created_at, updated_at FROM spawn_requests WHERE id=?", (spawn_id,),
+        )
+        self.assertIs(self._beat(heldTerminals=["t-successor"])["claimer"]["accepted"], True)
+        self.assertEqual(self._terminal("t-gone")["status"], "stopped")
+        self._assert_omission_settled(spawn_id)
+        self.assertEqual(self._spawn_outcome("unlinked")["status"], "running", "omission settled an unlinked spawn")
+        self.assertEqual(self._spawn_outcome(successor)["status"], "running", "omission settled a successor spawn")
+
+    def test_repeated_inventory_does_not_restamp_a_finished_spawn(self):
+        from unittest.mock import patch
+
+        self._beat()
+        self._seed("t-gone", bridge=BRIDGE)
+        spawn_id = self._bind_spawn("t-gone")
+        self.assertIs(self._beat(heldTerminals=[])["claimer"]["accepted"], True)
+        after = self._assert_omission_settled(spawn_id)
+        with patch("service.api_core.terminal_output_settlement._now", return_value="2090-01-01T00:00:00Z"):
+            self.assertIs(self._beat(heldTerminals=[])["claimer"]["accepted"], True)
+            self.assertEqual(self._spawn_outcome(spawn_id), after, "the replay restamped the settled spawn")
+            # Even another accepted omission after a late rebind on this session must not change its settled outcome.
+            self._seed("t-late", bridge=BRIDGE)
+            self._spawn_rows("UPDATE terminal_sessions SET session_id='sess-t-gone', agent_id='agent-t-gone' WHERE id='t-late'")
+            self.assertIs(self._beat(heldTerminals=[])["claimer"]["accepted"], True)
+        self.assertEqual(self._terminal("t-late")["status"], "stopped", "control: the late close-out ran")
+        self.assertEqual(self._spawn_outcome(spawn_id), after, "a later omission restamped the settled spawn")
+
     # ── only the owner of the row may end anything ───────────────────────────────────────────
 
     def test_a_REFUSED_beat_from_an_older_bridge_ends_nothing(self):
