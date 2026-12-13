@@ -1,14 +1,16 @@
 """Committed run progress and silence move the cache without a roster read or sweep."""
 import asyncio
 import json
+import sqlite3
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from types import SimpleNamespace
 
 import httpx
+import pytest
 
-from service import change_feed, clock, db, main, usage_cache
-from service.api_core import agent_state_mirror
+from service import change_feed, clock, db, main, status_push, usage_cache
+from service.api_core import agent_state_mirror, status_entry, status_refresh
 from service.change_feed import CHANGE_FEED
 from service.config import ServiceConfig
 from service.reconcilers import status_cache
@@ -245,6 +247,41 @@ def test_silence_uses_three_announced_intervals_without_subscribers(tmp_path, mo
             await site.time.advance(1)
             assert cached()['status'] == 'unknown', 'silence crossed three intervals with no read or subscriber'
             assert sorted(site.announced) == sorted([(AGENT, 'unknown'), (PEER, 'unknown')])
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize('renew', [False, True], ids=['sweep', 'new-publication'])
+def test_a_failed_refresh_does_not_hide_peer_expiry(tmp_path, monkeypatch, renew):
+    async def run():
+        async with service(tmp_path, monkeypatch) as site:
+            # The sweep and cache imported the wall clock by name.
+            for module in (status_refresh, status_entry, status_cache):
+                monkeypatch.setattr(module, '_now', site.time.stamp)
+            await publish(site, every_ms=1_000)
+            refresh = status_push._refresh_agent_live_state
+            failures = []
+
+            async def fail_target(db, agent_id, **kwargs):
+                if agent_id == AGENT:
+                    failures.append(agent_id)
+                    raise sqlite3.OperationalError('unreadable agent')
+                return await refresh(db, agent_id, **kwargs)
+
+            with monkeypatch.context() as fault:
+                fault.setattr(status_push, '_refresh_agent_live_state', fail_target)
+                await site.time.advance(3)
+                assert failures == [AGENT]
+                assert cached(PEER)['status'] == 'unknown', 'healthy peer missed its own deadline'
+                assert site.announced == [(PEER, 'unknown')]
+                await site.time.advance(6)
+                assert failures == [AGENT], 'failed refresh spun without new input'
+
+            if renew:
+                await publish(site, publication=2, every_ms=30_000)
+            await site.time.advance(52)  # First periodic sweep, before the renewed deadline.
+            expected = 'online' if renew else 'unknown'
+            assert cached()['status'] == cached(PEER)['status'] == expected
+            assert site.announced.count((AGENT, 'unknown')) == (0 if renew else 1)
     asyncio.run(run())
 
 

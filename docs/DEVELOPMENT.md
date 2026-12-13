@@ -178,10 +178,11 @@ the limit while every other check stayed green.
 The `SKILL.md` files load into every agent's context every session, so a byte there is paid by every
 agent on every turn.
 
-- **Size is a ratchet.** `mcp/stdio/tests/skill-size-ratchet.test.js` holds every skill file at its
-  measured size: a file that grows fails, and a file that shrinks must lower its ceiling in the same
-  commit. An always-loaded `SKILL.md` also has a hard limit of 16,000 characters (`ALWAYS_LOADED_LIMIT`). Raising a ceiling is a decision
-  argued in the commit; pay for new bytes elsewhere in the file.
+- **Size is a ratchet.** After editing a skill or the root `AGENTS.md` or `CLAUDE.md`, run
+  `node --test mcp/stdio/tests/skill-size-ratchet.test.js` from the repo root. For root files the test
+  normalizes line endings before comparing lengths against `ROOT_CONTEXT_CEILINGS`. If a file shrinks,
+  lower its ceiling in the same commit. For growth, cut elsewhere in the file or justify the increase
+  in the commit. Always-loaded files have a hard limit of 16,000 characters (`ALWAYS_LOADED_LIMIT`).
 - **Steps in the skill, reference behind a pointer.** Inline what every run needs; put what only
   some branches reach in `references/`, and word the pointer so it says what the reader will find
   there.

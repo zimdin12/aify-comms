@@ -179,6 +179,16 @@ class ARegistrationWakesTheLoop(unittest.TestCase):
         self.assertEqual(calls, 1, "a registration that asks for a flip did not wake the loop")
         self.assertEqual(seen, [1], "the loop was woken before the registration's row was committed")
 
+    def test_presence_only_opencode_neither_marks_nor_requests_a_pi_flip(self):
+        calls, _ = self._register("opencode-resident", "opencode", "resident")
+        with closing(sqlite3.connect(self._db_path)) as conn:
+            mode, state = conn.execute(
+                "SELECT session_mode, runtime_state FROM agents WHERE id = ?", ("opencode-resident",)
+            ).fetchone()
+        self.assertEqual(mode, "resident")
+        self.assertNotIn("pi_resident_pending_flip", json.loads(state))
+        self.assertEqual(calls, 0)
+
     def test_CONTROL_other_registrations_do_not_request_the_registration_fast_path(self):
         self.assertEqual(self._register("claude-resident", "claude-code", "resident")[0], 0)
         self.assertEqual(self._register("pi-managed", "pi", "managed")[0], 0)

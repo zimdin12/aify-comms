@@ -148,16 +148,12 @@ async def _register_agent(req: AgentRegister, request: Request):
     refusal = stop_marker_refusal({"status": req.status, "launchMode": launch_mode})
     if refusal:
         raise HTTPException(422, refusal)
-    # A pi agent registering as resident is marked for the flip below; the flip loop is told once this
-    # request's connection is closed, so its look sees the committed row.
-    asks_for_pi_flip = (
-        _normalize_runtime(req.runtime or "generic") == "pi"
-        and _normalize_session_mode(req.sessionMode or "resident") == "resident"
-    )
+    normalized_runtime = _normalize_runtime(req.runtime or "generic")
+    normalized_session_mode = _normalize_session_mode(req.sessionMode or "resident")
+    # ASYMMETRY(pi): only legacy Pi residents migrate to managed. OpenCode stays presence-only.
+    asks_for_pi_flip = normalized_runtime == "pi" and normalized_session_mode == "resident"
     db = await get_db()
     try:
-        normalized_runtime = _normalize_runtime(req.runtime or "generic")
-        normalized_session_mode = _normalize_session_mode(req.sessionMode or "resident")
         resolved_cwd = req.cwd or ""
         runtime_config = req.runtimeConfig or {}
         _validate_registration_cwd(
@@ -315,14 +311,8 @@ async def _register_agent(req: AgentRegister, request: Request):
                 "reason": "registered_managed",
                 "at": now,
             }
-        # Plan 2 (2026-05-25) pi flip mechanics: pi-runtime no longer
-        # supports a true resident session, but operators may still try
-        # to register one (e.g. via legacy wrapper). Mark it pending-flip
-        # so _drain_and_flip_pi_resident_agents (Task 17) can migrate it
-        # to managed once any active runs drain. Once flipped, the agent
-        # row's session_mode becomes "managed" and capabilities are
-        # recomputed from PiAdapter (supports_resident=False).
-        if normalized_runtime == "pi" and normalized_session_mode == "resident":
+        # The flip loop waits for open runs to drain before changing the session mode.
+        if asks_for_pi_flip:
             fresh_state["pi_resident_pending_flip"] = True
         existing_state = json.dumps(fresh_state)
         if row and normalized_session_mode == "resident" and _normalize_session_mode(row["session_mode"] or "resident") == "managed":
