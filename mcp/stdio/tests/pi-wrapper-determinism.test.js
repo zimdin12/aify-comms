@@ -17,7 +17,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { tmpDir } from "./_tmpdir.js";
-import { runWrapper } from "./wrapper-harness.mjs";
+import { NOWHERE_URL, RENDER_URL, runWrapper, seedRenderRegistry } from "./wrapper-harness.mjs";
+import { commsBridgeEndpoint } from "../service-env-names.mjs";
 import { sealedChildEnv } from "./_child-env.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -27,10 +28,11 @@ const INSTALL_SH = path.join(REPO, "install.sh");
 function renderPiWrappers() {
   const dir = tmpDir("aify-pi-wrapper-test-");
   try {
+    const env = seedRenderRegistry(path.join(tmpDir("aify-pi-registry-"), "services.json"), RENDER_URL);
     execFileSync(
       "bash",
-      [INSTALL_SH, "--client", "pi", "http://127.0.0.1:8899", "--emit-pi-wrappers", dir],
-      { stdio: "ignore", env: sealedChildEnv({ AIFY_HOME: path.resolve(HERE, "..", "..", "..") }) },
+      [INSTALL_SH, "--client", "pi", RENDER_URL, "--emit-pi-wrappers", dir],
+      { stdio: "ignore", env },
     );
     return { dir, files: fs.readdirSync(dir) };
   } catch (err) {
@@ -93,10 +95,12 @@ test("pi-aify exports the identity the bridge registers under", () => {
 test("HARNESS_IDENTITY and HARNESS_ENDPOINT drive the wrapper, flag still winning", () => {
   const r = run({ env: { HARNESS_IDENTITY: "harness-agent", HARNESS_ENDPOINT: "http://127.0.0.2:2/x" } });
   assert.equal(r.env.AIFY_AGENT_ID, "harness-agent");
-  assert.equal(r.env.AIFY_COMMS_URL, "http://127.0.0.2:2/x");
+  // AIFY_COMMS_URL is an input alias. Check the destination the bridge actually reads.
+  assert.equal(commsBridgeEndpoint(r.env), "http://127.0.0.2:2/x");
 
   const flag = run({ args: ["--aify-agent", "flag-agent"], env: { HARNESS_IDENTITY: "harness-agent" } });
   assert.equal(flag.env.AIFY_AGENT_ID, "flag-agent");
+  assert.equal(commsBridgeEndpoint(flag.env), NOWHERE_URL);
 });
 
 test("--check reports the resolved configuration and starts nothing", () => {
