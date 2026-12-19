@@ -108,16 +108,17 @@ same agents working alone.
   as generosity rather than as an assertion.
 - **Spend the read your claim depends on.** Skipping a source read to save context feels like efficiency and yields a confident claim built from memory (one agent named it as the cause of four corrections in one session). If you cannot afford the read, say the claim is unread.
 - **A bound you REASONED is not one you MEASURED, and restating a claim is not evidence.** A number
-  read off the code arrives wearing a derivation and gains unearned confidence each time it is repeated. Label it inferred until something observed agrees, and say which every time you
-  pass it on; if you cannot name the check that supports a claim, you are quoting yourself. The
-  mechanism found by reading is usually right; the QUANTITY is what keeps turning out wrong.
+  read off the code arrives wearing a derivation and gains unearned confidence each time it is
+  repeated. Label it inferred until something observed agrees, and say so when you pass it on; if
+  you cannot name the check that supports a claim, you are quoting yourself. The mechanism found by
+  reading is usually right; the QUANTITY is what keeps turning out wrong.
 - **Consult several agents through tracked DMs first, one shared round after.** Send one brief with
   every question to each agent by name, as its own `request` (never `toRole`), and ask how the work
-  should use what they own before showing your plan. Each answers with a `response`,
-  so nobody anchors on another's answer and `comms_contracts(fromAgent=you)` shows who is still out.
-  When all are in, post every answer verbatim in one post to a channel made for the consultation;
-  corrections go back to you as a `response`, and you post one folded version. Then send the operator
-  one digest. Open channel replies cost one review 292 wakes.
+  should use what they own before showing your plan. Each answers with a `response`, so nobody
+  anchors on another's and `comms_contracts(fromAgent=you)` shows who is out. When all are in, post
+  every answer verbatim in one channel post. Each confirms or corrects only its own part, back to
+  you as a `response`; settled points stay closed. Post one folded version, then send the operator
+  one digest. Open channel replies cost one review 435 wakes.
 
 - **Correct the RULE, not the person.** Criticism aimed at a teammate whose context may be compacted
   or replaced does not persist; the written rule does. Name the behaviour once, say what it cost,
