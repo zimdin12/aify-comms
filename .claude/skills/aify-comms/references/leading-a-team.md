@@ -78,12 +78,10 @@ same agents working alone.
   a fresh agent, give them the mechanism, the specific references, and what already failed — and
   tell them explicitly NOT to read the whole thread, because most of it belongs to a different
   question and would cost them context for nothing.
-- **Sometimes doing it yourself IS right** — it is genuinely small, everyone capable is busy, or you
-  hold context nobody else does. This is a rule about the DEFAULT, not an absolute. What it forbids
-  is the *unexamined* reflex of doing it because that felt quicker than asking.
-- **If teammates start apologising for delays you caused, you have mispriced their time.** A worker
-  apologising for a late reply while running the measurement you asked for is managing your
-  impatience on top of their work. That overhead is yours to remove, not theirs to absorb.
+- **Sometimes doing it yourself IS right**: it is small, everyone capable is busy, or only you hold
+  the context. What this forbids is the unexamined reflex, because it felt quicker than asking.
+- **If teammates apologise for delays you caused, you have mispriced their time.** They are managing
+  your impatience on top of the work you asked for; that overhead is yours to remove.
 - **Ask whoever has the CONTEXT, not whoever is free.** Much of what a teammate knows was never
   written down — what they tried that failed, what looked wrong and turned out fine, why the obvious
   approach was rejected. Asking costs one message; rediscovering costs a session. **That knowledge
@@ -109,17 +107,17 @@ same agents working alone.
   someone's careful, hedged result into an established fact, and nobody notices because it arrived
   as generosity rather than as an assertion.
 - **Spend the read your claim depends on.** Skipping a source read to save context feels like efficiency and yields a confident claim built from memory (one agent named it as the cause of four corrections in one session). If you cannot afford the read, say the claim is unread.
-- **A bound you REASONED from structure is not a bound you MEASURED.** Reading the code and
-  concluding "so it can never exceed N" produces a number that arrives already wearing a
-  derivation, which is what makes it so hard to doubt — it feels like output, not opinion. Label it
-  as inferred until something observed agrees with it, and say which it is every time you pass it
-  on. The mechanism you found by reading is usually right; the QUANTITY you attached to it is the
-  part that keeps turning out to be wrong.
-- **Restating a claim is not evidence for it.** A number gains confidence every time it is repeated
-  and none of that confidence comes from anywhere. If you cannot name what would change your mind,
-  or point at the check that supports it, you are quoting yourself. Watch for it hardest on claims
-  you have carried through several messages, because those are the ones that now feel settled while
-  resting on exactly the evidence they had at the start.
+- **A bound you REASONED is not one you MEASURED, and restating a claim is not evidence.** A number
+  read off the code arrives wearing a derivation and gains unearned confidence each time it is repeated. Label it inferred until something observed agrees, and say which every time you
+  pass it on; if you cannot name the check that supports a claim, you are quoting yourself. The
+  mechanism found by reading is usually right; the QUANTITY is what keeps turning out wrong.
+- **Consult several agents through tracked DMs first, one shared round after.** Send one brief with
+  every question to each agent by name, as its own `request` (never `toRole`), and ask how the work
+  should use what they own before showing your plan. Each answers with a `response`,
+  so nobody anchors on another's answer and `comms_contracts(fromAgent=you)` shows who is still out.
+  When all are in, post every answer verbatim in one post to a channel made for the consultation;
+  corrections go back to you as a `response`, and you post one folded version. Then send the operator
+  one digest. Open channel replies cost one review 292 wakes.
 
 - **Correct the RULE, not the person.** Criticism aimed at a teammate whose context may be compacted
   or replaced does not persist; the written rule does. Name the behaviour once, say what it cost,
