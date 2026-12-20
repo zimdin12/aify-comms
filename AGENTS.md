@@ -17,6 +17,8 @@ Read [stack roles and evidence](docs/README.md#stack-roles-and-evidence) before 
 
 Comms stores records and routes work. aify-env owns processes, PTYs, state and busy and is the only spawner; aify-wrapper owns launchers and is a pinned dependency (see the [Env boundary](docs/AIFY_ENV_BOUNDARY.md)).
 
+This repository is **public**. Before every commit, push and PR, read the diff and message for credentials or tokens (even truncated), personal emails, user-home paths, machine names, usage figures and live screen captures, and leave them out. Report a published leak to the lead at once; rewriting published history is the operator's call.
+
 Keep **one uvicorn worker**: tables are mirrored in [process memory](docs/ARCHITECTURE.md#where-state-lives-and-the-constraint-that-follows). Only the operator starts or restarts aify-env; a new process replaces the old one and reaps its managed workers. Use `aify-env doctor`, not a bare launch. Keep `.env` out of Git.
 
 ## Developing on this repo
