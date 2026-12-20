@@ -158,8 +158,8 @@ REPLACED = "replaced"
 HOST_CANNOT_GUARD = "host-cannot-guard"
 #: No single running lifetime could be read beside the console when the agent asked.
 NO_LIFETIME = "no-lifetime"
-#: The host found the agent not idle; the same published state is not tried again.
-UNCHANGED_SINCE_REFUSAL = "unchanged-since-refusal"
+#: The host found the agent not idle; it is not tried again until the host reports it ready since.
+AWAITING_READY = "awaiting-ready"
 
 
 @dataclass(frozen=True)
@@ -176,7 +176,7 @@ class DeferredCompactState:
     recorded_lifetime: str
     live_lifetime: str | None  # the one lifetime published now; None when it runs nowhere
     lifetime_known: bool  # False when no fresh state, or more than one lifetime, says which
-    unchanged_since_refusal: bool  # the host refused it as not idle and nothing it publishes has changed since
+    awaiting_ready: bool  # the host refused it as not idle and has reported no readiness since
 
 
 def settle_deferred_compact(state: DeferredCompactState, decision: NativeCompactDecision) -> tuple[str, str, str]:
@@ -196,8 +196,8 @@ def settle_deferred_compact(state: DeferredCompactState, decision: NativeCompact
         return DROP, HOST_CANNOT_GUARD, "its host no longer declares guarded input, so nothing can check it is idle"
     if state.lifetime_known and state.live_lifetime != state.recorded_lifetime:
         return DROP, STOPPED, "the process that asked ended before it went idle"
-    if state.unchanged_since_refusal:
-        return WAIT, UNCHANGED_SINCE_REFUSAL, "its host found it not idle; waiting for a change it publishes"
+    if state.awaiting_ready:
+        return WAIT, AWAITING_READY, "its host found it not idle; waiting for it to report the prompt ready again"
     if decision.allowed:
         return QUEUE, "", ""
     if decision.refused in (MID_TURN, PROMPT_ON_SCREEN):
@@ -214,8 +214,9 @@ def settle_deferred_compact(state: DeferredCompactState, decision: NativeCompact
 #: What a guarded write's report can say besides QUEUE/WAIT/DROP.
 WRITTEN, UNKNOWN = "written", "unknown"
 #: What the host's structured refusal of a guarded write proves: not written. Each code it may send, and what follows.
+NOT_IDLE = "not-idle"
 GUARD_REFUSALS = {
-    "not-idle": (WAIT, "not-idle", "its host found it not idle when it came to type"),
+    NOT_IDLE: (WAIT, NOT_IDLE, "its host found it not idle when it came to type"),
     "lifetime-ended": (DROP, STOPPED, "its host no longer runs the process that asked"),
     "guard-invalid": (DROP, "guard-invalid", "its host could not read the guard it was sent"),
     "write-refused": (DROP, "write-refused", "its host refused to write to the console"),

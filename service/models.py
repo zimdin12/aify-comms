@@ -1,7 +1,7 @@
 """Pydantic models for aify-comms API."""
 import re
 from typing import Any, Literal, Optional
-from pydantic import BaseModel, Field, PrivateAttr, StrictInt, field_validator, model_validator
+from pydantic import BaseModel, Field, PrivateAttr, StrictInt, StrictStr, field_validator, model_validator
 
 from service.secret_redaction import redact_secrets
 
@@ -609,11 +609,16 @@ class TerminalControlClaim(BaseModel):
     # #74: the guard versions this host checks before it writes a `guarded-input` control. Absent: none, and no such
     # control is handed to it.
     inputGuards: Optional[list[StrictInt]] = None
+    # ... and the runtimes whose prompt it can see. Absent, or without `inputGuards`, it is handed none.
+    guardedRuntimes: Optional[list[StrictStr]] = None
 
 
 class TerminalControlRefusal(BaseModel):
-    """Why a host proved it did not run a control, as a code a caller can act on (#74's guarded input)."""
-    code: str
+    """Why a host proved it did not run a control, as a code a caller can act on (#74's guarded input). A not-idle
+    refusal also names the lifetime and the readyEdge it judged at."""
+    code: StrictStr
+    lifetime: Optional[StrictStr] = None
+    readyEdge: Optional[StrictInt] = None
 
 
 class TerminalControlUpdate(BaseModel):
@@ -656,8 +661,8 @@ class TerminalOutputRequest(BaseModel):
     bridgeId: Optional[str] = None
     output: Optional[str] = None
     status: Optional[str] = None
-    #: The host's screen observation. Never stored and never a status; only `inputReady: true`, sent once when its
-    #: prompt becomes ready for input, is read (#74), and it only re-offers a deferred guarded write.
+    #: The host's screen observation. Never stored and never a status; only `{inputReady: true, lifetime, readyEdge}`,
+    #: sent once each time the agent becomes ready for a guarded write, is read (#74).
     activity: Optional[dict[str, Any]] = None
     #: How the process ended, reported once on the exit POST. Optional because only the exit call
     #: carries them and every streaming output POST leaves them unset -- and because a bridge older

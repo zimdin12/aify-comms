@@ -105,9 +105,10 @@ async def post_agent_native_compact(agent_id: str, req: AgentNativeCompactReques
 
 _DEFER_REFUSALS = {
     NOT_THE_LIVE_SESSION: "the console was replaced while this request was on its way; ask again from the current session",
-    HOST_CANNOT_GUARD: ("its host's aify-env does not check that the agent is idle as it types, so the command could "
+    HOST_CANNOT_GUARD: ("its host's aify-env does not check that this runtime is idle as it types, so the command could "
                         "land in a newer turn; compact it from another agent once it is idle"),
-    NO_LIFETIME: "no single running process of the agent is published beside its console, so the write cannot name it",
+    NO_LIFETIME: ("no attach receipt from its host binds this console to the agent's one running process, so the write "
+                  "cannot name it"),
 }
 
 

@@ -349,6 +349,11 @@ async def _fail_pending_terminal_controls(
     control_ids = [str(row["id"] or "") for row in rows if str(row["id"] or "")]
     if not control_ids:
         return 0
+    # #74: a compaction an agent asked for on this console is settled first, while its control still says whether the
+    # host ever took it. Lazy: the requests import the console helpers this reconciler's importers also load.
+    from service.api_core.deferred_compaction import console_ended
+
+    await console_ended(db, terminal_id, control_ids)
     await db.executemany(
         """
         UPDATE terminal_controls

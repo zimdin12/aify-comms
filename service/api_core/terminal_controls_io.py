@@ -19,7 +19,7 @@ from fastapi import HTTPException
 import json
 from typing import Any, Optional
 
-from service.api_core.guarded_input import GUARDED_INPUT, declares_guard, guard_observation, record_guard_claim
+from service.api_core.guarded_input import GUARDED_INPUT, guard_observation, guarded_runtimes, record_guard_claim
 from service.api_core.host_proof import judge_host_proof, presented_proof
 from service.api_core.runtime import _normalize_session_mode
 from service.api_core.events import _append_terminal_event
@@ -90,8 +90,9 @@ async def _claim_terminal_controls_once(req: TerminalControlClaim, request=None)
             if proof.refusal:
                 raise HTTPException(403, proof.refusal)
         now = _now()
-        # #74: a `guarded-input` control goes only to a claim that declared its guard; to any other it does not exist.
-        guards = declares_guard(req.inputGuards)
+        # #74: a `guarded-input` control goes only to a claim that declared its guard for its console's runtime; to any
+        # other it does not exist.
+        runtimes = guarded_runtimes(req.inputGuards, req.guardedRuntimes)
         cursor = await db.execute(
             """
             SELECT *
@@ -99,18 +100,19 @@ async def _claim_terminal_controls_once(req: TerminalControlClaim, request=None)
             WHERE environment_id = ?
               AND COALESCE(bridge_id, '') = ?
               AND status = 'pending'
-              AND (action != ? OR ?)
+              AND (action != ? OR (SELECT COALESCE(t.runtime, '') FROM terminal_sessions t
+                                   WHERE t.id = terminal_controls.terminal_id) IN (SELECT value FROM json_each(?)))
             ORDER BY requested_at ASC, id ASC
             LIMIT 20
             """,
-            (req.environmentId, req.bridgeId, GUARDED_INPUT, int(guards)),
+            (req.environmentId, req.bridgeId, GUARDED_INPUT, json.dumps(runtimes)),
         )
         controls = await cursor.fetchall()
         # What it declared is kept, and a host that stopped declaring it strands nothing: both are writes, taken
         # under the lock only when there is one to make, so an unchanged empty poll still writes nothing.
         guard_claim_moved = bool(env_row) and env_row["input_guard_claim"] != guard_observation(
-            env_row, req.bridgeId, req.inputGuards)
-        stranded = not guards and await unguarded_waiting(db, req.environmentId, req.bridgeId)
+            env_row, req.bridgeId, runtimes)
+        stranded = await unguarded_waiting(db, req.environmentId, req.bridgeId, runtimes)
         if controls or guard_claim_moved or stranded:
             # JUDGED AGAIN UNDER THE WRITE LOCK it claims with (review of f97f08da). The check above ran with no
             # lock, so a heartbeat could enroll the machine between it and this write, and a proofless claim
@@ -125,11 +127,10 @@ async def _claim_terminal_controls_once(req: TerminalControlClaim, request=None)
                 proof = await judge_host_proof(db, [locked_env["machine_id"] or ""], presented_proof(request))
                 if proof.refusal:
                     raise HTTPException(403, proof.refusal)
-                await record_guard_claim(db, locked_env, req.bridgeId, req.inputGuards)
+                await record_guard_claim(db, locked_env, req.bridgeId, runtimes)
             # #74: a compaction an agent asked for itself is handed out only while it is still at that console's idle
             # prompt; one that is not is withdrawn here, under this lock, and waits for its next state change.
-            if not guards:
-                await resolve_unguarded(db, req.environmentId, req.bridgeId)
+            await resolve_unguarded(db, req.environmentId, req.bridgeId, runtimes)
             withheld = await withhold_unready(db, [row["id"] for row in controls])
             ids = [row["id"] for row in controls if row["id"] not in withheld]
             # ONE STATEMENT, AND IT RETURNS WHAT IT ACTUALLY CLAIMED. `executemany` + a re-SELECT

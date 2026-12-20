@@ -25,7 +25,8 @@ from service import longpoll
 from service.api_core.claim_emptiness import terminal_controls_is_empty
 from service.api_core import deferred_compaction
 from service.api_core.events import _append_terminal_event
-from service.api_core.guarded_input import GUARDED_INPUT
+from service.api_core.compaction import NOT_IDLE
+from service.api_core.guarded_input import GUARDED_INPUT, is_edge
 from service.api_core.host_proof import judge_host_proof, presented_proof
 from service.api_core.records import _terminal_session_to_dict
 from service.api_core.routing import domain_router
@@ -111,6 +112,10 @@ async def update_terminal_control(control_id: str, req: TerminalControlUpdate, r
         if guarded and control["status"] != "claimed":
             raise HTTPException(409, f'Terminal control "{control_id}" is {control["status"]}, not claimed; its report '
                                      'is already recorded or it was never handed out')
+        if guarded and status == "refused" and req.refusal is not None and req.refusal.code == NOT_IDLE and not (
+                req.refusal.lifetime and is_edge(req.refusal.readyEdge, 0)):
+            raise HTTPException(422, "A not-idle refusal names its lifetime and the readyEdge it judged at, a whole "
+                                     "number from 0")
         now = _now()
         await db.execute(
             """
@@ -130,8 +135,7 @@ async def update_terminal_control(control_id: str, req: TerminalControlUpdate, r
                 "UPDATE terminal_sessions SET process_id = ? WHERE id = ?",
                 (report_pid, terminal["id"]),
             )
-        if guarded:
-            await deferred_compaction.settle_report(db, control_id, status, req.refusal.code if req.refusal else "")
+        settle_again = await deferred_compaction.settle_report(db, control_id, status, req.refusal) if guarded else ""
         # A neutral report writes the control row above and the event below, and nothing about the terminal.
         terminal_status = "" if neutral else await _apply_terminal_status_from_control(
             db, req, control, terminal, status, now)
@@ -187,6 +191,9 @@ async def update_terminal_control(control_id: str, req: TerminalControlUpdate, r
             json.dumps({"controlId": control_id, "action": control["action"], "error": req.error or ""}),
         )
         await db.commit()
+        if settle_again:
+            # Its host reported the agent ready again before this refusal arrived: that readiness is not lost.
+            await deferred_compaction.settle(db, settle_again)
         updated = await (await db.execute("SELECT * FROM terminal_controls WHERE id = ?", (control_id,))).fetchone()
         updated_terminal = await (await db.execute("SELECT * FROM terminal_sessions WHERE id = ?", (terminal["id"],))).fetchone()
         ws = await _get_ws(request)

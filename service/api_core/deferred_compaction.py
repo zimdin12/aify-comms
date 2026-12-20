@@ -24,16 +24,18 @@ import logging
 import time
 import uuid
 
+from fastapi import HTTPException
+
 from service.api_core.agent_terminal_ops import _resolve_live_console_terminal
 from service.api_core.compaction import (  # noqa: F401 - REPLACED and STOPPED are the drop reasons it records
     DROP,
     HOST_CANNOT_GUARD,
     NO_LIFETIME,
+    NOT_IDLE,
     NOT_THE_LIVE_SESSION,
     QUEUE,
     REPLACED,
     STOPPED,
-    UNCHANGED_SINCE_REFUSAL,
     UNKNOWN,
     WAIT,
     WRITTEN,
@@ -49,7 +51,6 @@ from service.api_core.guarded_input import (
     bound_lifetime,
     host_guards,
     published_lifetime_of,
-    published_state,
     queue_guarded_input,
     stop_owed,
 )
@@ -144,15 +145,10 @@ async def settle(db, agent_id: str):
                 db, terminal, caller=agent_id, text=decision.command + "\r", lifetime=request["lifetime"],
                 purpose="native-compact-deferred")
             await db.execute(
-                "UPDATE native_compact_requests SET state = ?, settled_at = ?, control_id = ?, refused_on = ''"
+                "UPDATE native_compact_requests SET state = ?, settled_at = ?, control_id = ?, refused_edge = NULL"
                 " WHERE id = ? AND state = ?", (QUEUED, _now(), control_id, request["id"], DEFERRED))
         elif outcome == DROP:
             await _drop(db, request, reason, message)
-        elif request["refused_on"] and reason != UNCHANGED_SINCE_REFUSAL:
-            # Its host published something new since it refused the write: the next idle prompt is tried again, even
-            # if it reads exactly like the refused one.
-            await db.execute("UPDATE native_compact_requests SET refused_on = '' WHERE id = ? AND state = ?",
-                             (request["id"], DEFERRED))
         else:
             await db.rollback()
             return {**_request_dict(request), "waiting": reason}
@@ -163,20 +159,24 @@ async def settle(db, agent_id: str):
         raise
 
 
-async def settle_ready(db, terminal_id: str):
-    """aify-env saw this console's prompt become ready for input, a flip it sends once. A request deferred on exactly
-    this console loses its refusal mark and is settled once; the host still checks idle as it writes. A failure is
-    logged and leaves the request waiting: the frame that carried this is answered either way."""
+async def observe_ready(db, terminal_id: str, lifetime: str, edge: int):
+    """aify-env reports `terminal_id`'s agent ready for a guarded write for the `edge`-th time in `lifetime`. The request
+    on that console and lifetime, deferred or with its control queued or claimed, keeps the highest edge it has seen, so
+    the report and a not-idle refusal pair in either order. Only an edge that raised it settles a deferred request: a
+    late or repeated frame changes nothing and so re-arms nothing. A failure is logged; the frame is answered anyway."""
     try:
-        row = await (await db.execute("SELECT agent_id FROM native_compact_requests WHERE terminal_id = ? AND state = ?",
-                                      (terminal_id, DEFERRED))).fetchone()
-        if not row:
-            return None
-        await db.execute("UPDATE native_compact_requests SET refused_on = '' WHERE terminal_id = ? AND state = ?",
-                         (terminal_id, DEFERRED))
+        await db.execute("BEGIN IMMEDIATE")
+        raised = await db.execute(
+            "UPDATE native_compact_requests SET ready_edge = ? WHERE terminal_id = ? AND lifetime = ? AND ready_edge < ?"
+            " AND state IN (?, ?)", (edge, terminal_id, lifetime, edge, DEFERRED, QUEUED))
+        row = await (await db.execute(
+            "SELECT agent_id FROM native_compact_requests WHERE terminal_id = ? AND lifetime = ? AND state = ?",
+            (terminal_id, lifetime, DEFERRED))).fetchone() if raised.rowcount else None
         await db.commit()
-        return await settle(db, row["agent_id"])
+        return await settle(db, row["agent_id"]) if row else None
     except Exception:
+        if db.in_transaction:
+            await db.rollback()
         logging.getLogger(__name__).exception("deferred native compaction failed to settle for %s", terminal_id)
         return None
 
@@ -224,26 +224,32 @@ async def withhold_unready(db, control_ids) -> set:
     return withheld
 
 
-#: Requests waiting on one environment and bridge's host: still deferred, or queued with their control still pending.
+#: Requests waiting on one environment and bridge's host for a console whose runtime that host did not declare: still
+#: deferred, or queued with their control still pending.
 _WAITING_ON_HOST = f"""
     SELECT r.* FROM native_compact_requests r JOIN terminal_sessions t ON t.id = r.terminal_id
     LEFT JOIN terminal_controls c ON c.id = r.control_id
     WHERE t.environment_id = ? AND COALESCE(t.bridge_id, '') = ?
+      AND COALESCE(t.runtime, '') NOT IN (SELECT value FROM json_each(?))
       AND (r.state = '{DEFERRED}' OR (r.state = '{QUEUED}' AND c.action = '{GUARDED_INPUT}' AND c.status = 'pending'))
 """
 
 
-async def unguarded_waiting(db, environment_id: str, bridge_id: str) -> bool:
-    """Whether a request waits on this host; read before the claim takes its lock, and resolved under it."""
-    row = await (await db.execute(_WAITING_ON_HOST + " LIMIT 1", (environment_id, bridge_id or ""))).fetchone()
+async def unguarded_waiting(db, environment_id: str, bridge_id: str, runtimes: list) -> bool:
+    """Whether a request waits on this host for a runtime it did not declare; read before the claim takes its lock, and
+    resolved under it."""
+    row = await (await db.execute(_WAITING_ON_HOST + " LIMIT 1",
+                                  (environment_id, bridge_id or "", json.dumps(runtimes)))).fetchone()
     return row is not None
 
 
-async def resolve_unguarded(db, environment_id: str, bridge_id: str) -> int:
-    """A claim from this environment and bridge that does not declare the guard: no request waiting on its host can be
-    typed, so each one still deferred there, or queued with its control still pending, is dropped now. A control
-    already claimed is the host's, and its report settles it. Returns how many were dropped; the caller holds the lock."""
-    requests = await (await db.execute(_WAITING_ON_HOST, (environment_id, bridge_id or ""))).fetchall()
+async def resolve_unguarded(db, environment_id: str, bridge_id: str, runtimes: list) -> int:
+    """A claim from this environment and bridge that does not declare the guard for a console's runtime: no request
+    waiting there can be typed, so each one still deferred, or queued with its control still pending, is dropped now. A
+    control already claimed is the host's, and its report settles it. Returns how many were dropped; the caller holds
+    the lock."""
+    requests = await (await db.execute(_WAITING_ON_HOST,
+                                       (environment_id, bridge_id or "", json.dumps(runtimes)))).fetchall()
     dropped = 0
     for request in requests:
         dropped += await _retire(db, request, HOST_CANNOT_GUARD,
@@ -251,14 +257,19 @@ async def resolve_unguarded(db, environment_id: str, bridge_id: str) -> int:
     return dropped
 
 
-async def settle_report(db, control_id: str, status: str, refusal_code: str) -> None:
+async def settle_report(db, control_id: str, status: str, refusal) -> str:
     """The host's report on a request's guarded control, applied once: only to the request still queued on exactly
-    that control. A second or stale report finds none. The caller holds the write lock and commits."""
+    that control. A second or stale report finds none. Returns the agent to settle once more after the caller commits:
+    a not-idle refusal that arrives after a later readiness of the same lifetime. The caller holds the write lock."""
     request = await (await db.execute(
         "SELECT * FROM native_compact_requests WHERE control_id = ? AND state = ?", (control_id, QUEUED))).fetchone()
     if not request:
-        return
-    outcome, reason, message = settle_guard_report(status, refusal_code)
+        return ""
+    code = refusal.code if refusal is not None else ""
+    if status == "refused" and code == NOT_IDLE and refusal.lifetime != request["lifetime"]:
+        raise HTTPException(422, f'A not-idle refusal of "{control_id}" must name the lifetime it guarded, '
+                                 f'"{request["lifetime"]}"')
+    outcome, reason, message = settle_guard_report(status, code)
     if outcome == WRITTEN:
         await db.execute("UPDATE native_compact_requests SET state = ?, settled_at = ? WHERE id = ? AND state = ?",
                          (WRITTEN, _now(), request["id"], QUEUED))
@@ -267,17 +278,42 @@ async def settle_report(db, control_id: str, status: str, refusal_code: str) -> 
         await _drop(db, request, SUPERSEDED, "a newer request from the same agent is waiting", notify=False)
     elif outcome == WAIT:
         await db.execute(
-            "UPDATE native_compact_requests SET state = ?, settled_at = NULL, control_id = '', refused_on = ?"
-            " WHERE id = ? AND state = ?", (DEFERRED, await published_state(db, request["agent_id"]), request["id"],
-                                            QUEUED))
+            "UPDATE native_compact_requests SET state = ?, settled_at = NULL, control_id = '', refused_edge = ?"
+            " WHERE id = ? AND state = ?", (DEFERRED, refusal.readyEdge, request["id"], QUEUED))
+        return request["agent_id"] if request["ready_edge"] > refusal.readyEdge else ""
     elif outcome == DROP:
         await _drop(db, request, reason, message)
     else:
-        await db.execute(
-            "UPDATE native_compact_requests SET state = ?, settled_at = ?, reason = ?, message = ? WHERE id = ? AND state = ?",
-            (UNKNOWN, _now(), reason, message, request["id"], QUEUED))
-        await _notify(db, request, f"its outcome is unknown: {message}. It is not typed again; check the session "
-                                   "before you ask again.")
+        await _unknown(db, request, message)
+    return ""
+
+
+async def _unknown(db, request, message: str) -> None:
+    """A queued request whose control may have been written: never typed again, and never reported as untyped."""
+    await db.execute(
+        "UPDATE native_compact_requests SET state = ?, settled_at = ?, reason = ?, message = ? WHERE id = ? AND state = ?",
+        (UNKNOWN, _now(), UNKNOWN, message, request["id"], QUEUED))
+    await _notify(db, request, f"its outcome is unknown: {message}. It is not typed again; check the session "
+                               "before you ask again.")
+
+
+async def console_ended(db, terminal_id: str, control_ids) -> None:
+    """The service is failing `terminal_id`'s outstanding controls because the console is gone. A request whose
+    control is among them is settled now, or it would stay queued on a control nobody reports: one the host never took
+    was never typed, one it had claimed may have been. The caller holds the lock and commits."""
+    ids = [str(i) for i in control_ids or () if i]
+    if not ids:
+        return
+    marks = ", ".join("?" for _ in ids)
+    requests = await (await db.execute(
+        f"SELECT r.*, c.status AS control_status FROM native_compact_requests r JOIN terminal_controls c"
+        f" ON c.id = r.control_id WHERE r.terminal_id = ? AND r.state = ? AND r.control_id IN ({marks})",
+        (terminal_id, QUEUED, *ids))).fetchall()
+    for request in requests:
+        if request["control_status"] == "pending":
+            await _drop(db, request, STOPPED, "its console ended before its host took the command")
+        else:
+            await _unknown(db, request, "its console ended while its host held the command")
 
 
 async def drop_for_agent(db, agent_id: str, reason: str, message: str) -> int:
@@ -311,8 +347,7 @@ async def _judge(db, request):
         stop_owed=await stop_owed(db, request["terminal_id"]),
         host_guards=bool(terminal) and await host_guards(db, terminal),
         recorded_lifetime=request["lifetime"], live_lifetime=live_lifetime, lifetime_known=lifetime_known,
-        unchanged_since_refusal=bool(request["refused_on"]) and request["refused_on"] == await published_state(
-            db, agent_id),
+        awaiting_ready=request["refused_edge"] is not None and request["ready_edge"] <= request["refused_edge"],
     ), decision)
     return outcome, reason, message, decision, terminal
 

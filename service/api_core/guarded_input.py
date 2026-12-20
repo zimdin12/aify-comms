@@ -6,9 +6,13 @@ control whose body names the guard, and the host checks it and writes in one ste
 
   {"text": "/compact\\r", "guard": {"version": 1, "agentId": "...", "lifetime": "...", "require": "idle"}}
 
-A host declares the guard versions it checks on each terminal-control claim (`inputGuards`). A control of this action
-is handed only to a claim that declared its version, so a host from before it never receives one, as input or at all.
-Nothing here downgrades it to plain input.
+A host declares, on each terminal-control claim, the guard versions it checks (`inputGuards`) and the runtimes whose
+prompt it can see (`guardedRuntimes`). A control of this action is handed only to a claim that declared both for its
+console, so a host from before it never receives one, as input or at all. Nothing here downgrades it to plain input.
+
+The lifetime a request names is the one the host's attach receipt bound to that console (`lifecycle_launches`), never
+one inferred from when a report arrived. Readiness after a not-idle refusal is the host's `readyEdge`: a per-lifetime
+count of the times its whole write-time eligibility became true, carried on its ready frame and on that refusal.
 """
 from __future__ import annotations
 
@@ -24,6 +28,8 @@ from service.lifecycle_models import OPEN_STATUSES
 
 GUARDED_INPUT = "guarded-input"
 GUARD_VERSION = 1
+#: The largest integer a JSON number carries exactly; an edge beyond it is not a count.
+MAX_SAFE_INTEGER = 2 ** 53 - 1
 
 
 def declares_guard(input_guards) -> bool:
@@ -31,8 +37,28 @@ def declares_guard(input_guards) -> bool:
     return isinstance(input_guards, list) and any(type(v) is int and v == GUARD_VERSION for v in input_guards)
 
 
+def guarded_runtimes(input_guards, runtimes) -> list:
+    """The runtimes a claim may be handed guarded input for: the ones it named, and only if it declared the guard."""
+    if not declares_guard(input_guards) or not isinstance(runtimes, list):
+        return []
+    return sorted({r for r in runtimes if isinstance(r, str) and r})
+
+
+def is_edge(value, minimum: int) -> bool:
+    return type(value) is int and minimum <= value <= MAX_SAFE_INTEGER
+
+
+def ready_edge(activity) -> tuple[str, int] | None:
+    """(lifetime, edge) from a frame's `activity` when it says the prompt became ready, else None. A malformed one says
+    nothing: the frame still carries its liveness."""
+    if not isinstance(activity, dict) or activity.get("inputReady") is not True:
+        return None
+    lifetime, edge = activity.get("lifetime"), activity.get("readyEdge")
+    return (lifetime, edge) if isinstance(lifetime, str) and lifetime and is_edge(edge, 1) else None
+
+
 def _declarations(environment) -> dict:
-    """{bridge id: declared versions} for the environment's current machine; a previous owner's are not its host's."""
+    """{bridge id: guarded runtimes} for the environment's current machine; a previous owner's are not its host's."""
     stored = _json_loads_or(environment["input_guard_claim"], {})
     if not isinstance(stored, dict) or stored.get("machineId") != (environment["machine_id"] or ""):
         return {}
@@ -40,17 +66,17 @@ def _declarations(environment) -> dict:
     return bridges if isinstance(bridges, dict) else {}
 
 
-def guard_observation(environment, bridge_id: str, input_guards) -> str:
-    """The stored declarations once a claim from `bridge_id` declared `input_guards`: one entry per bridge, so two
-    bridges polling one environment do not overwrite each other."""
-    bridges = {**_declarations(environment), bridge_id or "": [GUARD_VERSION] if declares_guard(input_guards) else []}
+def guard_observation(environment, bridge_id: str, runtimes: list) -> str:
+    """The stored declarations once a claim from `bridge_id` declared `runtimes`: one entry per bridge, so two bridges
+    polling one environment do not overwrite each other."""
+    bridges = {**_declarations(environment), bridge_id or "": list(runtimes)}
     return json.dumps({"machineId": environment["machine_id"] or "", "bridges": bridges}, sort_keys=True)
 
 
-async def record_guard_claim(db, environment, bridge_id: str, input_guards) -> bool:
+async def record_guard_claim(db, environment, bridge_id: str, runtimes: list) -> bool:
     """Keep what this claim declared for the environment's host. Says whether the stored observation changed; the
     caller holds the write lock and commits."""
-    observation = guard_observation(environment, bridge_id, input_guards)
+    observation = guard_observation(environment, bridge_id, runtimes)
     if observation == environment["input_guard_claim"]:
         return False
     await db.execute("UPDATE environments SET input_guard_claim = ? WHERE id = ?", (observation, environment["id"]))
@@ -58,13 +84,14 @@ async def record_guard_claim(db, environment, bridge_id: str, input_guards) -> b
 
 
 async def host_guards(db, terminal) -> bool:
-    """True only when `terminal`'s bridge declared this guard on its last claim from the environment's current machine.
-    Another bridge's claim, a previous machine's, or none yet, is not a declaration."""
+    """True only when `terminal`'s bridge, on its last claim from the environment's current machine, declared the guard
+    for the console's runtime. Another bridge's claim, a previous machine's, or none yet, is not a declaration."""
     environment = await (await db.execute(
         "SELECT machine_id, input_guard_claim FROM environments WHERE id = ?", (terminal["environment_id"],))).fetchone()
     if not environment:
         return False
-    return declares_guard(_declarations(environment).get(terminal["bridge_id"] or ""))
+    runtimes = _declarations(environment).get(terminal["bridge_id"] or "")
+    return isinstance(runtimes, list) and str(terminal["runtime"] or "") in runtimes
 
 
 async def published_lifetime_of(db, agent_id: str) -> tuple[bool, str | None]:
@@ -81,35 +108,23 @@ async def published_lifetime_of(db, agent_id: str) -> tuple[bool, str | None]:
 
 
 async def bound_lifetime(db, agent_id: str, console) -> str:
-    """The lifetime a request from `console` names, or "" when none can be bound to it: no single lifetime is published,
-    or no report carrying it was applied after the console started, so it may be the replaced process's. Stamps have
-    second resolution, so one in the console's own second is not after it."""
-    known, lifetime = await published_lifetime_of(db, agent_id)
-    if not known or not lifetime:
+    """The lifetime the host's attach receipt bound to `console`, or "" when there is none to bind: no receipt (a
+    console the lifecycle queue did not start), one for another terminal, session, environment, bridge or agent, or a
+    lifetime that is not the single one the host publishes now."""
+    launch = await (await db.execute(
+        "SELECT l.*, r.agent_id FROM lifecycle_launches l JOIN agent_lifecycle_requests r ON r.id = l.request_id"
+        " WHERE l.terminal_id = ?", (console["id"],))).fetchone()
+    receipt = _json_loads_or(launch["attachment_json"], {}) if launch else {}
+    lifetime = receipt.get("lifetime") if isinstance(receipt, dict) else None
+    bound = (launch is not None and isinstance(lifetime, str) and lifetime
+             and receipt.get("terminalId") == console["id"]
+             and (launch["session_id"], launch["environment_id"], launch["bridge_id"], launch["agent_id"])
+             == (console["session_id"], console["environment_id"], console["bridge_id"] or "", agent_id)
+             and console["agent_id"] == agent_id)
+    if not bound:
         return ""
-    started = str(console["created_at"] or "")
-    agent = await (await db.execute("SELECT machine_id FROM agents WHERE id = ?", (agent_id,))).fetchone()
-    machine = str(agent["machine_id"] or "").strip() if agent else ""
-    since = any(
-        str(publisher.data_applied_at or "") > started
-        for (mid, _instance), publisher in state_mirror.mirror.view().items() if mid == machine
-        for row in publisher.rows if row.agent_id == agent_id and row.lifetime == lifetime)
-    return lifetime if started and since else ""
-
-
-async def published_state(db, agent_id: str) -> str:
-    """What the agent's host publishes about it, without the parts that change on every report (a turn's age), so two
-    reports of the same state read the same."""
-    rows = await (await db.execute(
-        "SELECT s.instance, s.record_json FROM agent_state_rows s JOIN agents a ON a.machine_id = s.machine_id"
-        " WHERE a.id = ? AND s.agent_id = ? ORDER BY s.instance", (agent_id, agent_id))).fetchall()
-    records = []
-    for row in rows:
-        record = _json_loads_or(row["record_json"], {})
-        if isinstance(record, dict) and isinstance(record.get("turn"), dict):
-            record = {**record, "turn": {k: v for k, v in record["turn"].items() if k != "ageMs"}}
-        records.append([row["instance"], record])
-    return json.dumps(records, sort_keys=True, separators=(",", ":"))
+    known, published = await published_lifetime_of(db, agent_id)
+    return lifetime if known and published == lifetime else ""
 
 
 async def stop_owed(db, terminal_id: str) -> bool:
