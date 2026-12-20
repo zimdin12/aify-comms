@@ -138,6 +138,12 @@ async def _defer(db, agent_id: str, terminal, command: str) -> dict:
             f"QUEUED {command} as guarded input (control {request['controlId']}): its host types it only while this "
             "process is idle at its prompt. Written is not compacted."
             if request["state"] == deferred_compaction.QUEUED else
+            f"WRITTEN {command}: its host typed it while this process was idle at its prompt. Written is not compacted; "
+            "whether it compacted shows on its console (comms_console_tail)."
+            if request["state"] == deferred_compaction.WRITTEN else
+            f"UNKNOWN {command}: {request['message']}. It is not typed again; check its console (comms_console_tail) "
+            "to see whether it ran."
+            if request["state"] == deferred_compaction.UNKNOWN else
             f"{request['state'].upper()}: {request['message'] or request['controlId']}"
         ),
     }

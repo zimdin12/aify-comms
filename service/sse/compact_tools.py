@@ -55,10 +55,14 @@ async def _native(me: str, target: str, handoff: dict):
     if not r.get("ok"):
         return tool_error(r.get("message") or f'Native compaction of "{target}" was refused.')
     again = " (already requested)" if r.get("duplicate") else ""
-    if r.get("request") and not r.get("deferred"):
+    state = (r.get("request") or {}).get("state") or ""
+    if state == "queued":
         return (f"QUEUED {r.get('command')} for {target}{again} as guarded input (control {r.get('controlId')}): its host "
                 "types it only while this process is idle at its prompt. Written is not compacted; finish the reply.")
-    if r.get("deferred"):
+    if state and state != "deferred":
+        # Settled (written, unknown): the service's own note. Written is not compacted; unknown is never retried.
+        return r.get("note")
+    if state == "deferred":
         return (f"DEFERRED {r.get('command')} for {target}{again}: typed once into this console when the turn ends at its "
                 "idle prompt, and dropped if the console is stopped or replaced first. Nothing is queued yet; finish the reply.")
     return (f"QUEUED {r.get('command')} to {target}'s console (terminal {r.get('terminalId')}, control {r.get('controlId')}). "

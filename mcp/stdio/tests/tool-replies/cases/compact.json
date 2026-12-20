@@ -414,6 +414,88 @@
     "isError": false
   },
   {
+    "name": "native for itself already written when read back",
+    "tool": "comms_compact",
+    "callerArgs": [
+      "from"
+    ],
+    "args": {
+      "from": "agent-a",
+      "targetAgentId": "agent-a",
+      "mode": "native"
+    },
+    "routes": {
+      "POST /agents/agent-a/compact/native": {
+        "body": {
+          "ok": true,
+          "deferred": false,
+          "duplicate": true,
+          "command": "/compact",
+          "terminalId": "t1",
+          "controlId": "c1",
+          "message": "",
+          "request": {
+            "requestId": "ncr_1",
+            "state": "written"
+          },
+          "note": "WRITTEN /compact: its host typed it while this process was idle at its prompt. Written is not compacted; whether it compacted shows on its console (comms_console_tail)."
+        }
+      }
+    },
+    "requests": [
+      {
+        "method": "POST",
+        "path": "/agents/agent-a/compact/native",
+        "body": {
+          "from": "agent-a"
+        }
+      }
+    ],
+    "text": "WRITTEN /compact: its host typed it while this process was idle at its prompt. Written is not compacted; whether it compacted shows on its console (comms_console_tail).",
+    "isError": false
+  },
+  {
+    "name": "native for itself unknown when read back",
+    "tool": "comms_compact",
+    "callerArgs": [
+      "from"
+    ],
+    "args": {
+      "from": "agent-a",
+      "targetAgentId": "agent-a",
+      "mode": "native"
+    },
+    "routes": {
+      "POST /agents/agent-a/compact/native": {
+        "body": {
+          "ok": true,
+          "deferred": false,
+          "duplicate": true,
+          "command": "/compact",
+          "terminalId": "t1",
+          "controlId": "c1",
+          "message": "",
+          "request": {
+            "requestId": "ncr_1",
+            "state": "unknown"
+          },
+          "note": "UNKNOWN /compact: its host could not say whether the command was typed. It is not typed again; check its console (comms_console_tail) to see whether it ran."
+        }
+      }
+    },
+    "requests": [
+      {
+        "method": "POST",
+        "path": "/agents/agent-a/compact/native",
+        "body": {
+          "from": "agent-a"
+        }
+      }
+    ],
+    "text": "UNKNOWN /compact: its host could not say whether the command was typed. It is not typed again; check its console (comms_console_tail) to see whether it ran.",
+    "isError": false
+  },
+  {
     "name": "native for itself asked again",
     "tool": "comms_compact",
     "callerArgs": [

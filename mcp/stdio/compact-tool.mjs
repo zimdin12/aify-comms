@@ -65,17 +65,21 @@ async function compactNatively({ from, targetAgentId, handoff }, { call = httpCa
 
 // DEFERRED is the service recording an agent's own request (#74): nothing is typed until that turn ends at the prompt.
 // An agent's own request is always guarded input, QUEUED only behind its host's idle check. Neither says it compacted.
+// A settled one (written, unknown) is the service's own note: written is not compacted, and unknown is never retried.
 function nativeReply(targetAgentId, r) {
-  if (r.request && !r.deferred) {
-    return `QUEUED ${r.command} for ${targetAgentId}${r.duplicate ? " (already requested)" : ""} as guarded input ` +
-      `(control ${r.controlId}): its host types it only while this process is idle at its prompt. Written is not ` +
-      "compacted; finish the reply.";
-  }
-  if (r.deferred) {
-    return `DEFERRED ${r.command} for ${targetAgentId}${r.duplicate ? " (already requested)" : ""}: typed once into this ` +
+  const state = r.request ? r.request.state : "";
+  const again = r.duplicate ? " (already requested)" : "";
+  if (state === "deferred") {
+    return `DEFERRED ${r.command} for ${targetAgentId}${again}: typed once into this ` +
       "console when the turn ends at its idle prompt, and dropped if the console is stopped or replaced first. " +
       "Nothing is queued yet; finish the reply.";
   }
+  if (state === "queued") {
+    return `QUEUED ${r.command} for ${targetAgentId}${again} as guarded input ` +
+      `(control ${r.controlId}): its host types it only while this process is idle at its prompt. Written is not ` +
+      "compacted; finish the reply.";
+  }
+  if (state) return r.note;
   return `QUEUED ${r.command} to ${targetAgentId}'s console (terminal ${r.terminalId}, control ${r.controlId}). ` +
     "Not confirmation: the bytes reach the PTY, and whether it compacted shows on its console (comms_console_tail). It keeps its session.";
 }

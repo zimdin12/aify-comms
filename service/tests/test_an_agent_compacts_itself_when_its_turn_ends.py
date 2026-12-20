@@ -250,6 +250,42 @@ class AgentCompactsItselfWhenItsTurnEnds(FastApiTestCase):
                          "a command its host holds is not typed a second time")
         self.assertEqual((len(self._guarded()), self._rows()), (1, [("queued", "")]))
 
+    def test_a_repeat_read_back_after_the_hosts_report_says_its_settled_state(self):
+        """The host reports between the repeat's admission and its read-back. The answer, and both clients' replies,
+        say what the request is now: written is not compacted, and unknown is never advised as a retry."""
+        from service.sse import compact_tools
+
+        for status, state, says in (("completed", "WRITTEN", "Written is not compacted"),
+                                    ("failed", "UNKNOWN", "It is not typed again"), (None, "QUEUED", "as guarded input")):
+            with self.subTest(host=status):
+                self._q("DELETE FROM native_compact_requests", write=True)
+                self._q("DELETE FROM terminal_controls", write=True)
+                self._q("UPDATE terminal_sessions SET status = 'attached' WHERE id = ?", (self.term,), write=True)
+                env_records.report(self, "worker", busy=True)
+                control_id = self._queued()
+                self.assertEqual(len(self._claimed()), 1)
+                real = deferred_compaction.settle
+
+                async def report_meanwhile(db, agent_id):
+                    value = await real(db, agent_id)
+                    if status:
+                        answer = await asyncio.to_thread(self._report, control_id, status)
+                        self.assertEqual(answer.status_code, 200, answer.text)
+                    return value
+
+                with patch.object(deferred_compaction, "settle", report_meanwhile):
+                    body = self._ask().json()
+                self.assertEqual((body["ok"], body["duplicate"], body["request"]["state"].upper()), (True, True, state))
+
+                async def answered(*_a, **_k):
+                    return body
+
+                with patch.object(compact_tools, "call", answered):
+                    reply = str(asyncio.run(compact_tools._native("worker", "worker", {})))
+                self.assertTrue(reply.startswith(state), reply)
+                self.assertIn(says, reply)
+                self.assertNotIn("ask again", reply.lower())
+
     def test_CONTROL_another_caller_at_rest_still_types_it_at_once(self):
         self._report_life(self.life)
         self._register("manager")

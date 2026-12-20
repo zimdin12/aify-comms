@@ -293,8 +293,8 @@ async def _unknown(db, request, message: str) -> None:
     await db.execute(
         "UPDATE native_compact_requests SET state = ?, settled_at = ?, reason = ?, message = ? WHERE id = ? AND state = ?",
         (UNKNOWN, _now(), UNKNOWN, message, request["id"], QUEUED))
-    await _notify(db, request, f"its outcome is unknown: {message}. It is not typed again; check the session "
-                               "before you ask again.")
+    await _notify(db, request, f"its outcome is unknown: {message}. It is not typed again; check its console to see "
+                               "whether it ran.")
 
 
 async def console_ended(db, terminal_id: str, control_ids) -> None:
