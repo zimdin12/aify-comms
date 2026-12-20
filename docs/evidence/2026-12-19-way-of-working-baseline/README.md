@@ -47,7 +47,7 @@ A "decision" here is a request or review that got a response. It is a proxy: it 
 
 | Measure | Value | How |
 |---|---|---|
-| Always-loaded bytes, comms-tech-lead seat | 36,008 (global CLAUDE.md 13,771, AGENTS.md 6,825, CLAUDE.md 139, memory index 15,273) | `wc -c` on 19 Dec |
+| Always-loaded bytes, the comms lead's seat | 36,008 (global CLAUDE.md 13,771, AGENTS.md 6,825, CLAUDE.md 139, memory index 15,273) | `wc -c` on 19 Dec |
 | Open issues | comms 11, env 4, wrapper 4, dashboard 7, project-graph 2 | `gh api repos/zimdin12/aify-<repo>/issues?state=open`, PRs excluded, 19 Dec |
 | Steven's repeated asks to the stack team | NOT MEASURED | his asks to this team live in chat and in my memory notes, not in a list that counts repeats |
 | Share of changes users see | NOT MEASURED | product code is not the same as what users see |
