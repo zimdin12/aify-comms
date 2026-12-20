@@ -116,7 +116,7 @@ async def _defer(db, agent_id: str, terminal, command: str) -> dict:
     """Admit the agent's request to compact itself at its next idle prompt, then settle it once: a publication that
     landed between the status read and the admission would otherwise leave it waiting for the next one. The answer is
     the request read back by its id afterwards, so a publication settling it concurrently is reported as it is."""
-    request_id, created, refusal = await deferred_compaction.admit(
+    request_id, created, refusal = await deferred_compaction.admit_compaction(
         db, agent_id=agent_id, terminal=terminal, command=command)
     if refusal:
         return {"ok": False, "refused": refusal, "message": f"{_DEFER_REFUSALS[refusal]}; nothing was recorded."}

@@ -546,7 +546,7 @@ class AgentCompactsItselfWhenItsTurnEnds(FastApiTestCase):
         """Each ask stops after reading that nothing is waiting, until the other has read it too or a second passed.
         Admission holds the write lock across read and insert, so the second reads the first's request."""
         barrier = threading.Barrier(2, timeout=1)
-        original = deferred_compaction._ACTIVE
+        original = deferred_compaction._ACTIVE_COMPACTION
         real_execute = aiosqlite.Connection.execute
 
         class Paused:
@@ -756,15 +756,43 @@ class AgentCompactsItselfWhenItsTurnEnds(FastApiTestCase):
         self.assertEqual(self._rows(), [("written", "")])
         for status, code in (("completed", None), ("refused", "not-idle"), ("failed", None)):
             with self.subTest(again=status):
-                self.assertEqual(self._report(control_id, status, code).status_code, 409)
+                response = self._report(control_id, status, code)
+                self.assertEqual((response.status_code, response.json()["detail"]), (409, self._not_claimed(
+                    control_id, "completed")))
         self.assertEqual(self._rows(), [("written", "")], "a second report changes nothing")
         self.assertEqual(self._q("SELECT status FROM terminal_controls WHERE id = ?", (control_id,), one=True)[0],
                          "completed")
 
+    @staticmethod
+    def _not_claimed(control_id, status):
+        return (f'Terminal control "{control_id}" is {status}'
+                ', not claimed; its report is already recorded or it was never handed out')
+
     def test_CONTROL_a_report_for_a_control_never_handed_out_writes_nothing(self):
         control_id = self._queued()
-        self.assertEqual(self._report(control_id, "completed").status_code, 409)
+        response = self._report(control_id, "completed")
+        self.assertEqual((response.status_code, response.json()["detail"]),
+                         (409, self._not_claimed(control_id, "pending")))
         self.assertEqual(self._rows(), [("queued", "")])
+        self.assertEqual(self._q("SELECT status FROM terminal_controls WHERE id = ?", (control_id,), one=True)[0],
+                         "pending")
+
+    def test_only_a_refused_report_carries_a_refusal(self):
+        """A refusal on a completed or failed report is refused before anything is read or written: the request stays
+        queued and the control claimed. The check is on the report's status, whatever the control's action."""
+        control_id = self._queued()
+        self._claim()
+        for status in ("completed", "failed"):
+            with self.subTest(status=status):
+                response = self._report(control_id, status, "not-idle")
+                self.assertEqual((response.status_code, response.json()["detail"]),
+                                 (400, f'A "{status}" terminal control report cannot carry a refusal'))
+        self.assertEqual(self._rows(), [("queued", "")])
+        self.assertEqual(self._q("SELECT status FROM terminal_controls WHERE id = ?", (control_id,), one=True)[0],
+                         "claimed")
+        self.assertEqual(self._report(control_id, "refused", "write-refused").status_code, 200,
+                         "the same refusal on a refused report is accepted")
+        self.assertEqual(self._rows(), [("dropped", "write-refused")])
 
     def test_not_idle_waits_for_a_later_ready_edge_and_a_repeat_re_arms_nothing(self):
         control_id = self._queued()
@@ -827,14 +855,29 @@ class AgentCompactsItselfWhenItsTurnEnds(FastApiTestCase):
     def test_a_malformed_not_idle_refusal_writes_nothing(self):
         control_id = self._queued()
         self._claim()
-        for edge in (True, "1", 1.5, -1, None, 2 ** 53):
-            with self.subTest(edge=edge):
-                body = {"status": "refused", "error": "x", "refusal": {"code": "not-idle", "lifetime": "worker-life"}}
-                if edge is not None:
-                    body["refusal"]["readyEdge"] = edge
+        malformed = "A not-idle refusal names its lifetime and the readyEdge it judged at, a whole number from 0"
+        for refusal, detail in (
+                # The model's own 422: a value that is not an integer at all, a list naming readyEdge.
+                ({"lifetime": "worker-life", "readyEdge": True}, "readyEdge"),
+                ({"lifetime": "worker-life", "readyEdge": "1"}, "readyEdge"),
+                ({"lifetime": "worker-life", "readyEdge": 1.5}, "readyEdge"),
+                # The route's 422: well typed, but no edge it can judge by.
+                ({"lifetime": "worker-life", "readyEdge": -1}, malformed),
+                ({"lifetime": "worker-life"}, malformed),
+                ({"lifetime": "worker-life", "readyEdge": 2 ** 53}, malformed),
+                ({"readyEdge": 0}, malformed),
+                ({"lifetime": "", "readyEdge": 0}, malformed)):
+            with self.subTest(refusal=refusal):
+                body = {"status": "refused", "error": "x", "refusal": {"code": "not-idle", **refusal}}
                 response = self.client.patch(f"/api/v1/terminals/controls/{control_id}", json=body)
                 self.assertEqual(response.status_code, 422, response.text)
-        self.assertEqual(self._report(control_id, "refused", "not-idle", lifetime="life-2").status_code, 422,
+                if detail == malformed:
+                    self.assertEqual(response.json()["detail"], malformed)
+                else:
+                    self.assertEqual([e["loc"][-1] for e in response.json()["detail"]], [detail], response.text)
+        response = self._report(control_id, "refused", "not-idle", lifetime="life-2")
+        other_lifetime = f'A not-idle refusal of "{control_id}" must name the lifetime it guarded, "worker-life"'
+        self.assertEqual((response.status_code, response.json()["detail"]), (422, other_lifetime),
                          "a refusal of another lifetime is not this control's")
         self.assertEqual(self._rows(), [("queued", "")])
         self.assertEqual(self._q("SELECT status FROM terminal_controls WHERE id = ?", (control_id,), one=True)[0],

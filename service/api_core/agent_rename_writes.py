@@ -49,7 +49,7 @@ async def _rewrite_agent_references_for_rename(db, agent_id, new_agent_id, now, 
             ("bridge_instances", "agent_id"),
             ("read_receipts", "agent_id"),
             ("channel_members", "agent_id"),
-            # #74: a compaction request is bound to its console and session, both moved to the new id here.
+            # #74: a compaction request is bound to its console and session, and follows both to the new id here.
             ("native_compact_requests", "agent_id"),
             # v0.6 Phase 4. `terminal_sessions` was the ONLY agent_id in the schema that was neither
             # repointed here nor cascaded by the DELETE below — it has no foreign key to `agents`, so

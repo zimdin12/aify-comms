@@ -64,7 +64,7 @@ DEFERRED, QUEUED, DROPPED = "deferred", "queued", "dropped"
 REMOVED = "removed"
 SUPERSEDED = "superseded"
 
-_ACTIVE = f"""
+_ACTIVE_COMPACTION = f"""
     SELECT r.* FROM native_compact_requests r
     WHERE r.agent_id = ? AND r.state IN ('{DEFERRED}', '{QUEUED}')
     ORDER BY r.requested_at DESC, r.rowid DESC LIMIT 1
@@ -81,7 +81,7 @@ def _request_dict(row, control_status: str = "") -> dict:
     }
 
 
-async def admit(db, *, agent_id: str, terminal, command: str) -> tuple[str, bool, str]:
+async def admit_compaction(db, *, agent_id: str, terminal, command: str) -> tuple[str, bool, str]:
     """Admit the request for `terminal` in one write transaction: (request id, created, ""), or ("", False, refusal)
     with nothing recorded. Refused when `terminal` is no longer the agent's live console (a delayed ask from a replaced
     session retires nothing), when its host cannot guard the write, or when no single lifetime is published beside it:
@@ -98,12 +98,12 @@ async def admit(db, *, agent_id: str, terminal, command: str) -> tuple[str, bool
         if refusal:
             await db.rollback()
             return "", False, refusal
-        active = await (await db.execute(_ACTIVE, (agent_id,))).fetchone()
+        active = await (await db.execute(_ACTIVE_COMPACTION, (agent_id,))).fetchone()
         if active and (active["terminal_id"], active["session_id"]) == target:
             await db.commit()
             return active["id"], False, ""
         if active:
-            await _retire(db, active, REPLACED, "another console or session replaced the one that asked")
+            await _retire_compaction(db, active, REPLACED, "another console or session replaced the one that asked")
         request_id = f"ncr_{int(time.time() * 1000)}_{uuid.uuid4().hex[:8]}"
         await db.execute(
             "INSERT INTO native_compact_requests (id, agent_id, terminal_id, session_id, command, state, requested_at,"
@@ -252,7 +252,7 @@ async def resolve_unguarded(db, environment_id: str, bridge_id: str, runtimes: l
                                        (environment_id, bridge_id or "", json.dumps(runtimes)))).fetchall()
     dropped = 0
     for request in requests:
-        dropped += await _retire(db, request, HOST_CANNOT_GUARD,
+        dropped += await _retire_compaction(db, request, HOST_CANNOT_GUARD,
                                  "its host no longer declares guarded input, so nothing can check it is idle")
     return dropped
 
@@ -318,10 +318,10 @@ async def console_ended(db, terminal_id: str, control_ids) -> None:
 
 async def drop_for_agent(db, agent_id: str, reason: str, message: str) -> int:
     """Retire the agent's active request outside a state change (removal, an immediate compaction). The caller commits."""
-    request = await (await db.execute(_ACTIVE, (agent_id,))).fetchone()
+    request = await (await db.execute(_ACTIVE_COMPACTION, (agent_id,))).fetchone()
     if not request:
         return 0
-    return int(await _retire(db, request, reason, message, notify=reason != SUPERSEDED))
+    return int(await _retire_compaction(db, request, reason, message, notify=reason != SUPERSEDED))
 
 
 async def _judge(db, request):
@@ -372,7 +372,7 @@ async def _withdraw_control(db, request, message: str) -> bool:
     return True
 
 
-async def _retire(db, request, reason: str, message: str, *, notify: bool = True) -> bool:
+async def _retire_compaction(db, request, reason: str, message: str, *, notify: bool = True) -> bool:
     """Drop an active request. A queued one is dropped only if its control was still pending and is now withdrawn."""
     if request["state"] == QUEUED and not await _withdraw_control(db, request, message):
         return False
