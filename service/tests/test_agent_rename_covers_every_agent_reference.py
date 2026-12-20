@@ -93,6 +93,8 @@ REPOINTED = {
     ("bridge_instances", "agent_id"),
     ("read_receipts", "agent_id"),
     ("channel_members", "agent_id"),
+    #: #74: bound to its console and session, which move with the agent.
+    ("native_compact_requests", "agent_id"),
     #: v0.6 Phase 4. The last unclassified agent_id. See the note in the rewrite: the table's
     #: session already belongs to the new agent, so the child moves with its parent.
     ("terminal_sessions", "agent_id"),

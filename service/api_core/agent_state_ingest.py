@@ -2,6 +2,7 @@
 from dataclasses import dataclass
 import hashlib
 import asyncio
+import logging
 import re
 
 from service.api_core import agent_state_mirror as state_mirror, switched_view
@@ -250,7 +251,22 @@ async def _expire_changed(db, before):
         if expired:
             await _refresh_expired_agent_live_states(db, agent_ids=expired)
     except Exception:
-        pass
+        return
+    await _settle_deferred_compactions(db, expired)
+
+
+async def _settle_deferred_compactions(db, agent_ids):
+    """#74: a request an agent made mid-turn to compact itself is typed on the state change that brings it to its idle
+    prompt, and only on one. A failure is logged and leaves the request waiting for the next publication; the committed
+    apply stands."""
+    from service.api_core.deferred_compaction import settle_agents
+
+    if not agent_ids:
+        return
+    try:
+        await settle_agents(db, agent_ids)
+    except Exception:
+        logging.getLogger(__name__).exception('deferred native compaction failed to settle for %s', sorted(agent_ids))
 
 
 def _json(value):

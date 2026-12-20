@@ -19,7 +19,7 @@ from dataclasses import dataclass
 
 from service.api_core.virtual_rpc import VIRTUAL_RPC_COMMAND_SET
 from service.runtimes import adapter_for
-from service.status_vocabulary import WORKER_AT_REST_STATUSES
+from service.status_vocabulary import NON_LIVE_AGENT_STATUSES, WORKER_AT_REST_STATUSES
 
 #: How many recent messages a fresh session is told to read when the caller names no number.
 DEFAULT_RECENT_MESSAGES = 10
@@ -141,6 +141,54 @@ def decide_native_compact(target: NativeCompactTarget) -> NativeCompactDecision:
         f"{agent} is {status or 'of unknown status'}, not idle at its prompt "
         f"({' or '.join(WORKER_AT_REST_STATUSES)}), so {command} is not typed.",
     )
+
+
+def defers_to_idle(decision: NativeCompactDecision, *, caller: str, agent_id: str) -> bool:
+    """An agent asking to compact itself is always mid-turn when it asks, so that one refusal becomes a request kept
+    until its turn ends. Another caller, and every other refusal, is answered now as before."""
+    return decision.refused == MID_TURN and str(caller or "").strip() == str(agent_id or "").strip()
+
+
+#: What a state change does to a deferred request.
+QUEUE, WAIT, DROP = "queue", "wait", "drop"
+#: The console it was recorded against is gone, or another one is live.
+STOPPED = "stopped"
+REPLACED = "replaced"
+
+
+@dataclass(frozen=True)
+class DeferredCompactState:
+    """The facts on a state change, against the console and session the request was recorded for."""
+
+    recorded_terminal_id: str
+    recorded_session_id: str
+    live_terminal_id: str
+    live_session_id: str
+    status: str
+
+
+def settle_deferred_compact(state: DeferredCompactState, decision: NativeCompactDecision) -> tuple[str, str, str]:
+    """(QUEUE | WAIT | DROP, reason code, message). `decision` is today's check on the same live facts.
+
+    Only the exact console and session that were live when the agent asked may be typed into. A newer turn, or a
+    prompt on screen, waits for the next state change. A stopped or replaced agent drops the request: its new
+    session did not ask.
+    """
+    if not state.live_terminal_id:
+        return DROP, STOPPED, "the agent's console ended before it went idle"
+    if (state.live_terminal_id, state.live_session_id) != (state.recorded_terminal_id, state.recorded_session_id):
+        return DROP, REPLACED, "another console or session replaced the one that asked"
+    if decision.allowed:
+        return QUEUE, "", ""
+    if decision.refused in (MID_TURN, PROMPT_ON_SCREEN):
+        return WAIT, decision.refused, decision.message
+    if decision.refused != NOT_AT_PROMPT:
+        return DROP, decision.refused, decision.message
+    status = str(state.status or "").strip().lower()
+    if status in NON_LIVE_AGENT_STATUSES:
+        # aify-env may report the stop before the console row ends. Failing closed: a later console is not this one.
+        return DROP, STOPPED, f"the agent became {status} before it went idle"
+    return WAIT, decision.refused, decision.message
 
 
 def recent_messages_count(value) -> int:

@@ -3,7 +3,9 @@
 HTTP only. What is allowed, which command, and what a handoff brief says are decided in
 `service/api_core/compaction.py`; this module gathers the facts those functions take.
 
-  POST /agents/{id}/compact/native        type the runtime's compaction command into the live console
+  POST /agents/{id}/compact/native        type the runtime's compaction command into the live console; an agent
+                                          asking for itself mid-turn is recorded and typed at its next idle prompt
+  GET  /agents/{id}/compact/native        that request's state: deferred, queued, confirmed or dropped
   GET  /agents/{id}/compact/handoff-brief the first message for a handoff's fresh session
 
 The handoff itself is still a spawn request its caller posts (`comms_compact`, the dashboard's
@@ -15,12 +17,15 @@ from __future__ import annotations
 
 from fastapi import HTTPException, Query, Request
 
+from service.api_core import deferred_compaction
 from service.api_core.agent_terminal_ops import _resolve_live_console_terminal
 from service.api_core.compaction import (
     MAX_RECENT_MESSAGES,
     NativeCompactTarget,
     decide_native_compact,
+    defers_to_idle,
     handoff_brief,
+    native_compact_command,
     recent_messages_count,
     transcript_location,
 )
@@ -66,11 +71,16 @@ async def post_agent_native_compact(agent_id: str, req: AgentNativeCompactReques
             requested_session_id=str(req.sessionId or ""),
             terminal_session_id=str(terminal["session_id"] or "") if terminal else "",
         ))
+        if defers_to_idle(decision, caller=caller, agent_id=agent_id):
+            return await _defer(db, agent_id, terminal, native_compact_command(agent_row["runtime"]))
         if not decision.allowed:
             return {"ok": False, "refused": decision.refused, "status": status, "message": decision.message}
         control_id = await queue_console_input(
             db, terminal, caller=caller, body=decision.command + "\r", purpose="native-compact",
         )
+        # Typed now, so a request it was waiting to type is done with.
+        await deferred_compaction.drop_for_agent(
+            db, agent_id, deferred_compaction.SUPERSEDED, f"{caller} compacted the agent at its prompt first")
         await db.commit()
         ws = await _get_ws(request)
         if ws:
@@ -86,6 +96,45 @@ async def post_agent_native_compact(agent_id: str, req: AgentNativeCompactReques
                 "runtime compacted shows on its console (comms_console_tail)."
             ),
         }
+    finally:
+        await db.close()
+
+
+async def _defer(db, agent_id: str, terminal, command: str) -> dict:
+    """Record the agent's request to compact itself at its next idle prompt, then settle it once: a publication that
+    landed between the status read and the record would otherwise leave it waiting for the next one."""
+    request, created = await deferred_compaction.record_request(db, agent_id=agent_id, terminal=terminal, command=command)
+    await db.commit()
+    settled = await deferred_compaction.settle(db, agent_id)
+    if settled and settled["state"] != deferred_compaction.DEFERRED:
+        request = settled
+    return {
+        "ok": request["state"] != deferred_compaction.DROPPED,
+        "deferred": request["state"] == deferred_compaction.DEFERRED,
+        "duplicate": not created,
+        "command": command,
+        "terminalId": request["terminalId"],
+        "controlId": request["controlId"],
+        "message": request["message"],
+        "request": request,
+        "note": (
+            f"DEFERRED {command}, not queued: it is typed into this console once its turn ends at the idle prompt, "
+            f"and dropped if the console is stopped or replaced first. Read it with GET /agents/{agent_id}/compact/native."
+            if request["state"] == deferred_compaction.DEFERRED else
+            f"{request['state'].upper()}: {request['message'] or request['controlId']}"
+        ),
+    }
+
+
+@router.get("/agents/{agent_id}/compact/native")
+async def get_agent_native_compact(agent_id: str):
+    """The agent's newest native compaction request: deferred, queued, confirmed or dropped. A read: it settles
+    nothing, so a request is only ever typed on a state change."""
+    db = await get_db()
+    try:
+        if not await (await db.execute("SELECT id FROM agents WHERE id = ?", (agent_id,))).fetchone():
+            raise HTTPException(404, f"Agent '{agent_id}' not found")
+        return {"ok": True, "agentId": agent_id, "request": await deferred_compaction.latest(db, agent_id)}
     finally:
         await db.close()
 

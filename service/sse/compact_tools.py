@@ -54,6 +54,10 @@ async def _native(me: str, target: str, handoff: dict):
     r = await call("POST", f"/agents/{quote(target, safe='')}/compact/native", {"from": me})
     if not r.get("ok"):
         return tool_error(r.get("message") or f'Native compaction of "{target}" was refused.')
+    if r.get("deferred"):
+        again = " (already requested)" if r.get("duplicate") else ""
+        return (f"DEFERRED {r.get('command')} for {target}{again}: typed once into this console when the turn ends at its "
+                "idle prompt, and dropped if the console is stopped or replaced first. Nothing is queued yet; finish the reply.")
     return (f"QUEUED {r.get('command')} to {target}'s console (terminal {r.get('terminalId')}, control {r.get('controlId')}). "
             "Not confirmation: the bytes reach the PTY, and whether it compacted shows on its console (comms_console_tail). It keeps its session.")
 
@@ -93,8 +97,8 @@ async def _handoff(me: str, target: str, h: dict):
 async def comms_compact(
     ctx: Context,
     targetAgentId: str = Field(description="Existing managed agent to compact"),
-    mode: Literal["handoff", "native"] | None = Field(default=None, description="handoff (default): fresh session, told its old session id and to read its recent messages. native: types its runtime's /compact (hermes /compress) into its live console; managed, idle agents only."),
-    newAgentId: str | None = Field(default=None, description="handoff: a separate continuation identity. Default: the target's own."),
+    mode: Literal["handoff", "native"] | None = Field(default=None, description="handoff (default): fresh session, told its old session and to read its recent messages. native: types its runtime's /compact (hermes /compress) into its live console; managed, idle agents, or you after your turn."),
+    newAgentId: str | None = Field(default=None, description="handoff: a successor id. Default: the target's own."),
     role: str | None = Field(default=None, description="handoff: default the target's role, else coder."),
     environmentId: str | None = Field(default=None, description="handoff: default the source session's."),
     runtime: str | None = Field(default=None, description="handoff: default the source session's."),

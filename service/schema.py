@@ -464,6 +464,25 @@ CREATE INDEX IF NOT EXISTS idx_terminal_sessions_agent ON terminal_sessions(agen
 CREATE INDEX IF NOT EXISTS idx_terminal_events_terminal ON terminal_events(terminal_id, id);
 CREATE INDEX IF NOT EXISTS idx_terminal_controls_env_status ON terminal_controls(environment_id, bridge_id, status, requested_at, id);
 
+-- #74: a managed agent's request to compact itself, kept until its turn ends. It is bound to the console and session
+-- that were live when it asked, and settles once: `queued` names the console control, `dropped` says why.
+CREATE TABLE IF NOT EXISTS native_compact_requests (
+    id TEXT PRIMARY KEY,
+    agent_id TEXT NOT NULL,
+    terminal_id TEXT NOT NULL,
+    session_id TEXT NOT NULL DEFAULT '',
+    command TEXT NOT NULL,
+    state TEXT NOT NULL DEFAULT 'deferred',
+    requested_at TEXT NOT NULL,
+    settled_at TEXT,
+    control_id TEXT NOT NULL DEFAULT '',
+    reason TEXT NOT NULL DEFAULT '',
+    message TEXT NOT NULL DEFAULT ''
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_native_compact_one_deferred ON native_compact_requests(agent_id)
+    WHERE state = 'deferred';
+CREATE INDEX IF NOT EXISTS idx_native_compact_agent ON native_compact_requests(agent_id, requested_at);
+
 
 
 -- 0.8, aify-env owns the agents (P0 C3, C5, C6). What each host's aify-env defines, pushed as a whole

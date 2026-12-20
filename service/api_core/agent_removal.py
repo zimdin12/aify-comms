@@ -54,6 +54,10 @@ async def _remove_agent_record(
     await db.execute("DELETE FROM channel_members WHERE agent_id = ?", (agent_id,))
     # Receipts have no agent FK. A reused ID must not inherit the removed identity's read history.
     await db.execute("DELETE FROM read_receipts WHERE agent_id = ?", (agent_id,))
+    # A request to compact itself at its next idle prompt (#74) has no prompt left to wait for.
+    from service.api_core.deferred_compaction import REMOVED, drop_for_agent
+
+    await drop_for_agent(db, agent_id, REMOVED, "the agent was removed before it went idle")
     cursor = await db.execute("DELETE FROM agents WHERE id = ?", (agent_id,))
     # Evict the in-memory derived-status entry too (audit 2026-06-28): SQLite per-agent rows
     # cascade-delete, but _LIVE_STATE_CACHE is a process-global dict and would otherwise keep a

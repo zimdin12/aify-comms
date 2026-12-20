@@ -60,13 +60,19 @@ async function compactNatively({ from, targetAgentId, handoff }, { call = httpCa
   const caller = AIFY_AGENT_ID || from;
   const r = await call("POST", `/agents/${encodeURIComponent(targetAgentId)}/compact/native`, { from: caller });
   if (!r.ok) return errorText(r.message || `Native compaction of "${targetAgentId}" was refused.`);
-  return {
-    content: [{
-      type: "text",
-      text: `QUEUED ${r.command} to ${targetAgentId}'s console (terminal ${r.terminalId}, control ${r.controlId}). ` +
-        "Not confirmation: the bytes reach the PTY, and whether it compacted shows on its console (comms_console_tail). It keeps its session.",
-    }],
-  };
+  return { content: [{ type: "text", text: nativeReply(targetAgentId, r) }] };
+}
+
+// DEFERRED is the service recording an agent's own request made mid-turn (#74): nothing is typed until that turn
+// ends at the prompt. QUEUED is a console control; neither says the runtime compacted.
+function nativeReply(targetAgentId, r) {
+  if (r.deferred) {
+    return `DEFERRED ${r.command} for ${targetAgentId}${r.duplicate ? " (already requested)" : ""}: typed once into this ` +
+      "console when the turn ends at its idle prompt, and dropped if the console is stopped or replaced first. " +
+      "Nothing is queued yet; finish the reply.";
+  }
+  return `QUEUED ${r.command} to ${targetAgentId}'s console (terminal ${r.terminalId}, control ${r.controlId}). ` +
+    "Not confirmation: the bytes reach the PTY, and whether it compacted shows on its console (comms_console_tail). It keeps its session.";
 }
 
 async function compactByHandoff({ from, targetAgentId, newAgentId, role, environmentId, runtime, workspace, instructions, recentMessages, priority }, { call = httpCall } = {}) {
@@ -159,10 +165,10 @@ export function registerCompactTool(server, z) {
       from: z.string().describe("Manager/coordinator agent requesting the compact"),
       targetAgentId: z.string().describe("Existing managed agent to compact"),
       mode: z.enum(["handoff", "native"]).optional().describe(
-        "handoff (default): fresh session, told its old session id and to read its recent messages. " +
-        "native: types its runtime's /compact (hermes /compress) into its live console; managed, idle agents only.",
+        "handoff (default): fresh session, told its old session and to read its recent messages. " +
+        "native: types its runtime's /compact (hermes /compress) into its live console; managed, idle agents, or you after your turn.",
       ),
-      newAgentId: z.string().optional().describe("handoff: a separate continuation identity. Default: the target's own."),
+      newAgentId: z.string().optional().describe("handoff: a successor id. Default: the target's own."),
       role: z.string().optional().describe("handoff: default the target's role, else coder."),
       environmentId: z.string().optional().describe("handoff: default the source session's."),
       runtime: z.string().optional().describe("handoff: default the source session's."),
