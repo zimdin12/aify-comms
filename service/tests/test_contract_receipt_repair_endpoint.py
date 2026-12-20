@@ -110,7 +110,11 @@ class ContractReceiptRepairTests(FastApiTestCase):
             with self.subTest(status=status):
                 self._seed_message(f"m-{status}")
                 self._seed_run(f"run-{status}", message_id=f"m-{status}", status=status)
-        self._repair()
+        # Completion wrote its own receipt; remove it so the repair has to restore it.
+        self.assertEqual(self._receipts(), [("m-completed", TARGET)])
+        self._write("DELETE FROM read_receipts WHERE message_id = ?", ("m-completed",))
+        self.assertEqual(self._receipts(), [])
+        self.assertEqual(self._repair().json()["repaired"], len(REPAIRABLE))
         self.assertEqual(
             sorted(m for m, _ in self._receipts()),
             sorted(f"m-{status}" for status in REPAIRABLE),
