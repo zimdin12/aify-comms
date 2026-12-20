@@ -37,12 +37,13 @@ export function registerChannelTools(server, z) {
     {
       name: z.string().describe("Channel name (e.g. 'backend-team', 'code-review')"),
       from: z.string().describe("Your agent ID"),
-      description: z.string().optional().describe("Channel description"),
+      description: z.string().optional(),
+      defaultNotify: z.enum(['all', 'mentions']).optional(),
     },
-    async ({ name, from, description }) => {
+    async ({ name, from, description, defaultNotify }) => {
       try { validateName(name, "channel name"); } catch (e) { return { content: [{ type: "text", text: e.message }], isError: true }; }
 
-      await httpCall("POST", "/channels", { name, createdBy: from, description });
+      await httpCall("POST", "/channels", { name, createdBy: from, description, defaultNotify });
       return { content: [{ type: "text", text: `Channel #${name} created. You're a member.` }] };
     }
   );
@@ -53,17 +54,20 @@ export function registerChannelTools(server, z) {
 
   server.tool(
     "comms_channel_join",
-    "Join a channel yourself, or add another agent to a channel.",
+    "Join or add a member. Set your own notices, or any member's as owner.",
     {
-      channel: z.string().describe("Channel name to join"),
+      channel: z.string(),
       from: z.string().describe("Your agent ID"),
-      agentId: z.string().optional().describe("Agent to add (omit to join yourself)"),
+      agentId: z.string().optional().describe("Defaults to you"),
+      notify: z.enum(['all', 'mentions']).optional(),
     },
-    async ({ channel, from, agentId }) => {
+    async ({ channel, from, agentId, notify }) => {
       const target = agentId || from;
       try { validateName(channel, "channel name"); } catch (e) { return { content: [{ type: "text", text: e.message }], isError: true }; }
 
-      const r = await httpCall("POST", `/channels/${encodeURIComponent(channel)}/join`, { agentId: target });
+      const r = await httpCall("POST", `/channels/${encodeURIComponent(channel)}/join`, {
+        agentId: target, ...(notify === undefined ? {} : { notify, requestedBy: from }),
+      });
       const action = target === from ? "Joined" : `Added ${target} to`;
       return { content: [{ type: "text", text: `${action} #${channel}. Members: ${r.members.join(", ")}` }] };
     }

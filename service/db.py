@@ -592,6 +592,10 @@ async def init_db(db_path: Path = None):
         await _migrate_agents_table(db)
         await _migrate_dispatch_runs_table(db)
         await _migrate_messages_table(db)
+        for table, field in (('channels', 'default_notify'), ('channel_members', 'notify')):
+            columns = await (await db.execute(f'PRAGMA table_info({table})')).fetchall()
+            if field not in {row[1] for row in columns}:
+                await db.execute(f"ALTER TABLE {table} ADD COLUMN {field} TEXT NOT NULL DEFAULT 'all'")
         await _migrate_dispatch_controls_table(db)
         await _migrate_environments_table(db)
         await _migrate_agent_sessions_table(db)

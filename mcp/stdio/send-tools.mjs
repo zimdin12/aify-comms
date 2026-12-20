@@ -103,7 +103,7 @@ export function registerSendTools(server, z) {
 
   server.tool(
     "comms_channel_send",
-    "Post to a channel. The post and every member's inbox copy are always stored. Members that cannot be woken (offline, stopped, misconfigured, or no live wake path) are listed under Not started. Busy members are steered or queued as with comms_send.",
+    "Post to a channel. Store for everyone. Wake members set to all plus those in mention (ids or 'all'). Offline members are listed under Not started. Requests and reviews ask only those woken for a reply.",
     {
       channel: z.string().describe("Channel name"),
       from: z.string().describe("Your agent ID"),
@@ -113,10 +113,11 @@ export function registerSendTools(server, z) {
         .optional()
         .describe("Message type (default: info)"),
       priority: z.enum(["normal", "high", "urgent"]).optional().describe("Message priority (default: normal)"),
-      steer: z.boolean().optional().describe("Default true: busy members that can steer get it between tool calls; the rest get it next turn."),
-      queueIfBusy: z.boolean().optional().describe("true: deliver next turn for everyone. Overrides steer."),
+      steer: z.boolean().optional().describe("Steer busy members if possible (default true)."),
+      queueIfBusy: z.boolean().optional().describe("Queue instead of steering."),
+      mention: z.union([z.array(z.string()), z.literal('all')]).optional(),
     },
-    async ({ channel, from, body, type, priority, steer, queueIfBusy }) => {
+    async ({ channel, from, body, type, priority, steer, queueIfBusy, mention }) => {
       try { validateName(channel, "channel name"); } catch (e) { return { content: [{ type: "text", text: e.message }], isError: true }; }
       const shouldTrigger = true;
       const forceQueue = queueIfBusy === true;
@@ -124,6 +125,7 @@ export function registerSendTools(server, z) {
 
       const r = await httpCall("POST", `/channels/${encodeURIComponent(channel)}/send`, {
         from_agent: from, channel, body, type: type || "info", priority: priority || "normal", trigger: shouldTrigger, steer: forceQueue ? false : (steer ?? true), queueIfBusy: forceQueue,
+        ...(mention === undefined ? {} : { mention }),
       });
       if (!r.ok) {
         const skipped = (r.notStarted || []).map((x) => `${x.targetAgentId}: ${x.reason}${x.recipientStatus ? ` (${x.recipientStatus})` : ""}`);

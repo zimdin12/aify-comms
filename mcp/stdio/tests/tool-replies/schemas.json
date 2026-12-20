@@ -14,7 +14,12 @@
       "from",
       "name"
     ],
-    "enums": {}
+    "enums": {
+      "defaultNotify": [
+        "all",
+        "mentions"
+      ]
+    }
   },
   "comms_channel_delete": {
     "required": [
@@ -28,7 +33,12 @@
       "channel",
       "from"
     ],
-    "enums": {}
+    "enums": {
+      "notify": [
+        "all",
+        "mentions"
+      ]
+    }
   },
   "comms_channel_leave": {
     "required": [

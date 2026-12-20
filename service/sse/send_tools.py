@@ -127,15 +127,17 @@ async def comms_channel_send(
     body: str = Field(description="Message content"),
     type: MessageType | None = Field(default=None, description="Message type (default: info)"),
     priority: Priority | None = Field(default=None, description="Message priority (default: normal)"),
-    steer: bool | None = Field(default=None, description="Default true: busy members that can steer get it between tool calls; the rest get it next turn."),
-    queueIfBusy: bool | None = Field(default=None, description="true: deliver next turn for everyone. Overrides steer."),
+    steer: bool | None = Field(default=None, description="Steer busy members if possible (default true)."),
+    queueIfBusy: bool | None = Field(default=None, description="Queue instead of steering."),
+    mention: list[str] | Literal['all'] | None = None,
 ):
-    """Post to a channel. The post and every member's inbox copy are always stored. Members that cannot be woken (offline, stopped, misconfigured, or no live wake path) are listed under Not started. Busy members are steered or queued as with comms_send."""
+    """Post to a channel. Store for everyone. Wake members set to all plus those in mention (ids or 'all'). Offline members are listed under Not started. Requests and reviews ask only those woken for a reply."""
     if not SAFE_NAME.match(channel):
         return tool_error(f'Invalid channel name: must be 1-128 alphanumeric chars, dots, hyphens, underscores. Got: "{channel}"')
     force_queue = queueIfBusy is True
     r = await call("POST", f"/channels/{quote(channel, safe='')}/send", {
         "from_agent": caller_id(ctx), "channel": channel, "body": body, "type": type or "info", "priority": priority or "normal",
+        **({"mention": mention} if mention is not None else {}),
         "trigger": True, "steer": False if force_queue else (True if steer is None else steer), "queueIfBusy": force_queue,
     })
     if not r.get("ok"):

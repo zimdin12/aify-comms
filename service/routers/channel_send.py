@@ -33,6 +33,7 @@ from service.api_core.operator_authz import operator_is_acting, refuse_an_unprov
 from service.api_core.channel_coldstart import _coldstart_cold_channel_members
 from service.api_core.dispatch_run_state import _finalize_dispatch_runs
 from service.api_core.dispatch_runs import _create_dispatch_runs
+from service.api_core.reply_expectation import _message_type_expects_reply
 from service.api_core.routing import domain_router
 from service.api_core.send_preflight import _preflight_live_send_recipients
 from service.api_core.status_refresh import _get_recipient_info
@@ -104,8 +105,12 @@ async def send_channel_message(name: str, req: ChannelMessage, request: Request)
         subject = f"#{name}: {req.body[:80]}"
         should_trigger = False if req.silent else req.trigger is not False
 
-        mem_c = await db.execute("SELECT agent_id FROM channel_members WHERE channel_name = ?", (name,))
-        members = [r["agent_id"] for r in await mem_c.fetchall()]
+        mem_c = await db.execute("SELECT agent_id, notify FROM channel_members WHERE channel_name = ?", (name,))
+        levels = {r['agent_id']: r['notify'] for r in await mem_c.fetchall()}
+        members = list(levels)
+        mentioned = set(members if req.mention == 'all' else req.mention)
+        if not mentioned.issubset(levels):
+            raise HTTPException(422, 'Only channel members can be mentioned')
         recipients = []
         inbox_message_ids = {}
         suppressed_duplicates = []
@@ -127,8 +132,9 @@ async def send_channel_message(name: str, req: ChannelMessage, request: Request)
             inbox_message_ids[member] = recipient_msg_id
 
         launchable_recipients = []
-        not_started = []
-        dispatch_recipients = [recipient_id for recipient_id in recipients if recipient_id != "dashboard"]
+        # Record intent before preflight. Only selected offline copies may wake on recovery.
+        selected = [member for member in recipients if should_trigger and member != 'dashboard'
+                    and (levels[member] == 'all' or member in mentioned)]
         # Channel fan-out is a SHARED surface: a single offline/non-startable member must not
         # silence the post for everyone (audit 2026-06-28 — the old code returned ok:False and
         # stored NOTHING when any member couldn't start live work). Always store the canonical
@@ -137,17 +143,15 @@ async def send_channel_message(name: str, req: ChannelMessage, request: Request)
         # have the message waiting in their inbox). Mirrors the direct-send "stored even if not
         # live-woken" semantics.
         not_started = []
-        if should_trigger and recipients:
+        if selected:
             prefer_steer = (req.steer is not False) and not bool(req.queueIfBusy)
             allow_queue_busy = bool(req.queueIfBusy) or prefer_steer
             launchable_recipients, not_started = await _preflight_live_send_recipients(
                 db,
-                dispatch_recipients,
+                selected,
                 allow_steer=prefer_steer,
                 allow_queue_busy=allow_queue_busy,
             )
-            # Only wake the members who can actually start; the rest are stored-only.
-            dispatch_recipients = launchable_recipients
 
         # Channel message (canonical)
         await db.execute(
@@ -155,23 +159,17 @@ async def send_channel_message(name: str, req: ChannelMessage, request: Request)
             (msg_id, req.from_agent, name, "channel", req.type, subject, req.body, req.priority or "normal", 1 if should_trigger else 0, ts)
         )
 
-        # Deliver to each member's inbox (except sender)
-        for member in members:
-            if member != req.from_agent:
-                recipient_msg_id = inbox_message_ids.get(member)
-                if not recipient_msg_id:
-                    continue
-                await db.execute(
-                    "INSERT INTO messages (id, from_agent, to_agent, channel, source, type, subject, body, priority, dispatch_requested, timestamp) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
-                    (
-                        recipient_msg_id, req.from_agent, member, name, "channel", req.type, subject,
-                        req.body, req.priority or "normal", 1 if should_trigger and member != "dashboard" else 0, ts
-                    )
-                )
+        requested = set(selected)
+        for member, recipient_msg_id in inbox_message_ids.items():
+            await db.execute(
+                "INSERT INTO messages (id, from_agent, to_agent, channel, source, type, subject, body, priority, dispatch_requested, timestamp) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+                (recipient_msg_id, req.from_agent, member, name, 'channel', req.type, subject,
+                 req.body, req.priority or 'normal', int(member in requested), ts),
+            )
 
         dispatch_runs = []
         warnings = []
-        if should_trigger and dispatch_recipients:
+        if launchable_recipients:
             dispatch_runs = await _create_dispatch_runs(
                 db,
                 [recipient_id for recipient_id, _ in launchable_recipients],
@@ -188,7 +186,7 @@ async def send_channel_message(name: str, req: ChannelMessage, request: Request)
                 source_message_ids=inbox_message_ids,
                 steer=prefer_steer,
                 queue_if_busy=bool(req.queueIfBusy),
-                require_reply=False,
+                require_reply=_message_type_expects_reply(req.type),
             )
             dispatch_runs = await _finalize_dispatch_runs(db, dispatch_runs, launchable_recipients, not_started)
             await _coldstart_cold_channel_members(db, req, launchable_recipients)

@@ -100,7 +100,7 @@ class SseToolsAreRegisteredTests(unittest.TestCase):
                     if t.name == "comms_channel_send")
         # No sender argument: the caller is the request's X-Aify-Agent-Id header (0.9.11).
         self.assertEqual(
-            ["body", "channel", "priority", "queueIfBusy", "steer", "type"],
+            ["body", "channel", "mention", "priority", "queueIfBusy", "steer", "type"],
             sorted(tool.inputSchema.get("properties", {})),
         )
         self.assertIn("Post to a channel", tool.description or "")

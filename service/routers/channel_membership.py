@@ -19,6 +19,7 @@ import uuid
 from fastapi import HTTPException, Request
 
 from service.api_core.message_view import CHANNEL_NOTICE_SENDER
+from service.api_core.operator_authz import refuse_an_unproven_operator_claim
 from service.api_core.routing import domain_router
 from service.api_core.validation import validate_name
 from service.api_core.ws import _get_ws
@@ -27,7 +28,7 @@ from service.db import get_db
 
 # Imported for ANNOTATIONS as well as calls: under postponed evaluation a missing model does not fail
 # import, it silently demotes the request body to a query parameter and the endpoint 422s.
-from service.models import ChannelJoin
+from service.models import ChannelJoin, ChannelMember
 from service.api_core.request_body import json_object_body
 
 router = domain_router()
@@ -36,19 +37,26 @@ router = domain_router()
 
 @router.post("/channels/{name}/join")
 async def join_channel(name: str, req: ChannelJoin, request: Request):
+    refuse_an_unproven_operator_claim(req.requestedBy, request, action='setting channel notices')
     validate_name(name, "channel name")
     validate_name(req.agentId, "agent ID")
     db = await get_db()
     try:
-        cursor = await db.execute("SELECT * FROM channels WHERE name = ?", (name,))
-        if not await cursor.fetchone():
+        await db.execute('BEGIN IMMEDIATE')
+        channel = await (await db.execute('SELECT created_by, default_notify FROM channels WHERE name = ?', (name,))).fetchone()
+        if not channel:
             raise HTTPException(404, f"Channel '{name}' not found")
+        if req.notify is not None and (not req.requestedBy or req.requestedBy not in (req.agentId, channel['created_by'])):
+            raise HTTPException(403, 'Only the member or channel owner can set the notice level')
         now = _now()
         insert_cursor = await db.execute(
-            "INSERT OR IGNORE INTO channel_members (channel_name, agent_id, joined_at) VALUES (?,?,?)",
-            (name, req.agentId, now)
+            'INSERT OR IGNORE INTO channel_members (channel_name, agent_id, joined_at, notify) VALUES (?,?,?,?)',
+            (name, req.agentId, now, req.notify or channel['default_notify'])
         )
         changed = insert_cursor.rowcount > 0
+        if not changed and req.notify is not None:
+            await db.execute('UPDATE channel_members SET notify = ? WHERE channel_name = ? AND agent_id = ?',
+                             (req.notify, name, req.agentId))
         if changed:
             await db.execute(
                 "INSERT INTO messages (id, from_agent, channel, source, type, subject, body, timestamp) VALUES (?,?,?,?,?,?,?,?)",
@@ -67,7 +75,7 @@ async def join_channel(name: str, req: ChannelJoin, request: Request):
 
 
 @router.post("/channels/{name}/leave")
-async def leave_channel(name: str, req: ChannelJoin, request: Request):
+async def leave_channel(name: str, req: ChannelMember, request: Request):
     validate_name(name, "channel name")
     validate_name(req.agentId, "agent ID")
     db = await get_db()

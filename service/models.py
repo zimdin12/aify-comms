@@ -713,13 +713,18 @@ class ClearRequest(BaseModel):
     olderThanHours: Optional[float] = None
 
 
+NoticeLevel = Literal['all', 'mentions']
+
+
 class ChannelCreate(BaseModel):
+    defaultNotify: NoticeLevel = 'all'
     name: str
     description: Optional[str] = None
     createdBy: str
 
 
 class ChannelMessage(BaseModel):
+    mention: list[str] | Literal['all'] = Field(default_factory=list)
     from_agent: str
     channel: str
     body: str
@@ -731,5 +736,10 @@ class ChannelMessage(BaseModel):
     queueIfBusy: bool = False
 
 
-class ChannelJoin(BaseModel):
+class ChannelMember(BaseModel):
     agentId: str
+
+
+class ChannelJoin(ChannelMember):
+    requestedBy: str = ''
+    notify: NoticeLevel | None = None

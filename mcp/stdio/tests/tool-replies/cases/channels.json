@@ -1,5 +1,116 @@
 [
   {
+    "name": "create with mentions as default",
+    "tool": "comms_channel_create",
+    "callerArgs": [
+      "from"
+    ],
+    "args": {
+      "name": "review",
+      "from": "agent-a",
+      "defaultNotify": "mentions"
+    },
+    "routes": {
+      "POST /channels": {
+        "body": {
+          "ok": true
+        }
+      }
+    },
+    "requests": [
+      {
+        "method": "POST",
+        "path": "/channels",
+        "body": {
+          "name": "review",
+          "createdBy": "agent-a",
+          "defaultNotify": "mentions"
+        }
+      }
+    ],
+    "text": "Channel #review created. You're a member.",
+    "isError": false
+  },
+  {
+    "name": "owner changes a member's notices",
+    "tool": "comms_channel_join",
+    "callerArgs": [
+      "from"
+    ],
+    "args": {
+      "channel": "review",
+      "from": "agent-a",
+      "agentId": "agent-b",
+      "notify": "all"
+    },
+    "routes": {
+      "POST /channels/review/join": {
+        "body": {
+          "members": [
+            "agent-a",
+            "agent-b"
+          ]
+        }
+      }
+    },
+    "requests": [
+      {
+        "method": "POST",
+        "path": "/channels/review/join",
+        "body": {
+          "agentId": "agent-b",
+          "notify": "all",
+          "requestedBy": "agent-a"
+        }
+      }
+    ],
+    "text": "Added agent-b to #review. Members: agent-a, agent-b",
+    "isError": false
+  },
+  {
+    "name": "explicitly mention everyone",
+    "tool": "comms_channel_send",
+    "callerArgs": [
+      "from"
+    ],
+    "args": {
+      "channel": "review",
+      "from": "agent-a",
+      "body": "ready",
+      "mention": "all"
+    },
+    "routes": {
+      "POST /channels/review/send": {
+        "body": {
+          "ok": true,
+          "members": [
+            "agent-a",
+            "agent-b"
+          ]
+        }
+      }
+    },
+    "requests": [
+      {
+        "method": "POST",
+        "path": "/channels/review/send",
+        "body": {
+          "from_agent": "agent-a",
+          "channel": "review",
+          "body": "ready",
+          "type": "info",
+          "priority": "normal",
+          "trigger": true,
+          "steer": true,
+          "queueIfBusy": false,
+          "mention": "all"
+        }
+      }
+    ],
+    "text": "Sent to #review (2 members).",
+    "isError": false
+  },
+  {
     "name": "create with a description",
     "tool": "comms_channel_create",
     "callerArgs": [
@@ -608,7 +719,7 @@
     "isError": true
   },
   {
-    "name": "a channel request promises no reply",
+    "name": "a channel request mentions a member",
     "tool": "comms_channel_send",
     "callerArgs": [
       "from"
@@ -617,6 +728,9 @@
       "channel": "review",
       "from": "agent-a",
       "body": "please review",
+      "mention": [
+        "agent-b"
+      ],
       "type": "request"
     },
     "routes": {
@@ -649,7 +763,10 @@
           "priority": "normal",
           "trigger": true,
           "steer": true,
-          "queueIfBusy": false
+          "queueIfBusy": false,
+          "mention": [
+            "agent-b"
+          ]
         }
       }
     ],

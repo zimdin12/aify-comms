@@ -33,6 +33,7 @@ import time
 from typing import Optional
 
 from service.api_core.channel_replay_query import _select_undelivered_channel_messages
+from service.api_core.reply_expectation import _message_type_expects_reply
 from service.api_core.reconcilable_runs_query import _select_reconcilable_delivered_runs
 from service.api_core.dispatch_run_state import _finalize_dispatch_runs
 from service.api_core.managed_env import _managed_environment_unavailable_reason
@@ -200,7 +201,7 @@ async def _replay_undelivered_channel_messages_on_env_recovery(
             message_id=message_id,
             source_message_ids={member: message_id},
             steer=False,
-            require_reply=False,
+            require_reply=_message_type_expects_reply(row['type']),
             # #238: never merge a replay into a pre-existing queued run — the merge keeps
             # the OTHER run's message_id, so this replayed message's fanout id would never
             # be recorded on a run and the sweep would re-replay it forever. Insert a

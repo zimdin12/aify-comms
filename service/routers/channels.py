@@ -147,16 +147,16 @@ async def create_channel(req: ChannelCreate, request: Request):
         now = _now()
         try:
             await db.execute(
-                "INSERT INTO channels (name, description, created_by, created_at) VALUES (?,?,?,?)",
-                (req.name, req.description or "", req.createdBy, now)
+                "INSERT INTO channels (name, description, created_by, created_at, default_notify) VALUES (?,?,?,?,?)",
+                (req.name, req.description or "", req.createdBy, now, req.defaultNotify)
             )
         except sqlite3.IntegrityError:
             # ONLY a duplicate is "already exists" (v0.7, A15). Catching everything turned a
             # `database is locked` into a false 409 that the route's lock retry never saw.
             raise HTTPException(409, f"Channel '{req.name}' already exists")
         await db.execute(
-            "INSERT INTO channel_members (channel_name, agent_id, joined_at) VALUES (?,?,?)",
-            (req.name, req.createdBy, now)
+            "INSERT INTO channel_members (channel_name, agent_id, joined_at, notify) VALUES (?,?,?,?)",
+            (req.name, req.createdBy, now, req.defaultNotify)
         )
         await db.commit()
         ws = await _get_ws(request)
@@ -185,8 +185,9 @@ async def get_channel(
         if not ch:
             raise HTTPException(404, f"Channel '{name}' not found")
 
-        mem_c = await db.execute("SELECT agent_id FROM channel_members WHERE channel_name = ?", (name,))
-        members = [r["agent_id"] for r in await mem_c.fetchall()]
+        mem_c = await db.execute("SELECT agent_id, notify FROM channel_members WHERE channel_name = ? ORDER BY agent_id", (name,))
+        levels = {r['agent_id']: r['notify'] for r in await mem_c.fetchall()}
+        members = list(levels)
 
         history_where, history_params = _normalize_channel_history_where(name)
         total_c = await db.execute(f"SELECT COUNT(*) FROM messages WHERE {history_where}", history_params)
@@ -221,6 +222,7 @@ async def get_channel(
         return {
             "name": ch["name"], "description": ch["description"],
             "members": members, "totalMessages": total, "messages": messages,
+            "defaultNotify": ch['default_notify'], "memberNotify": levels,
         }
     finally:
         await db.close()

@@ -18,6 +18,7 @@ from mcp.server.fastmcp import Context
 from pydantic import Field
 
 from service.clock import ISO_SECONDS
+from service.models import NoticeLevel
 from service.sse.api_client import call
 from service.sse.caller import caller_id
 from service.sse.registration import register_tools
@@ -44,8 +45,9 @@ def _utc(timestamp_ms) -> str:
 
 async def comms_channel_create(
     ctx: Context,
-    name: str = Field(description="Channel name (e.g. 'backend-team', 'code-review')"),
-    description: str | None = Field(default=None, description="Channel description"),
+    name: str,
+    description: str | None = None,
+    defaultNotify: NoticeLevel | None = None,
 ):
     """Create a channel (group chat). You join it automatically."""
     if refusal := _bad_name(name):
@@ -53,21 +55,27 @@ async def comms_channel_create(
     body = {"name": name, "createdBy": caller_id(ctx)}
     if description is not None:
         body["description"] = description
+    if defaultNotify is not None:
+        body['defaultNotify'] = defaultNotify
     await call("POST", "/channels", body)
     return f"Channel #{name} created. You're a member."
 
 
 async def comms_channel_join(
     ctx: Context,
-    channel: str = Field(description="Channel name to join"),
-    agentId: str | None = Field(default=None, description="Agent to add (omit to join yourself)"),
+    channel: str,
+    agentId: str | None = None,
+    notify: NoticeLevel | None = None,
 ):
-    """Join a channel yourself, or add another agent to a channel."""
+    """Join or add a member. Set your own notices, or any member's as owner."""
     me = caller_id(ctx)
     target = agentId or me
     if refusal := _bad_name(channel):
         return refusal
-    r = await call("POST", f"{_path(channel)}/join", {"agentId": target})
+    body = {"agentId": target}
+    if notify is not None:
+        body.update(notify=notify, requestedBy=me)
+    r = await call("POST", f"{_path(channel)}/join", body)
     action = "Joined" if target == me else f"Added {target} to"
     return f"{action} #{channel}. Members: {', '.join(r.get('members') or [])}"
 

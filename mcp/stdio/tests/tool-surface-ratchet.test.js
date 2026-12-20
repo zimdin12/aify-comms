@@ -47,7 +47,7 @@ const CEILINGS = {
   comms_channel_leave: 137,
   comms_channel_list: 18,
   comms_channel_read: 94,
-  comms_channel_send: 497,
+  comms_channel_send: 375,
   // 697 -> 692 in 0.7.5: the whole-hub `all` target is gone; the sentence naming it now says what
   // the three remaining targets reach without an agentId.
   comms_clear: 506,  // #47: both transports publish the same hub-wide warning
