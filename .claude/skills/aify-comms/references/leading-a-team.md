@@ -52,7 +52,7 @@ finance, or any work split across people who cannot see each other's desks.
 - **Console tools are managed-only.** Resident agents have no aify-owned console, so `comms_console_tail`/`comms_console_input` report "no live console." For a resident agent your levers are `comms_send` (ask for a `[STATUS]` with evidence) and the dashboard; **Switch to managed** if you need a console to peek into.
 - If a worker replies with repeated vague status, demand `[REVIEW]` or `[HOLD]` with evidence.
 - If context is noisy, compact another managed agent: `comms_compact(targetAgentId="other")`.
-  - `mode="native"` types its runtime's `/compact` into its console. Refused unless managed and idle at its prompt: mid-turn it queues, over a dialog it answers it. Yours mid-turn waits for idle if aify-env started its console and guards its runtime (else refused); a stop or restart drops it. `written` is typed, not compacted.
+  - `mode="native"` types its runtime's `/compact` into its console. Refused unless managed and idle at its prompt: mid-turn it queues, over a dialog it answers it. Yours waits for idle if aify-env started its console and guards its runtime (else refused); a stop or restart drops it. `written` is typed, not compacted.
   - `mode="handoff"` (default) starts a fresh session told its old session id and transcript, and to read its last `recentMessages` (10) with `comms_inbox`. Dashboard **Compact** offers both, same
   ID; **Continue as** makes a new one.
 - **An identity change is a migration.** Renaming tombstones the old ID, orphans a live session until it re-registers under the new ID, and makes stale sends fail. Notify the agent and its active correspondents of the cutover, or keep the existing ID.

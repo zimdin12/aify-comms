@@ -64,12 +64,12 @@ const CEILINGS = {
   // a nested `claude` without your identity.
   // 12_720 -> 12_592 -> 12_578 on 2026-09-27 (0.7.5): the tool map lost the three tools the operator
   // removed, and the Compacting section names the native mode in place of the mode="internal" caveat.
-  "aify-comms/SKILL.md": 10_361,  // #55: relaunch recovery, paid for by shorter transport guidance
+  "aify-comms/SKILL.md": 10_353,  // #55: relaunch recovery, paid for by shorter transport guidance
   "aify-comms/references/building-software.md": 3_948,
   // 15_758 -> 15_819 on 2026-09-27 (0.7.5), a raise: the operator asked for native compaction, and
   // the compact bullet now describes two modes and when native is refused instead of one mode and a
   // refusal. Most of the new text is paid for by the dead `mode="internal"` sentence it replaces.
-  "aify-comms/references/leading-a-team.md": 15_856,  // consultation recipe, paid for by merging two claim bullets and trims
+  "aify-comms/references/leading-a-team.md": 15_847,  // consultation recipe, paid for by merging two claim bullets and trims
   // 11_598 -> 10_810 on 2026-09-25 (0.7.0): the bridge-era host section became aify-env's, Pi and
   // OpenCode are marked as they ship, and a duplicate of the main skill's registration rule went.
   // 9_286 -> 9_284 and 10_062 -> 10_059 on 2026-09-28: `shell` now says background WORK (hermes too), paid in-row.

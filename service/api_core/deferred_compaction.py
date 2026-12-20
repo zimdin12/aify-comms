@@ -10,8 +10,9 @@ the console control (`terminal_controls_io`). Nothing here runs on a timer or on
   dropped    proven never typed; `reason` and `message` say why, and the agent's inbox holds the same notice
   unknown    the host could not say whether it was typed (a lost, failed or unrecognised report); never typed again
 
-AN ACTIVE REQUEST is a deferred one, or a queued one whose control the host has not claimed. An agent has at most one:
-asking again for the same console is the same request, and asking from a console that replaced it retires it first.
+AN ACTIVE REQUEST is a deferred or a queued one, its control pending or held by the host. Asking again for the same
+console is the same request, so a command already handed out is never typed twice; asking from a console that replaced
+it retires it first, when its control can still be withdrawn.
 A queued control is released to the host only while its agent is still at the same console's idle prompt. A newer
 turn or a dialog withdraws it and the request waits again; a stopped or replaced console, or a stop asked for it,
 drops it. The host checks idle once more as it writes (`guarded_input`); a refusal it proves re-defers or drops it.
@@ -65,9 +66,8 @@ SUPERSEDED = "superseded"
 
 _ACTIVE = f"""
     SELECT r.* FROM native_compact_requests r
-    WHERE r.agent_id = ? AND (r.state = '{DEFERRED}' OR (r.state = '{QUEUED}' AND EXISTS (
-        SELECT 1 FROM terminal_controls c WHERE c.id = r.control_id AND c.status = 'pending')))
-    ORDER BY r.requested_at DESC LIMIT 1
+    WHERE r.agent_id = ? AND r.state IN ('{DEFERRED}', '{QUEUED}')
+    ORDER BY r.requested_at DESC, r.rowid DESC LIMIT 1
 """
 
 

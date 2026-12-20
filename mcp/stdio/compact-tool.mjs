@@ -63,9 +63,14 @@ async function compactNatively({ from, targetAgentId, handoff }, { call = httpCa
   return { content: [{ type: "text", text: nativeReply(targetAgentId, r) }] };
 }
 
-// DEFERRED is the service recording an agent's own request made mid-turn (#74): nothing is typed until that turn
-// ends at the prompt. QUEUED is a console control; neither says the runtime compacted.
+// DEFERRED is the service recording an agent's own request (#74): nothing is typed until that turn ends at the prompt.
+// An agent's own request is always guarded input, QUEUED only behind its host's idle check. Neither says it compacted.
 function nativeReply(targetAgentId, r) {
+  if (r.request && !r.deferred) {
+    return `QUEUED ${r.command} for ${targetAgentId}${r.duplicate ? " (already requested)" : ""} as guarded input ` +
+      `(control ${r.controlId}): its host types it only while this process is idle at its prompt. Written is not ` +
+      "compacted; finish the reply.";
+  }
   if (r.deferred) {
     return `DEFERRED ${r.command} for ${targetAgentId}${r.duplicate ? " (already requested)" : ""}: typed once into this ` +
       "console when the turn ends at its idle prompt, and dropped if the console is stopped or replaced first. " +
@@ -166,7 +171,7 @@ export function registerCompactTool(server, z) {
       targetAgentId: z.string().describe("Existing managed agent to compact"),
       mode: z.enum(["handoff", "native"]).optional().describe(
         "handoff (default): fresh session, told its old session and to read its recent messages. " +
-        "native: types its runtime's /compact (hermes /compress) into its live console; managed, idle agents, or you after your turn.",
+        "native: types its runtime's /compact (hermes /compress) into its live console; managed, idle agents; yours, guarded.",
       ),
       newAgentId: z.string().optional().describe("handoff: a successor id. Default: the target's own."),
       role: z.string().optional().describe("handoff: default the target's role, else coder."),

@@ -26,7 +26,7 @@ from service.api_core.compaction import (
     NOT_THE_LIVE_SESSION,
     NativeCompactTarget,
     decide_native_compact,
-    defers_to_idle,
+    goes_through_guard,
     handoff_brief,
     native_compact_command,
     recent_messages_count,
@@ -74,7 +74,7 @@ async def post_agent_native_compact(agent_id: str, req: AgentNativeCompactReques
             requested_session_id=str(req.sessionId or ""),
             terminal_session_id=str(terminal["session_id"] or "") if terminal else "",
         ))
-        if defers_to_idle(decision, caller=caller, agent_id=agent_id):
+        if goes_through_guard(decision, caller=caller, agent_id=agent_id):
             return await _defer(db, agent_id, terminal, native_compact_command(agent_row["runtime"]))
         if not decision.allowed:
             return {"ok": False, "refused": decision.refused, "status": status, "message": decision.message}
@@ -135,6 +135,9 @@ async def _defer(db, agent_id: str, terminal, command: str) -> dict:
             f"DEFERRED {command}, not queued: it is typed into this console once its turn ends at the idle prompt, "
             f"and dropped if the console is stopped or replaced first. Read it with GET /agents/{agent_id}/compact/native."
             if request["state"] == deferred_compaction.DEFERRED else
+            f"QUEUED {command} as guarded input (control {request['controlId']}): its host types it only while this "
+            "process is idle at its prompt. Written is not compacted."
+            if request["state"] == deferred_compaction.QUEUED else
             f"{request['state'].upper()}: {request['message'] or request['controlId']}"
         ),
     }

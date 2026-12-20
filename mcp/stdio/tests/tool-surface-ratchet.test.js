@@ -53,7 +53,7 @@ const CEILINGS = {
   comms_clear: 506,  // #47: both transports publish the same hub-wide warning
   // 1006 -> 881 in 0.7.5: the native mode added and each handoff-only field marked, in fewer
   // characters than the one-working-mode text it replaced.
-  comms_compact: 879,
+  comms_compact: 871,
   comms_console_input: 645,
   comms_console_tail: 353,
   comms_contracts: 351,

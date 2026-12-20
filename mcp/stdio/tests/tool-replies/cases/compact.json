@@ -374,6 +374,46 @@
     "isError": false
   },
   {
+    "name": "native for itself at rest is queued as guarded input",
+    "tool": "comms_compact",
+    "callerArgs": [
+      "from"
+    ],
+    "args": {
+      "from": "agent-a",
+      "targetAgentId": "agent-a",
+      "mode": "native"
+    },
+    "routes": {
+      "POST /agents/agent-a/compact/native": {
+        "body": {
+          "ok": true,
+          "deferred": false,
+          "duplicate": false,
+          "command": "/compact",
+          "terminalId": "t1",
+          "controlId": "c1",
+          "message": "",
+          "request": {
+            "requestId": "ncr_1",
+            "state": "queued"
+          }
+        }
+      }
+    },
+    "requests": [
+      {
+        "method": "POST",
+        "path": "/agents/agent-a/compact/native",
+        "body": {
+          "from": "agent-a"
+        }
+      }
+    ],
+    "text": "QUEUED /compact for agent-a as guarded input (control c1): its host types it only while this process is idle at its prompt. Written is not compacted; finish the reply.",
+    "isError": false
+  },
+  {
     "name": "native for itself asked again",
     "tool": "comms_compact",
     "callerArgs": [

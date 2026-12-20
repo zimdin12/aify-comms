@@ -206,6 +206,58 @@ class AgentCompactsItselfWhenItsTurnEnds(FastApiTestCase):
         self.assertEqual(self._report(request["controlId"], "completed").status_code, 200)
         self.assertEqual(self._request()["state"], "written", "written, which is not compacted")
 
+    def _plain_input(self):
+        return self._q("SELECT id FROM terminal_controls WHERE action = 'input'")
+
+    def test_an_agent_asking_at_rest_still_goes_through_the_guard(self):
+        """Its published idle may lag its real turn, so an agent's own ask at rest is never typed as plain input: a host
+        that declared the guard gets it guarded, once, with no further state change; one that did not gets nothing."""
+        for guards, runtimes in (((1,), ("claude-code",)), (None, None)):
+            with self.subTest(declared=guards is not None):
+                self._q("DELETE FROM terminal_controls", write=True)
+                self._q("DELETE FROM native_compact_requests", write=True)
+                self._report_life(self.life)
+                self.assertEqual(self._status(), "online", "precondition: published at rest")
+                self.assertEqual(self._claimed(guards, runtimes), [], "precondition: nothing waits")
+                data = self._ask().json()
+                handed = self._claimed(guards, runtimes)
+                if guards:
+                    self.assertEqual((data["ok"], data["deferred"], data["request"]["state"]), (True, False, "queued"),
+                                     data)
+                    self.assertEqual([(c["action"], c["body"]["guard"]) for c in handed], [("guarded-input", GUARD)])
+                    self.assertEqual(self._rows(), [("queued", "")])
+                else:
+                    self.assertEqual((data["ok"], data["refused"]), (False, "host-cannot-guard"), data)
+                    self.assertEqual((handed, self._rows()), ([], []))
+                self.assertEqual(self._plain_input(), [], "never as plain input")
+
+    def test_an_agent_asking_at_rest_without_a_receipt_is_refused(self):
+        self._report_life(self.life)
+        self._q("UPDATE lifecycle_launches SET attachment_json = NULL", write=True)
+        data = self._ask().json()
+        self.assertEqual((data["ok"], data["refused"]), (False, "no-lifetime"), data)
+        self.assertEqual((self._controls(), self._rows()), ([], []))
+
+    def test_an_agent_asking_again_while_its_command_is_pending_or_claimed_is_the_same_request(self):
+        self._report_life(self.life)
+        first = self._ask().json()
+        self.assertEqual(first["request"]["state"], "queued", first)
+        again = self._ask().json()
+        self.assertEqual((again["duplicate"], again["request"]["requestId"]), (True, first["request"]["requestId"]))
+        self.assertEqual(len(self._claimed()), 1)
+        claimed = self._ask().json()
+        self.assertEqual((claimed["duplicate"], claimed["request"]["requestId"]), (True, first["request"]["requestId"]),
+                         "a command its host holds is not typed a second time")
+        self.assertEqual((len(self._guarded()), self._rows()), (1, [("queued", "")]))
+
+    def test_CONTROL_another_caller_at_rest_still_types_it_at_once(self):
+        self._report_life(self.life)
+        self._register("manager")
+        data = self._ask(caller="manager").json()
+        self.assertEqual((data["ok"], data.get("queued")), (True, True), data)
+        self.assertEqual([c[0] for c in self._controls()], ["input"])
+        self.assertEqual(self._rows(), [])
+
     def test_a_receipt_in_the_same_second_as_the_report_binds(self):
         """Time is not identity: a console that started in the second its lifetime was last published is bound by its
         receipt, not refused for the coincidence."""
@@ -322,6 +374,8 @@ class AgentCompactsItselfWhenItsTurnEnds(FastApiTestCase):
         for state in ("working", "blocked"):
             with self.subTest(state=state):
                 if state == "blocked":
+                    # The first case's command is with the host; the next ask is new only once that one is settled.
+                    self._report(self._request()["controlId"], "completed")
                     env_records.report(self, "worker", busy=True)
                 self.assertTrue(self._ask().json()["deferred"])
                 env_records.report(self, "worker")
@@ -760,11 +814,15 @@ class AgentCompactsItselfWhenItsTurnEnds(FastApiTestCase):
                 self._frame(edge, **extra)
         self.assertEqual((self._claim(), self._request()["state"]), ([], "deferred"))
 
-    def test_a_not_idle_report_after_the_agent_asked_again_leaves_the_newer_request(self):
+    def test_a_not_idle_report_beside_a_newer_waiting_request_leaves_the_newer_one(self):
+        """One request per agent waits. A handed-out command refused as not idle while a newer request for the agent
+        already waits (one admitted for a console its old control could not be withdrawn from) is superseded by it."""
         control_id = self._queued()
         self._claim()
-        env_records.report(self, "worker", busy=True)
-        self.assertTrue(self._ask().json()["deferred"], "the handed-out control is not waiting, so this is new")
+        self._q("INSERT INTO native_compact_requests (id, agent_id, terminal_id, session_id, command, state,"
+                " requested_at, lifetime) SELECT 'ncr_newer', agent_id, terminal_id, session_id, command, 'deferred',"
+                " '2999-01-01T00:00:00Z', lifetime FROM native_compact_requests WHERE control_id = ?", (control_id,),
+                write=True)
         self.assertEqual(self._report(control_id, "refused", "not-idle", edge=0).status_code, 200)
         self.assertEqual(self._rows(), [("dropped", deferred_compaction.SUPERSEDED), ("deferred", "")])
         env_records.report(self, "worker")

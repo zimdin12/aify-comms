@@ -143,10 +143,11 @@ def decide_native_compact(target: NativeCompactTarget) -> NativeCompactDecision:
     )
 
 
-def defers_to_idle(decision: NativeCompactDecision, *, caller: str, agent_id: str) -> bool:
-    """An agent asking to compact itself is always mid-turn when it asks, so that one refusal becomes a request kept
-    until its turn ends. Another caller, and every other refusal, is answered now as before."""
-    return decision.refused == MID_TURN and str(caller or "").strip() == str(agent_id or "").strip()
+def goes_through_guard(decision: NativeCompactDecision, *, caller: str, agent_id: str) -> bool:
+    """An agent asking to compact itself is mid-turn when it asks, whatever its published status says: that status
+    can lag the turn it is in. So its ask, allowed or refused only as mid-turn, becomes a request its host types behind
+    the idle guard, and is never typed as plain input. Another caller, and every other refusal, is answered as before."""
+    return (decision.allowed or decision.refused == MID_TURN) and str(caller or "").strip() == str(agent_id or "").strip()
 
 
 #: What a state change does to a deferred request.
