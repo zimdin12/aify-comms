@@ -1,7 +1,7 @@
 """Pydantic models for aify-comms API."""
 import re
 from typing import Any, Literal, Optional
-from pydantic import BaseModel, Field, PrivateAttr, field_validator, model_validator
+from pydantic import BaseModel, Field, PrivateAttr, StrictInt, field_validator, model_validator
 
 from service.secret_redaction import redact_secrets
 
@@ -608,7 +608,7 @@ class TerminalControlClaim(BaseModel):
     waitMs: Optional[int] = 0  # long-poll budget (0 = legacy immediate return)
     # #74: the guard versions this host checks before it writes a `guarded-input` control. Absent: none, and no such
     # control is handed to it.
-    inputGuards: Optional[list[int]] = None
+    inputGuards: Optional[list[StrictInt]] = None
 
 
 class TerminalControlRefusal(BaseModel):

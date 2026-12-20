@@ -449,6 +449,18 @@ class AgentCompactsItselfWhenItsTurnEnds(FastApiTestCase):
         env_records.report(self, "worker")
         self.assertEqual(self._guarded(), [])
 
+    def test_only_the_exact_integer_version_declares_the_guard(self):
+        control_id = self._queued()
+        for shape in ([True], ["1"], [1.0], [1.5], "1", 1):
+            with self.subTest(declared=shape):
+                response = self.client.post("/api/v1/terminals/controls/claim", json={
+                    "environmentId": routes.ENV, "bridgeId": "bridge-current", "waitMs": 0, "inputGuards": shape})
+                self.assertEqual(response.status_code, 422, response.text)
+        self.assertEqual(self._q("SELECT status FROM terminal_controls WHERE id = ?", (control_id,), one=True)[0],
+                         "pending", "a malformed declaration is handed nothing")
+        self.assertEqual(self._rows(), [("queued", "")])
+        self.assertEqual(self._claim(), ["/compact\r"])
+
     def test_CONTROL_another_bridges_declaration_is_not_this_hosts(self):
         self._claimed(guards=None, bridge="bridge-other")
         self.assertTrue(self._ask().json()["deferred"], "another bridge's silence does not undo this one's")

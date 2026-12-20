@@ -27,7 +27,8 @@ GUARD_VERSION = 1
 
 
 def declares_guard(input_guards) -> bool:
-    return isinstance(input_guards, list) and GUARD_VERSION in input_guards
+    """Only the exact integer version: `True == 1` and `1.0 == 1` in Python, and neither is a declaration."""
+    return isinstance(input_guards, list) and any(type(v) is int and v == GUARD_VERSION for v in input_guards)
 
 
 def _declarations(environment) -> dict:
