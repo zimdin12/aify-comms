@@ -103,7 +103,7 @@ managed workers); ask `aify-env doctor` whether one runs.
 
 A reply to your message arrives as a new message that wakes you: end the turn and continue from it.
 
-`requireReply` decides whether a reply is tracked; it never changes delivery or waking. Leave it unset: `request`, `review` and `error` owe a reply, and `info`, `response` and `approval` do not. Set `requireReply=true` to track a reply on one of the latter. `requireReply=false` is the same as leaving it unset.
+`requireReply` decides whether a reply is tracked; it never changes delivery or waking. Unset, `request`, `review` and `error` owe a reply and `info`, `response` and `approval` do not; `requireReply=true` tracks one on the latter. `requireReply=false` is the same as unset: a `request`, `review` or `error` still owes one.
 
 An `available` managed agent auto-starts on send, so do not pre-spawn it. A send to an `offline`, `stopped` or `misconfigured` target, or to a managed agent with no online environment, is saved in its inbox unwoken (older services refuse it); the answer says which. A reply is always stored. A busy target that can steer takes the send into its active run; otherwise it queues for the next turn (`queueIfBusy=true` forces that). Channel posts are always stored.
 

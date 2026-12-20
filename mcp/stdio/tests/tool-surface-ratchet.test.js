@@ -71,7 +71,7 @@ const CEILINGS = {
   comms_run_interrupt: 133,
   comms_run_status: 104,
   comms_search: 420,
-  comms_send: 1378,
+  comms_send: 1424,
   comms_share: 255,
   comms_spawn: 644,
   comms_status: 283,

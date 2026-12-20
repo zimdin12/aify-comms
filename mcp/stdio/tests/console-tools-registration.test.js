@@ -136,19 +136,19 @@ test("the LINE COUNT is bounded in the schema as well as in the handler", () => 
   assert.ok(lines.constraints.includes("optional"), "lines must be optional — the default is 40");
 });
 
-test("the input tool's TEXT and ENTER are optional", () => {
-  // "Empty string plus enter=true sends just Enter" is a documented use, so requiring `text` would
-  // remove the bare-Enter recovery the description talks about.
+test("the input tool's TEXT and TYPEONLY are optional", () => {
+  // Leaving text out sends just Enter, a documented use, so requiring `text` would remove the
+  // bare-Enter recovery the description talks about.
   const schema = byName("comms_console_input").schema;
   assert.ok(schema.text.constraints.includes("optional"));
-  assert.ok(schema.enter.constraints.includes("optional"));
-  assert.equal(schema.enter.kind, "boolean");
+  assert.ok(schema.typeOnly.constraints.includes("optional"));
+  assert.equal(schema.typeOnly.kind, "boolean");
 });
 
-test("the enter field WARNS that it only attempts a submit", () => {
+test("the typeOnly field WARNS that a submit is only attempted", () => {
   // The C8 finding lives in two places by design: the tool description and this field's own text. A
   // model reading the argument list and not the preamble still has to see it.
-  assert.match(byName("comms_console_input").schema.enter.description, /ATTEMPTS/);
+  assert.match(byName("comms_console_input").schema.typeOnly.description, /ATTEMPTS/);
 });
 
 test("the input registration STAMPS the caller's identity", async () => {
@@ -181,7 +181,7 @@ test("the input callback reaches the agent's own console endpoint", async () => 
   assert.equal(posted.url, "/api/v1/agents/tar%20get/console/input");
 });
 
-test("ENTER defaults to true through the registration", async () => {
+test("ENTER is sent unless typeOnly is true, through the registration", async () => {
   // The handler's default, reached via the registration rather than called directly: a bare recovery
   // Enter is the documented use, and a default of false would make every such call a no-op.
   REQUESTS.length = 0;
