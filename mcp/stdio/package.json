@@ -23,8 +23,8 @@
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.28.0",
     "@opencode-ai/sdk": "^1.4.3",
-    "aify-env": "github:zimdin12/aify-env#02b59a70ec0bd7a7b2aa56bbeffff1a0d97be51f",
-    "aify-wrapper": "github:zimdin12/aify-wrapper#324b0e105aa0e3084c08b0a933c5f194df45454f",
+    "aify-env": "github:zimdin12/aify-env#493bbbee48a6a0ca05690ae4427a1bccdce68af7",
+    "aify-wrapper": "github:zimdin12/aify-wrapper#705eaab4c1ea03c7c6befa48141662640548d077",
     "node-pty": "^1.1.0",
     "ws": "^8.18.3"
   }
