@@ -13,7 +13,12 @@ Driven through the real routes. The agent's status is what aify-env publishes th
 
 from __future__ import annotations
 
+import asyncio
+import concurrent.futures
+import threading
 from unittest.mock import patch
+
+import aiosqlite
 
 from service.api_core import deferred_compaction
 from service.routers.agents import compaction as compaction_route
@@ -173,6 +178,102 @@ class AgentCompactsItselfWhenItsTurnEnds(FastApiTestCase):
         self.assertEqual(self._notices(), [], "superseded is not a failure to report")
         env_records.report(self, "worker")
         self.assertEqual(len(self._controls()), 1, "the agent is compacted once")
+
+    def _claim(self):
+        response = self.client.post("/api/v1/terminals/controls/claim",
+                                    json={"environmentId": routes.ENV, "bridgeId": "bridge-current", "waitMs": 0})
+        self.assertEqual(response.status_code, 200, response.text)
+        return [c.get("body") for c in response.json()["controls"]]
+
+    def test_a_turn_or_dialog_before_the_host_claims_withholds_the_command(self):
+        for state in ("working", "blocked"):
+            with self.subTest(state=state):
+                if state == "blocked":
+                    env_records.report(self, "worker", busy=True)
+                self.assertTrue(self._ask().json()["deferred"])
+                env_records.report(self, "worker")
+                self.assertEqual(self._request()["state"], "queued", "precondition: queued at the idle prompt")
+                env_records.report(self, "worker", busy=state == "working", state=state)
+                self.assertEqual(self._claim(), [], "a command for a prompt that is gone was handed out")
+                request = self._request()
+                self.assertEqual((request["state"], request["controlId"]), ("deferred", ""), request)
+                self.assertEqual(self._q("SELECT COUNT(*) FROM terminal_controls WHERE status = 'pending'", one=True)[0],
+                                 0, "the withheld control would be judged again on every claim")
+                self.assertEqual(self._claim(), [], "nothing is re-offered without a state change")
+                env_records.report(self, "worker")
+                self.assertEqual(self._claim(), ["/compact\r"], "the next idle prompt types it once")
+
+    def test_CONTROL_at_the_idle_prompt_the_host_gets_it_with_ordinary_controls(self):
+        self.assertTrue(self._ask().json()["deferred"])
+        env_records.report(self, "worker")
+        self._register("manager")
+        self.assertEqual(self.client.post("/api/v1/agents/worker/console/input",
+                                          json={"text": "x", "from": "manager"}).status_code, 200)
+        self.assertEqual(sorted(self._claim()), sorted(["/compact\r", "x\r"]))
+        self.assertEqual(self._request()["state"], "queued")
+
+    def test_an_ordinary_control_is_still_handed_out_while_a_compaction_is_withheld(self):
+        self.assertTrue(self._ask().json()["deferred"])
+        env_records.report(self, "worker")
+        env_records.report(self, "worker", busy=True)
+        self._register("manager")
+        self.assertEqual(self.client.post("/api/v1/agents/worker/console/input",
+                                          json={"text": "x", "from": "manager"}).status_code, 200)
+        self.assertEqual(self._claim(), ["x\r"])
+        audit = self._q("SELECT event_type FROM terminal_events WHERE terminal_id = 'term_1'"
+                        " AND event_type = 'agent_console_input_withdrawn'")
+        self.assertEqual(len(audit), 1, "the withdrawal is audited on the terminal")
+
+    def test_asking_again_while_its_control_waits_is_the_same_request(self):
+        self.assertTrue(self._ask().json()["deferred"])
+        env_records.report(self, "worker")
+        env_records.report(self, "worker", busy=True)
+        again = self._ask().json()
+        self.assertEqual((again["ok"], again["duplicate"], again["request"]["state"]), (True, True, "queued"), again)
+        env_records.report(self, "worker")
+        self.assertEqual(self._claim(), ["/compact\r"], "one request, one command")
+        self.assertEqual(self._rows(), [("queued", "")])
+
+    def test_two_asks_at_once_admit_one_request(self):
+        """Each ask stops after reading that nothing is waiting, until the other has read it too or a second passed.
+        Admission holds the write lock across read and insert, so the second reads the first's request."""
+        barrier = threading.Barrier(2, timeout=1)
+        original = deferred_compaction._ACTIVE
+        real_execute = aiosqlite.Connection.execute
+
+        class Paused:
+            def __init__(self, cursor):
+                self.cursor = cursor
+
+            async def fetchone(self):
+                row = await self.cursor.fetchone()
+                try:
+                    await asyncio.to_thread(barrier.wait)
+                except threading.BrokenBarrierError:
+                    pass
+                return row
+
+        async def execute(db, sql, *args):
+            cursor = await real_execute(db, sql, *args)
+            return Paused(cursor) if sql == original else cursor
+
+        with patch.object(aiosqlite.Connection, "execute", execute), \
+                concurrent.futures.ThreadPoolExecutor(2) as pool:
+            responses = [future.result() for future in [pool.submit(self._ask), pool.submit(self._ask)]]
+        self.assertEqual([r.status_code for r in responses], [200, 200], [r.text for r in responses])
+        self.assertEqual(sorted(r.json()["duplicate"] for r in responses), [False, True])
+        self.assertEqual(self._rows(), [("deferred", "")])
+
+    def test_a_successor_asking_before_any_publication_gets_its_own_request(self):
+        self.assertTrue(self._ask().json()["deferred"])
+        self._replace_console()
+        data = self._ask().json()
+        self.assertEqual((data["ok"], data["deferred"], data["duplicate"]), (True, True, False), data)
+        self.assertEqual(data["request"]["terminalId"], "term_2")
+        self.assertEqual(self._rows(), [("dropped", deferred_compaction.REPLACED), ("deferred", "")])
+        self.assertEqual(self._notices(), [("Compaction request dropped", 0)], "the predecessor's drop is reported")
+        self._report_second_life()
+        self.assertEqual((self._controls("term_1"), [r["body"] for r in self._controls("term_2")]), ([], ["/compact\r"]))
 
     def _report_second_life(self, busy=False):
         env_records.report(self, "worker", records={"worker": env_records.record("worker", busy=busy, lifetime="life-2")})

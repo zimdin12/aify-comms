@@ -111,7 +111,12 @@ async def _claim_terminal_controls_once(req: TerminalControlClaim, request=None)
                 proof = await judge_host_proof(db, [locked_env["machine_id"] or ""], presented_proof(request))
                 if proof.refusal:
                     raise HTTPException(403, proof.refusal)
-            ids = [row["id"] for row in controls]
+            # #74: a compaction an agent asked for itself is handed out only while it is still at that console's idle
+            # prompt; one that is not is withdrawn here, under this lock, and waits for its next state change.
+            from service.api_core.deferred_compaction import withhold_unready
+
+            withheld = await withhold_unready(db, [row["id"] for row in controls])
+            ids = [row["id"] for row in controls if row["id"] not in withheld]
             # ONE STATEMENT, AND IT RETURNS WHAT IT ACTUALLY CLAIMED. `executemany` + a re-SELECT
             # could not tell a row this call won from one a concurrent claimer had already taken --
             # the re-read returned the row either way, whoever owned it.
@@ -123,7 +128,7 @@ async def _claim_terminal_controls_once(req: TerminalControlClaim, request=None)
                 RETURNING *
                 """,
                 (now, *ids),
-            )).fetchall()
+            )).fetchall() if ids else []
             # RETURNING GIVES NO ORDER, so the SELECT's `ORDER BY requested_at ASC, id ASC` is put
             # back here. The host applies this response SEQUENTIALLY, so order is behaviour, not
             # presentation: a real producer sequence of resize(80) -> input -> resize(100) coalesces

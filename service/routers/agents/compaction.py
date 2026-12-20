@@ -101,13 +101,12 @@ async def post_agent_native_compact(agent_id: str, req: AgentNativeCompactReques
 
 
 async def _defer(db, agent_id: str, terminal, command: str) -> dict:
-    """Record the agent's request to compact itself at its next idle prompt, then settle it once: a publication that
-    landed between the status read and the record would otherwise leave it waiting for the next one."""
-    request, created = await deferred_compaction.record_request(db, agent_id=agent_id, terminal=terminal, command=command)
-    await db.commit()
-    settled = await deferred_compaction.settle(db, agent_id)
-    if settled and settled["state"] != deferred_compaction.DEFERRED:
-        request = settled
+    """Admit the agent's request to compact itself at its next idle prompt, then settle it once: a publication that
+    landed between the status read and the admission would otherwise leave it waiting for the next one. The answer is
+    the request read back by its id afterwards, so a publication settling it concurrently is reported as it is."""
+    request_id, created = await deferred_compaction.admit(db, agent_id=agent_id, terminal=terminal, command=command)
+    await deferred_compaction.settle(db, agent_id)
+    request = await deferred_compaction.read(db, request_id)
     return {
         "ok": request["state"] != deferred_compaction.DROPPED,
         "deferred": request["state"] == deferred_compaction.DEFERRED,

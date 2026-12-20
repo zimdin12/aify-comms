@@ -52,8 +52,8 @@ finance, or any work split across people who cannot see each other's desks.
 - **Console tools are managed-only.** Resident agents have no aify-owned console, so `comms_console_tail`/`comms_console_input` report "no live console." For a resident agent your levers are `comms_send` (ask for a `[STATUS]` with evidence) and the dashboard; **Switch to managed** if you need a console to peek into.
 - If a worker replies with repeated vague status, demand `[REVIEW]` or `[HOLD]` with evidence.
 - If context is noisy, compact another managed agent: `comms_compact(targetAgentId="other")`.
-  - `mode="native"` types its runtime's `/compact` (hermes `/compress`) into its console; it keeps its session. Refused unless it is managed and idle at its prompt: typed mid-turn it queues, over a dialog it answers it. Success means QUEUED.
-  - `mode="handoff"` (default) starts a fresh session told its old session id, transcript location, and to read its last `recentMessages` (10) with `comms_inbox`. Same agent ID unless `newAgentId`. On the dashboard, **Compact** offers both and keeps the same
+  - `mode="native"` types its runtime's `/compact` (hermes `/compress`) into its console, same session. Refused unless managed and idle at its prompt: mid-turn it queues, over a dialog it answers it. Yours mid-turn is DEFERRED to its idle prompt; stop or restart drops it.
+  - `mode="handoff"` (default) starts a fresh session told its old session id, transcript location, and to read its last `recentMessages` (10) with `comms_inbox`. On the dashboard, **Compact** offers both and keeps the same
   agent identity; **Continue as** deliberately creates a separate one.
 - **An identity change is a migration.** Renaming tombstones the old ID, orphans a live session until it re-registers under the new ID, and makes stale sends fail. Notify the agent and its active correspondents of the cutover, or keep the existing ID.
 - Answer the operator what they asked, briefly: what changed, what was verified, what remains blocked, and the next owner.
