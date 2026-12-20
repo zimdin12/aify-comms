@@ -45,7 +45,11 @@
           "name": "aify-comms-channel"
         }
       ],
-      "mcpTransport": "http"
+      "mcpTransport": "http",
+      "turnStart": {
+        "budgetMs": 800,
+        "path": "/api/v1/contracts/turn-start"
+      }
     }
   },
   "version": 1

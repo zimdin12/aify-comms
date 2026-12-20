@@ -104,6 +104,7 @@ JsonApiRoute POST /api/v1/channels/{name}/send name=send_channel_message status=
 JsonApiRoute POST /api/v1/clear name=clear_data status=- response_model=- tags=api deps=0 in_schema=True
 JsonApiRoute POST /api/v1/contracts/hygiene/repair-read-receipts name=repair_contract_read_receipts status=- response_model=- tags=api deps=0 in_schema=True
 JsonApiRoute POST /api/v1/contracts/reminders/run name=run_contract_reminders status=- response_model=- tags=api deps=0 in_schema=True
+JsonApiRoute POST /api/v1/contracts/turn-start name=owed_replies_at_turn_start status=- response_model=- tags=api deps=0 in_schema=True
 JsonApiRoute POST /api/v1/dispatch name=create_dispatch status=- response_model=- tags=api deps=0 in_schema=True
 JsonApiRoute POST /api/v1/dispatch/claim name=claim_dispatch status=- response_model=- tags=api deps=0 in_schema=True
 JsonApiRoute POST /api/v1/dispatch/controls/claim name=claim_dispatch_controls status=- response_model=- tags=api deps=0 in_schema=True

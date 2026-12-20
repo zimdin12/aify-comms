@@ -148,7 +148,7 @@ function normaliseEntry(entry) {
   // How launchers reach this service's tools (aify-wrapper renders them from it). Kept only when declared.
   if (typeof entry.mcpTransport === "string") normalised.mcpTransport = entry.mcpTransport;
   // These declarations are data for the shared reader, not interpreted by this writer.
-  for (const field of ["agentState", "channel", "endpointOverrideEnv", "httpEntryOwner"]) {
+  for (const field of ["agentState", "turnStart", "channel", "endpointOverrideEnv", "httpEntryOwner"]) {
     if (Object.hasOwn(entry, field)) normalised[field] = structuredClone(entry[field]);
   }
   // WHERE THE KEY FILE IS, and never what is in it. Same rule as `keyEnv` and the same reason: this

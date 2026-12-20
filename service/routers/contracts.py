@@ -18,7 +18,8 @@ from typing import Any, Optional
 from fastapi import Query, Request
 
 from service.api_core.routing import domain_router
-from service.api_core.reply_contract import _contract_list_query, reply_reminder_minutes
+from service.api_core.dispatch_state import _DISPATCH_TERMINAL_STATUSES
+from service.api_core.reply_contract import _contract_list_query, owed_reply_brief, reply_reminder_minutes
 from service.api_core.serialization import _row_require_reply
 from service.api_core.settings import DEFAULT_SETTINGS, _load_settings
 from service.api_core.ws import _get_ws
@@ -79,6 +80,34 @@ def _contract_row_to_dict(row, *, settings: dict[str, Any], now_s: Optional[floa
         "lastReminderAt": row["last_reminder_at"] or "",
         **state,
     }
+
+
+@router.post("/contracts/turn-start")
+async def owed_replies_at_turn_start(request: Request, body: dict[str, Any]):
+    """The registry runner sends this header and agentId together. API key auth stays in middleware."""
+    agent = request.headers.get("x-aify-agent", "").strip()
+    if not agent or agent != body.get("agentId") or body.get("moment") not in ("start", "compact"):
+        return {"text": ""}
+
+    # A completed turn without its required answer is still owed (missing_reply). A failed
+    # or cancelled delivery is not. Channel dispatches count only when a reply was required.
+    # Count messages, not attempts. Keep active work ahead of older completed turns.
+    excluded = sorted(_DISPATCH_TERMINAL_STATUSES - {'completed'})
+    db = await get_db()
+    try:
+        rows = await (await db.execute(f"""
+            SELECT r.message_id, m.from_agent, m.subject, MIN(r.requested_at) AS requested_at,
+                   m.source AS message_source, MIN(r.status = 'completed') AS missing_reply,
+                   COUNT(*) OVER () AS total
+            FROM dispatch_runs r JOIN messages m ON m.id = r.message_id
+            WHERE r.target_agent = ? AND r.from_agent != r.target_agent AND r.require_reply = 1
+              AND COALESCE(r.result_message_id, '') = ''
+              AND r.status NOT IN ({','.join('?' for _ in excluded)})
+            GROUP BY r.message_id ORDER BY missing_reply, requested_at, r.message_id LIMIT 5
+        """, (agent, *excluded))).fetchall()
+        return {"text": owed_reply_brief(rows)}
+    finally:
+        await db.close()
 
 
 @router.get("/contracts")

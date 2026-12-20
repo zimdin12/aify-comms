@@ -97,6 +97,7 @@ test("the spec describes exactly the entry the installer writes today", () => {
     const entry = JSON.parse(fs.readFileSync(registry, "utf8")).services["aify-comms"];
     const spec = commsServiceSpec({ version: "x", source: { pending: "test" } });
     assert.deepEqual(spec.fixed, fixedFields());
+    assert.deepEqual(spec.fixed.turnStart, { path: "/api/v1/contracts/turn-start", budgetMs: 800 });
     assert.deepEqual(spec.fixed.keyEnv, API_KEY_ENV_NAMES);
     assert.deepEqual(spec.fixed.endpointEnv, ENDPOINT_ENV_NAMES);
     assert.deepEqual(spec.fixed.channel, { server: "aify-comms-channel", plugin: "aify-channel@aify-local" });

@@ -39,6 +39,7 @@ export function fixedFields() {
     endpointEnv: [...ENDPOINT_ENV_NAMES],
     keyEnv: [...API_KEY_ENV_NAMES],
     agentState: { path: AGENT_STATE_PATH },
+    turnStart: { path: "/api/v1/contracts/turn-start", budgetMs: 800 },
     channel: { server: CHANNEL_SERVER.name, plugin: CHANNEL_PLUGIN_ID },
     endpointOverrideEnv: structuredClone(ENDPOINT_OVERRIDE_ENV),
     // Comms' installer still owns its Hermes tools entry, including credential handling.

@@ -18,7 +18,7 @@ const recorded = JSON.parse(fs.readFileSync(new URL('./fixtures/registry-as-cons
 test('the vendored session-key contract is bound to the spec and its exact bytes', () => {
   assert.equal(fixture.schemaVersion, 1);
   assert.equal(createHash('sha256').update(bytes).digest('hex'),
-    'a9d63f4c8e875d6b1aeb1f5c085d3e3bed47278f749e7b85754791d060c2d469');
+    '95427d48ca1b4b5faad7243c7133432b75ea6cd685aa3340593d92ffb729ccec');
   const { name, fixed, secrets } = commsServiceSpec({ version: 'fixture', source: { pending: 'fixture' } });
   assert.deepEqual(registration, { name, fixed, secrets });
 });

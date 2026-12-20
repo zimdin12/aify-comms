@@ -14,6 +14,10 @@
       "agentState": {
         "path": "/api/v1/agent-state"
       },
+      "turnStart": {
+        "path": "/api/v1/contracts/turn-start",
+        "budgetMs": 800
+      },
       "channel": {
         "server": "aify-comms-channel",
         "plugin": "aify-channel@aify-local"
