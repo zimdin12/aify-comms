@@ -234,6 +234,65 @@ class AgentCompactsItselfWhenItsTurnEnds(FastApiTestCase):
         self.assertEqual(self._claim(), ["/compact\r"], "one request, one command")
         self.assertEqual(self._rows(), [("queued", "")])
 
+    def test_a_stale_claim_does_not_withdraw_what_another_claim_handed_out(self):
+        """Claim A reads the pending compaction, then pauses before its lock. Claim B hands it out at the idle prompt.
+        A new turn starts, and A resumes: the control is the host's now, so A must neither re-defer nor drop it."""
+        self.assertTrue(self._ask().json()["deferred"])
+        env_records.report(self, "worker")
+        reached, resume, armed = threading.Event(), threading.Event(), [True]
+        real_execute = aiosqlite.Connection.execute
+
+        async def execute(db, sql, *args):
+            if sql == "BEGIN IMMEDIATE" and armed[0]:
+                armed[0] = False
+                reached.set()
+                await asyncio.to_thread(resume.wait, 10)
+            return await real_execute(db, sql, *args)
+
+        with patch.object(aiosqlite.Connection, "execute", execute), \
+                concurrent.futures.ThreadPoolExecutor(1) as pool:
+            stale = pool.submit(self._claim)
+            self.assertTrue(reached.wait(10), "claim A never reached its lock")
+            self.assertEqual(self._claim(), ["/compact\r"], "claim B hands it out at the idle prompt")
+            env_records.report(self, "worker", busy=True)
+            resume.set()
+            self.assertEqual(stale.result(10), [], "claim A has nothing left to hand out")
+        request = self._request()
+        self.assertEqual(request["state"], "queued", request)
+        self.assertEqual(self._q("SELECT status FROM terminal_controls WHERE id = ?", (request["controlId"],),
+                                 one=True)[0], "claimed")
+        env_records.report(self, "worker")
+        self.assertEqual(self._claim(), [], "one request, one command")
+
+    def test_a_stop_claimed_beside_it_is_handed_out_and_the_compaction_dropped(self):
+        self.assertTrue(self._ask().json()["deferred"])
+        env_records.report(self, "worker")
+        self._q("INSERT INTO terminal_controls (id, terminal_id, environment_id, bridge_id, action, status,"
+                " requested_by, requested_at) VALUES ('stop-1', 'term_1', ?, 'bridge-current', 'stop', 'pending',"
+                " 'dashboard', '2999-01-01T00:00:00Z')", (routes.ENV,), write=True)
+        env_records.report(self, "worker", state="stopped")
+        response = self.client.post("/api/v1/terminals/controls/claim",
+                                    json={"environmentId": routes.ENV, "bridgeId": "bridge-current", "waitMs": 0})
+        self.assertEqual([c["action"] for c in response.json()["controls"]], ["stop"])
+        self.assertEqual(self._rows(), [("dropped", deferred_compaction.STOPPED)])
+        self.assertEqual(self._notices(), [("Compaction request dropped", 0)])
+
+    def test_a_delayed_ask_from_a_replaced_session_retires_nothing(self):
+        """The successor asked first. The predecessor's ask, resolved against its old console before the restart,
+        arrives late: it is refused, and the successor's request stands."""
+        self._replace_console()
+        self.assertTrue(self._ask().json()["deferred"])
+        old_console = self._q("SELECT * FROM terminal_sessions WHERE id = 'term_1'", one=True)
+
+        async def stale_console(*_a, **_k):
+            return old_console
+
+        with patch.object(compaction_route, "_resolve_live_console_terminal", stale_console):
+            late = self._ask().json()
+        self.assertEqual((late["ok"], late["refused"]), (False, "not-the-live-session"), late)
+        self.assertEqual(self._rows(), [("deferred", "")])
+        self.assertEqual(self._request()["terminalId"], "term_2")
+
     def test_two_asks_at_once_admit_one_request(self):
         """Each ask stops after reading that nothing is waiting, until the other has read it too or a second passed.
         Admission holds the write lock across read and insert, so the second reads the first's request."""

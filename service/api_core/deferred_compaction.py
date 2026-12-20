@@ -65,12 +65,18 @@ def _request_dict(row, control_status: str = "") -> dict:
 
 
 async def admit(db, *, agent_id: str, terminal, command: str) -> tuple[str, bool]:
-    """Admit the request for `terminal` in one write transaction: (request id, created). The same console's active
-    request is returned as it is; one for a console that replaced it is retired first, with its notice."""
+    """Admit the request for `terminal` in one write transaction: (request id, created), or ("", False) when
+    `terminal` is no longer the agent's live console, so a delayed ask from a replaced session admits and retires
+    nothing. The same console's active request is returned as it is; one for a console that replaced it is retired
+    first, with its notice."""
     await db.execute("BEGIN IMMEDIATE")
     try:
-        active = await (await db.execute(_ACTIVE, (agent_id,))).fetchone()
         target = (str(terminal["id"]), str(terminal["session_id"] or ""))
+        live = await _resolve_live_console_terminal(db, agent_id)
+        if not live or (str(live["id"]), str(live["session_id"] or "")) != target:
+            await db.rollback()
+            return "", False
+        active = await (await db.execute(_ACTIVE, (agent_id,))).fetchone()
         if active and (active["terminal_id"], active["session_id"]) == target:
             await db.commit()
             return active["id"], False
@@ -154,15 +160,17 @@ async def withhold_unready(db, control_ids) -> set:
     if not ids:
         return set()
     marks = ", ".join("?" for _ in ids)
+    # Read under the lock, and only controls still pending: the ids came from a read before it, and another claim may
+    # have handed one out since.
     requests = await (await db.execute(
-        f"SELECT * FROM native_compact_requests WHERE state = ? AND control_id IN ({marks})", (QUEUED, *ids))).fetchall()
+        f"SELECT r.* FROM native_compact_requests r JOIN terminal_controls c ON c.id = r.control_id"
+        f" WHERE r.state = ? AND c.status = 'pending' AND r.control_id IN ({marks})", (QUEUED, *ids))).fetchall()
     withheld = set()
     for request in requests:
         outcome, reason, message, _decision, _terminal = await _judge(db, request)
-        if outcome == QUEUE:
+        if outcome == QUEUE or not await _withdraw_control(db, request, message):
             continue
         withheld.add(request["control_id"])
-        await _withdraw_control(db, request, message)
         if outcome == WAIT:
             await db.execute(
                 "UPDATE native_compact_requests SET state = ?, settled_at = NULL, control_id = '' WHERE id = ? AND state = ?",
@@ -177,8 +185,7 @@ async def drop_for_agent(db, agent_id: str, reason: str, message: str) -> int:
     request = await (await db.execute(_ACTIVE, (agent_id,))).fetchone()
     if not request:
         return 0
-    await _retire(db, request, reason, message, notify=reason != SUPERSEDED)
-    return 1
+    return int(await _retire(db, request, reason, message, notify=reason != SUPERSEDED))
 
 
 async def _judge(db, request):
@@ -212,19 +219,24 @@ async def _with_control(db, row) -> dict:
     return _request_dict(row, str(control["status"] or "") if control else "")
 
 
-async def _withdraw_control(db, request, message: str) -> None:
-    """The pending control was never handed out, so it is removed rather than marked; the terminal's audit says so."""
+async def _withdraw_control(db, request, message: str) -> bool:
+    """Remove the request's control if it is still pending, and say whether it was. A control never handed out is
+    removed rather than marked; the terminal's audit says so. One already claimed is the host's, and stays."""
     deleted = await db.execute(
         "DELETE FROM terminal_controls WHERE id = ? AND status = 'pending'", (request["control_id"],))
-    if deleted.rowcount:
-        await _append_terminal_event(db, request["terminal_id"], "agent_console_input_withdrawn", json.dumps(
-            {"controlId": request["control_id"], "requestId": request["id"], "reason": message}))
+    if not deleted.rowcount:
+        return False
+    await _append_terminal_event(db, request["terminal_id"], "agent_console_input_withdrawn", json.dumps(
+        {"controlId": request["control_id"], "requestId": request["id"], "reason": message}))
+    return True
 
 
-async def _retire(db, request, reason: str, message: str, *, notify: bool = True) -> None:
-    if request["state"] == QUEUED:
-        await _withdraw_control(db, request, message)
+async def _retire(db, request, reason: str, message: str, *, notify: bool = True) -> bool:
+    """Drop an active request. A queued one is dropped only if its control was still pending and is now withdrawn."""
+    if request["state"] == QUEUED and not await _withdraw_control(db, request, message):
+        return False
     await _drop(db, request, reason, message, notify=notify)
+    return True
 
 
 async def _drop(db, request, reason: str, message: str, *, notify: bool = True) -> None:

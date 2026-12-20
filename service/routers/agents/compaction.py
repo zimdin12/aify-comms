@@ -21,6 +21,7 @@ from service.api_core import deferred_compaction
 from service.api_core.agent_terminal_ops import _resolve_live_console_terminal
 from service.api_core.compaction import (
     MAX_RECENT_MESSAGES,
+    NOT_THE_LIVE_SESSION,
     NativeCompactTarget,
     decide_native_compact,
     defers_to_idle,
@@ -105,6 +106,10 @@ async def _defer(db, agent_id: str, terminal, command: str) -> dict:
     landed between the status read and the admission would otherwise leave it waiting for the next one. The answer is
     the request read back by its id afterwards, so a publication settling it concurrently is reported as it is."""
     request_id, created = await deferred_compaction.admit(db, agent_id=agent_id, terminal=terminal, command=command)
+    if not request_id:
+        return {"ok": False, "refused": NOT_THE_LIVE_SESSION, "message": (
+            f"{agent_id}'s console was replaced while this request was on its way; nothing was recorded. Ask again "
+            "from the current session if you still want it.")}
     await deferred_compaction.settle(db, agent_id)
     request = await deferred_compaction.read(db, request_id)
     return {
