@@ -17,6 +17,7 @@
               "sessionMode": "resident",
               "wakeMode": "hermes-live",
               "unread": 1,
+              "failedDeliveries": 2,
               "lastSeen": "2026-10-27T08:00:00Z",
               "outbound": {
                 "lastSentAt": "2026-10-27T07:58:00Z",
@@ -56,7 +57,7 @@
         "body": null
       }
     ],
-    "text": "agent-b (reviewer) [working]\n  Runtime: hermes @ pc-1 (resident)\n  Wake mode: hermes-live\n  Unread (inbound): 1\n  Last seen (registration liveness, not output): 2026-10-27T08:00:00Z\n  Last read (inbound): \"Re: 'plan' Restart agent-c\" from agent-a (read at 2026-10-27T07:00:00Z)\n  Last produced (OUTBOUND): sent 2026-10-27T07:58:00Z; completed a run 2026-10-27T07:59:00Z\n  Active run: run_1 [running]\n    Subject: \"Review the 'port'\"\n  Queued runs: 2",
+    "text": "agent-b (reviewer) [working]\n  Runtime: hermes @ pc-1 (resident)\n  Wake mode: hermes-live\n  Unread (inbound): 1\n  Failed deliveries: 2\n  Last seen (registration liveness, not output): 2026-10-27T08:00:00Z\n  Last read (inbound): \"Re: 'plan' Restart agent-c\" from agent-a (read at 2026-10-27T07:00:00Z)\n  Last produced (OUTBOUND): sent 2026-10-27T07:58:00Z; completed a run 2026-10-27T07:59:00Z\n  Active run: run_1 [running]\n    Subject: \"Review the 'port'\"\n  Queued runs: 2",
     "isError": false
   },
   {

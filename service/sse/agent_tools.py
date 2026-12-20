@@ -65,7 +65,9 @@ async def comms_agents(ctx: Context):
         you = " (you)" if aid == me else ""
         lines.append(
             f"- {aid}{you} ({info.get('role')}){status} -- \"{info.get('name', aid)}\" | {runtime_summary(info)} "
-            f"| wake: {wake_mode_summary(info)} | unread: {info.get('unread') or 0} | last seen: {info.get('lastSeen', '?')}"
+            f"| wake: {wake_mode_summary(info)} | unread: {info.get('unread') or 0}"
+            + (f" | failed deliveries: {info['failedDeliveries']}" if info.get('failedDeliveries') else '')
+            + f" | last seen: {info.get('lastSeen', '?')}"
             f"{_description_preview(info)}"
         )
     return "Address an agent by the id at the start of its line.\n" + "\n".join(lines)
@@ -89,7 +91,8 @@ async def comms_agent_info(agentId: str):
         f"  Runtime: {runtime_summary(info)}\n"
         f"  Wake mode: {wake_mode_summary(info)}\n"
         f"  Unread (inbound): {info.get('unread')}\n"
-        f"  Last seen (registration liveness, not output): {info.get('lastSeen')}\n"
+        + (f"  Failed deliveries: {info['failedDeliveries']}\n" if info.get('failedDeliveries') else '')
+        + f"  Last seen (registration liveness, not output): {info.get('lastSeen')}\n"
         f"  Last read (inbound): {last_read}\n"
         f"  {format_outbound_activity(info)}" + (f"\n{dispatch}" if dispatch else "")
     )

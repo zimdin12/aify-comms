@@ -47,7 +47,7 @@ export function registerInboxTools(server, z) {
     "Read your inbox: UNREAD messages by default, 20 at a time. Viewing MARKS MESSAGES READ, mode=headers included; pass peek=true to leave them unread. messageId fetches one message.",
     {
       agentId: z.string().describe("Your agent ID"),
-      filter: z.enum(["unread", "read", "all"]).optional().describe("Which messages (default: unread)"),
+      filter: z.enum(["unread", "read", "failed", "all"]).optional().describe("Default unread"),
       fromAgent: z.string().optional().describe("Filter by sender agent ID"),
       fromRole: z.string().optional().describe("Filter by sender role"),
       type: z.string().optional().describe("Filter by message type"),
@@ -72,14 +72,15 @@ export function registerInboxTools(server, z) {
       // value counts and `peek=false` would read as peek. Omitting is the only way to say no.
       if (peek) params.set("peek", "1");
       const r = await httpCall("GET", `/messages/inbox/${agentId}?${params}`);
+      const failures = r.failedTotal ? `\nFailed deliveries: ${r.failedTotal} (filter=failed).` : '';
       if (!r.messages.length) {
-        return { content: [{ type: "text", text: messageId ? `Message ${messageId} not found in inbox.` : "Inbox empty." }] };
+        return { content: [{ type: "text", text: messageId ? `Message ${messageId} not found in inbox.` : "Inbox empty." + failures }] };
       }
       const formatter = inboxMode === "headers" ? formatInboxHeaders : formatInboxMessage;
       const lines = r.messages.map((m) => formatter(m, null));
       const trunc = r.total > r.showing ? `\n\n(Showing ${r.showing} of ${r.total}, newest first. Use limit param for more.)` : "";
       return {
-        content: [{ type: "text", text: `${SAFETY_HEADER}\n\n${r.total} message(s):\n\n${lines.join("\n\n")}${trunc}` }],
+        content: [{ type: "text", text: `${SAFETY_HEADER}\n\n${r.total} message(s):${failures}\n\n${lines.join("\n\n")}${trunc}` }],
       };
     }
   );

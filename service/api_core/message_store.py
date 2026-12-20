@@ -44,6 +44,17 @@ async def _delete_messages_by_ids(db, message_ids: list[str], *, chunk_size: int
     return deleted
 
 
+async def _get_failed_count_map(db, agent_ids: list[str]) -> dict[str, int]:
+    if not agent_ids:
+        return {}
+    marks = ','.join('?' for _ in agent_ids)
+    cursor = await db.execute(
+        f'SELECT agent_id, COUNT(*) FROM failed_deliveries WHERE agent_id IN ({marks}) GROUP BY agent_id',
+        tuple(agent_ids),
+    )
+    return dict(await cursor.fetchall())
+
+
 async def _get_unread_count_map(db, agent_ids: list[str]) -> dict[str, int]:
     if not agent_ids:
         return {}
@@ -54,6 +65,7 @@ async def _get_unread_count_map(db, agent_ids: list[str]) -> dict[str, int]:
         FROM messages m
         LEFT JOIN read_receipts rr ON m.id = rr.message_id AND rr.agent_id = m.to_agent
         WHERE m.to_agent IN ({placeholders}) AND rr.message_id IS NULL
+          AND m.id NOT IN (SELECT message_id FROM failed_deliveries)
         GROUP BY m.to_agent
         """,
         tuple(agent_ids),

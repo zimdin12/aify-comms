@@ -170,6 +170,7 @@
     "enums": {
       "filter": [
         "all",
+        "failed",
         "read",
         "unread"
       ],

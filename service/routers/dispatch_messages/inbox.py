@@ -27,6 +27,7 @@ from typing import Optional
 from fastapi import HTTPException, Query, Request
 
 from service.api_core.inbox_read_receipts import _settle_inbox_read
+from service.api_core.message_store import _get_failed_count_map, _get_unread_count_map
 from service.api_core.message_view import _registered_senders, _serialize_message
 from service.api_core.queued_for_channel import (
     UNREAD_IDS,
@@ -48,7 +49,7 @@ router = domain_router()
 @router.get("/messages/inbox/{agent_id}")
 async def get_inbox(
     agent_id: str, request: Request,
-    filter: str = Query("unread", pattern="^(unread|read|all)$"),
+    filter: str = Query("unread", pattern="^(unread|read|failed|all)$"),
     fromAgent: Optional[str] = None, fromRole: Optional[str] = None,
     type: Optional[str] = None, limit: int = Query(200, ge=1, le=1000),
     offset: int = Query(0, ge=0),
@@ -93,8 +94,15 @@ async def get_inbox(
                 select_clause = "SELECT m.*, NULL as read_at"
                 source = """FROM messages m
                           LEFT JOIN read_receipts r ON m.id = r.message_id AND r.agent_id = ?
-                          WHERE m.to_agent = ? AND r.message_id IS NULL"""
-                params = [agent_id, agent_id]
+                          WHERE m.to_agent = ? AND r.message_id IS NULL
+                            AND m.id NOT IN (SELECT message_id FROM failed_deliveries WHERE agent_id = ?)"""
+                params = [agent_id, agent_id, agent_id]
+            elif filter == 'failed':
+                select_clause = 'SELECT m.*, r.read_at'
+                source = '''FROM failed_deliveries f JOIN messages m ON m.id = f.message_id
+                            LEFT JOIN read_receipts r ON r.message_id = m.id AND r.agent_id = f.agent_id
+                            WHERE f.agent_id = ?'''
+                params = [agent_id]
             elif filter == "read":
                 select_clause = "SELECT m.*, r.read_at"
                 source = """FROM messages m
@@ -195,14 +203,10 @@ async def get_inbox(
         if unread_is_already_total:
             unread_total = total
         else:
-            unread_cursor = await db.execute(
-                "SELECT COUNT(*) FROM messages m "
-                "LEFT JOIN read_receipts r ON m.id = r.message_id AND r.agent_id = ? "
-                "WHERE m.to_agent = ? AND r.message_id IS NULL",
-                (agent_id, agent_id),
-            )
-            unread_total = (await unread_cursor.fetchone())[0]
+            unread_total = (await _get_unread_count_map(db, [agent_id])).get(agent_id, 0)
+        failed_total = (await _get_failed_count_map(db, [agent_id])).get(agent_id, 0)
         answer = {
+            "failedTotal": failed_total,
             "total": total,
             "showing": len(messages),
             "unreadTotal": unread_total,

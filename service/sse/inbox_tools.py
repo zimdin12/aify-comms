@@ -54,7 +54,7 @@ def _full_view(m: dict) -> str:
 
 async def comms_inbox(
     ctx: Context,
-    filter: Literal["unread", "read", "all"] | None = Field(default=None, description="Which messages (default: unread)"),
+    filter: Literal["unread", "read", "failed", "all"] | None = Field(default=None, description="Default unread"),
     fromAgent: str | None = Field(default=None, description="Filter by sender agent ID"),
     fromRole: str | None = Field(default=None, description="Filter by sender role"),
     type: str | None = Field(default=None, description="Filter by message type"),
@@ -74,12 +74,13 @@ async def comms_inbox(
         params["peek"] = "1"
     r = await call("GET", f"/messages/inbox/{me}?{urlencode(params)}")
     messages = r.get("messages") or []
+    failures = f"\nFailed deliveries: {r['failedTotal']} (filter=failed)." if r.get('failedTotal') else ''
     if not messages:
-        return f"Message {messageId} not found in inbox." if messageId else "Inbox empty."
+        return f"Message {messageId} not found in inbox." if messageId else "Inbox empty." + failures
     render = _headers_view if view == "headers" else _full_view
     trunc = (f"\n\n(Showing {r.get('showing')} of {r.get('total')}, newest first. Use limit param for more.)"
              if (r.get("total") or 0) > (r.get("showing") or 0) else "")
-    return f"{SAFETY_HEADER}\n\n{r.get('total')} message(s):\n\n" + "\n\n".join(render(m) for m in messages) + trunc
+    return f"{SAFETY_HEADER}\n\n{r.get('total')} message(s):{failures}\n\n" + "\n\n".join(render(m) for m in messages) + trunc
 
 
 async def comms_unsend(ctx: Context, messageId: str = Field(description="The message ID to delete")):

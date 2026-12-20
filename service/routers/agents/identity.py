@@ -27,7 +27,7 @@ logger = logging.getLogger("aify_comms.routers.agents.identity")
 # missing one does not fail import -- FastAPI demotes the body to a query parameter and
 # the endpoint 422s at request time. The route annotation gate caught 17 of these here.
 
-from service.api_core.message_store import _get_unread_count_map
+from service.api_core.message_store import _get_failed_count_map, _get_unread_count_map
 from service.db_errors import _is_lock_error
 from service.api_core.outbound_activity import _get_outbound_activity_map
 from service.api_core.agent_sessions import _agent_tombstone
@@ -91,6 +91,7 @@ async def list_agents(request: Request):
         agents = await cursor.fetchall()
         agent_ids = [row["id"] for row in agents]
         unread_map = await _get_unread_count_map(db, agent_ids)
+        failed_map = await _get_failed_count_map(db, agent_ids)
         dispatch_map = await _get_dispatch_state_map(db, agent_ids)
         # Roster: cheap half only — see include_runs.
         outbound_map = await _get_outbound_activity_map(db, agent_ids, include_runs=False)
@@ -100,6 +101,7 @@ async def list_agents(request: Request):
             aid = row["id"]
             entry = _live_state_get(aid) or {}
             payload = _agent_record_to_dict(row, served_word(entry), unread_map.get(aid, 0), dispatch_map.get(aid), live_reason=entry.get("reason"), outbound=outbound_map.get(aid))
+            payload['failedDeliveries'] = failed_map.get(aid, 0)
             payload["definition"] = definition_of(row, definitions.get(aid))
             payload["runsWith"] = runs_with(row, definitions.get(aid))
             result[aid] = payload
@@ -136,6 +138,7 @@ async def get_agent(agent_id: str, request: Request):
         outbound_map = await _get_outbound_activity_map(db, [agent_id])
         entry = _live_state_get(agent_id) or {}
         payload = _agent_record_to_dict(row, served_word(entry), unread_map.get(agent_id, 0), dispatch_map.get(agent_id), live_reason=entry.get("reason"), outbound=outbound_map.get(agent_id))
+        payload['failedDeliveries'] = (await _get_failed_count_map(db, [agent_id])).get(agent_id, 0)
         definition_row = (await definition_rows(db, [agent_id])).get(agent_id)
         payload["definition"] = definition_of(row, definition_row)
         payload["runsWith"] = runs_with(row, definition_row)

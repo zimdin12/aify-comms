@@ -3,7 +3,9 @@ SQLite database layer for aify-comms v2.
 Single database file replaces all JSON file storage.
 """
 import json
+import logging
 import aiosqlite
+from service.inbox_delivery import install_delivery_receipts
 from pathlib import Path
 
 from service.change_feed import CHANGE_FEED
@@ -611,7 +613,9 @@ async def init_db(db_path: Path = None):
         await _drop_retired_tables(db)
         await _backfill_native_managed_capability(db)
         await _reconcile_terminal_controls(db)
+        repaired = await install_delivery_receipts(db)
         await db.commit()
+        logging.getLogger(__name__).info('Completion receipts: backfilled %d', repaired)
 
 async def _open_connection(path, busy_timeout_ms: int) -> aiosqlite.Connection:
     db = await aiosqlite.connect(path)

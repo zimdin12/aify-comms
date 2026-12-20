@@ -54,7 +54,7 @@ export function registerAgentReportingTools(server, z) {
       const lines = entries.map(([id, info]) => {
         const status = info.status ? ` [${info.status}]` : "";
         const you = id === self ? " (you)" : "";
-        return `- ${id}${you} (${info.role})${status} -- "${info.name}" | ${runtimeSummary(info)} | wake: ${wakeModeSummary(info)} | unread: ${info.unread || 0} | last seen: ${info.lastSeen}${describeLine(info)}`;
+        return `- ${id}${you} (${info.role})${status} -- "${info.name}" | ${runtimeSummary(info)} | wake: ${wakeModeSummary(info)} | unread: ${info.unread || 0}${info.failedDeliveries ? ` | failed deliveries: ${info.failedDeliveries}` : ''} | last seen: ${info.lastSeen}${describeLine(info)}`;
       });
       return { content: [{ type: "text", text: `Address an agent by the id at the start of its line.\n${lines.join("\n")}` }] };
     }
@@ -94,6 +94,7 @@ export function registerAgentReportingTools(server, z) {
           // 2026-08-10 outage while a reply sat undelivered, and a manager read them as evidence
           // the lane was dead — three times. "Unread: 0" is about what this agent has not READ.
           `  Unread (inbound): ${info.unread}\n` +
+          (info.failedDeliveries ? `  Failed deliveries: ${info.failedDeliveries}\n` : '') +
           `  Last seen (registration liveness, not output): ${info.lastSeen}\n` +
           `  Last read (inbound): ${lastRead}\n` +
           // OUTBOUND — the question everyone was actually asking, and the one nothing answered.
