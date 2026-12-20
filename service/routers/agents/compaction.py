@@ -5,7 +5,7 @@ HTTP only. What is allowed, which command, and what a handoff brief says are dec
 
   POST /agents/{id}/compact/native        type the runtime's compaction command into the live console; an agent
                                           asking for itself mid-turn is recorded and typed at its next idle prompt
-  GET  /agents/{id}/compact/native        that request's state: deferred, queued, confirmed or dropped
+  GET  /agents/{id}/compact/native        that request's state: deferred, queued, written, dropped or unknown
   GET  /agents/{id}/compact/handoff-brief the first message for a handoff's fresh session
 
 The handoff itself is still a spawn request its caller posts (`comms_compact`, the dashboard's
@@ -20,7 +20,9 @@ from fastapi import HTTPException, Query, Request
 from service.api_core import deferred_compaction
 from service.api_core.agent_terminal_ops import _resolve_live_console_terminal
 from service.api_core.compaction import (
+    HOST_CANNOT_GUARD,
     MAX_RECENT_MESSAGES,
+    NO_LIFETIME,
     NOT_THE_LIVE_SESSION,
     NativeCompactTarget,
     decide_native_compact,
@@ -101,15 +103,22 @@ async def post_agent_native_compact(agent_id: str, req: AgentNativeCompactReques
         await db.close()
 
 
+_DEFER_REFUSALS = {
+    NOT_THE_LIVE_SESSION: "the console was replaced while this request was on its way; ask again from the current session",
+    HOST_CANNOT_GUARD: ("its host's aify-env does not check that the agent is idle as it types, so the command could "
+                        "land in a newer turn; compact it from another agent once it is idle"),
+    NO_LIFETIME: "no single running process of the agent is published beside its console, so the write cannot name it",
+}
+
+
 async def _defer(db, agent_id: str, terminal, command: str) -> dict:
     """Admit the agent's request to compact itself at its next idle prompt, then settle it once: a publication that
     landed between the status read and the admission would otherwise leave it waiting for the next one. The answer is
     the request read back by its id afterwards, so a publication settling it concurrently is reported as it is."""
-    request_id, created = await deferred_compaction.admit(db, agent_id=agent_id, terminal=terminal, command=command)
-    if not request_id:
-        return {"ok": False, "refused": NOT_THE_LIVE_SESSION, "message": (
-            f"{agent_id}'s console was replaced while this request was on its way; nothing was recorded. Ask again "
-            "from the current session if you still want it.")}
+    request_id, created, refusal = await deferred_compaction.admit(
+        db, agent_id=agent_id, terminal=terminal, command=command)
+    if refusal:
+        return {"ok": False, "refused": refusal, "message": f"{_DEFER_REFUSALS[refusal]}; nothing was recorded."}
     await deferred_compaction.settle(db, agent_id)
     request = await deferred_compaction.read(db, request_id)
     return {
@@ -132,7 +141,7 @@ async def _defer(db, agent_id: str, terminal, command: str) -> dict:
 
 @router.get("/agents/{agent_id}/compact/native")
 async def get_agent_native_compact(agent_id: str):
-    """The agent's newest native compaction request: deferred, queued, confirmed or dropped. A read: it settles
+    """The agent's newest native compaction request: deferred, queued, written, dropped or unknown. A read: it settles
     nothing, so a request is only ever typed on a state change."""
     db = await get_db()
     try:

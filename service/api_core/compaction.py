@@ -154,30 +154,50 @@ QUEUE, WAIT, DROP = "queue", "wait", "drop"
 #: The console it was recorded against is gone, or another one is live.
 STOPPED = "stopped"
 REPLACED = "replaced"
+#: The console's host never declared guarded input, so nothing can check the agent is idle as the bytes are written.
+HOST_CANNOT_GUARD = "host-cannot-guard"
+#: No single running lifetime could be read beside the console when the agent asked.
+NO_LIFETIME = "no-lifetime"
+#: The host found the agent not idle; the same published state is not tried again.
+UNCHANGED_SINCE_REFUSAL = "unchanged-since-refusal"
 
 
 @dataclass(frozen=True)
 class DeferredCompactState:
-    """The facts on a state change, against the console and session the request was recorded for."""
+    """The facts on a state change, against the console, session and lifetime the request was admitted for."""
 
     recorded_terminal_id: str
     recorded_session_id: str
     live_terminal_id: str
     live_session_id: str
     status: str
+    stop_owed: bool  # a stop for the recorded console is pending or claimed
+    host_guards: bool  # the console's host declared guarded input on its last claim
+    recorded_lifetime: str
+    live_lifetime: str | None  # the one lifetime published now; None when it runs nowhere
+    lifetime_known: bool  # False when no fresh state, or more than one lifetime, says which
+    unchanged_since_refusal: bool  # the host refused it as not idle and nothing it publishes has changed since
 
 
 def settle_deferred_compact(state: DeferredCompactState, decision: NativeCompactDecision) -> tuple[str, str, str]:
     """(QUEUE | WAIT | DROP, reason code, message). `decision` is today's check on the same live facts.
 
-    Only the exact console and session that were live when the agent asked may be typed into. A newer turn, or a
-    prompt on screen, waits for the next state change. A stopped or replaced agent drops the request: its new
-    session did not ask.
+    Only the exact console, session and lifetime that were live when the agent asked may be typed into. A newer turn,
+    or a prompt on screen, waits for the next state change. A stopped or replaced agent drops the request: its new
+    session did not ask. A stop asked for that console wins before the status says so.
     """
     if not state.live_terminal_id:
         return DROP, STOPPED, "the agent's console ended before it went idle"
     if (state.live_terminal_id, state.live_session_id) != (state.recorded_terminal_id, state.recorded_session_id):
         return DROP, REPLACED, "another console or session replaced the one that asked"
+    if state.stop_owed:
+        return DROP, STOPPED, "a stop was asked for its console before it went idle"
+    if not state.host_guards:
+        return DROP, HOST_CANNOT_GUARD, "its host no longer declares guarded input, so nothing can check it is idle"
+    if state.lifetime_known and state.live_lifetime != state.recorded_lifetime:
+        return DROP, STOPPED, "the process that asked ended before it went idle"
+    if state.unchanged_since_refusal:
+        return WAIT, UNCHANGED_SINCE_REFUSAL, "its host found it not idle; waiting for a change it publishes"
     if decision.allowed:
         return QUEUE, "", ""
     if decision.refused in (MID_TURN, PROMPT_ON_SCREEN):
@@ -189,6 +209,28 @@ def settle_deferred_compact(state: DeferredCompactState, decision: NativeCompact
         # aify-env may report the stop before the console row ends. Failing closed: a later console is not this one.
         return DROP, STOPPED, f"the agent became {status} before it went idle"
     return WAIT, decision.refused, decision.message
+
+
+#: What a guarded write's report can say besides QUEUE/WAIT/DROP.
+WRITTEN, UNKNOWN = "written", "unknown"
+#: What the host's structured refusal of a guarded write proves: not written. Each code it may send, and what follows.
+GUARD_REFUSALS = {
+    "not-idle": (WAIT, "not-idle", "its host found it not idle when it came to type"),
+    "lifetime-ended": (DROP, STOPPED, "its host no longer runs the process that asked"),
+    "guard-invalid": (DROP, "guard-invalid", "its host could not read the guard it was sent"),
+    "write-refused": (DROP, "write-refused", "its host refused to write to the console"),
+}
+
+
+def settle_guard_report(status: str, refusal_code: str) -> tuple[str, str, str]:
+    """(WRITTEN | WAIT | DROP | UNKNOWN, reason, message) for the host's report on a guarded write. Only `completed` says
+    it was written, and only a refusal with a code above says it was not. Any other report leaves it unknown, and an
+    unknown write is never typed again."""
+    if status == "completed":
+        return WRITTEN, "", ""
+    if status == "refused" and refusal_code in GUARD_REFUSALS:
+        return GUARD_REFUSALS[refusal_code]
+    return UNKNOWN, "unknown", "its host could not say whether the command was typed"
 
 
 def recent_messages_count(value) -> int:

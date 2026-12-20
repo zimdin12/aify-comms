@@ -136,6 +136,8 @@ ENVIRONMENT_MIGRATIONS = {
     "launcher_registry_fingerprint":
         "ALTER TABLE environments ADD COLUMN launcher_registry_fingerprint TEXT DEFAULT ''",
     "lifecycle_claim": "ALTER TABLE environments ADD COLUMN lifecycle_claim TEXT",
+    # #74: the guarded-input versions the environment's host declared on its last terminal-control claim.
+    "input_guard_claim": "ALTER TABLE environments ADD COLUMN input_guard_claim TEXT",
 }
 
 AGENT_SESSION_MIGRATIONS = {

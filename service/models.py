@@ -606,10 +606,19 @@ class TerminalControlClaim(BaseModel):
     environmentId: str
     bridgeId: str
     waitMs: Optional[int] = 0  # long-poll budget (0 = legacy immediate return)
+    # #74: the guard versions this host checks before it writes a `guarded-input` control. Absent: none, and no such
+    # control is handed to it.
+    inputGuards: Optional[list[int]] = None
+
+
+class TerminalControlRefusal(BaseModel):
+    """Why a host proved it did not run a control, as a code a caller can act on (#74's guarded input)."""
+    code: str
 
 
 class TerminalControlUpdate(BaseModel):
     status: str
+    refusal: Optional[TerminalControlRefusal] = None
     terminalStatus: Optional[str] = None
     output: Optional[str] = None
     error: Optional[str] = None
@@ -647,6 +656,9 @@ class TerminalOutputRequest(BaseModel):
     bridgeId: Optional[str] = None
     output: Optional[str] = None
     status: Optional[str] = None
+    #: The host's screen observation. Never stored and never a status; only `inputReady: true`, sent once when its
+    #: prompt becomes ready for input, is read (#74), and it only re-offers a deferred guarded write.
+    activity: Optional[dict[str, Any]] = None
     #: How the process ended, reported once on the exit POST. Optional because only the exit call
     #: carries them and every streaming output POST leaves them unset -- and because a bridge older
     #: than this field must keep working, which is what `None` means here: not told.

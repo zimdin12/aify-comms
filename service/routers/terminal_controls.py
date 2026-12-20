@@ -23,7 +23,9 @@ from fastapi import HTTPException, Request
 
 from service import longpoll
 from service.api_core.claim_emptiness import terminal_controls_is_empty
+from service.api_core import deferred_compaction
 from service.api_core.events import _append_terminal_event
+from service.api_core.guarded_input import GUARDED_INPUT
 from service.api_core.host_proof import judge_host_proof, presented_proof
 from service.api_core.records import _terminal_session_to_dict
 from service.api_core.routing import domain_router
@@ -79,6 +81,8 @@ async def update_terminal_control(control_id: str, req: TerminalControlUpdate, r
     problem = neutral_report_problem(req, status)
     if problem:
         raise HTTPException(400, problem)
+    if req.refusal is not None and status != "refused":
+        raise HTTPException(400, f'A "{status}" terminal control report cannot carry a refusal')
     neutral = status in TERMINAL_NEUTRAL_OUTCOMES
     db = await get_db()
     try:
@@ -102,6 +106,11 @@ async def update_terminal_control(control_id: str, req: TerminalControlUpdate, r
         terminal = await (await db.execute("SELECT * FROM terminal_sessions WHERE id = ?", (control["terminal_id"],))).fetchone()
         if not terminal:
             raise HTTPException(404, f'Terminal "{control["terminal_id"]}" not found')
+        # #74: a guarded write is reported once, by the claim that took it. A second or stale report writes nothing.
+        guarded = control["action"] == GUARDED_INPUT
+        if guarded and control["status"] != "claimed":
+            raise HTTPException(409, f'Terminal control "{control_id}" is {control["status"]}, not claimed; its report '
+                                     'is already recorded or it was never handed out')
         now = _now()
         await db.execute(
             """
@@ -121,6 +130,8 @@ async def update_terminal_control(control_id: str, req: TerminalControlUpdate, r
                 "UPDATE terminal_sessions SET process_id = ? WHERE id = ?",
                 (report_pid, terminal["id"]),
             )
+        if guarded:
+            await deferred_compaction.settle_report(db, control_id, status, req.refusal.code if req.refusal else "")
         # A neutral report writes the control row above and the event below, and nothing about the terminal.
         terminal_status = "" if neutral else await _apply_terminal_status_from_control(
             db, req, control, terminal, status, now)

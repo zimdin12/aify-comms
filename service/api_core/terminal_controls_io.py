@@ -19,6 +19,7 @@ from fastapi import HTTPException
 import json
 from typing import Any, Optional
 
+from service.api_core.guarded_input import GUARDED_INPUT, declares_guard, guard_observation, record_guard_claim
 from service.api_core.host_proof import judge_host_proof, presented_proof
 from service.api_core.runtime import _normalize_session_mode
 from service.api_core.events import _append_terminal_event
@@ -47,7 +48,9 @@ def _terminal_control_to_dict(
         "environmentId": row["environment_id"],
         "bridgeId": row["bridge_id"] or "",
         "action": row["action"],
-        "body": row["body"] or "",
+        # A guarded write's body is its text and guard, sent as the object the host checks (#74); every other body
+        # is the bytes as stored.
+        "body": _json_loads_or(row["body"], {}) if row["action"] == GUARDED_INPUT else (row["body"] or ""),
         "cols": int(row["cols"] or 0),
         "rows": int(row["rows"] or 0),
         "status": row["status"] or "",
@@ -73,17 +76,22 @@ def _terminal_control_to_dict(
     }
 
 async def _claim_terminal_controls_once(req: TerminalControlClaim, request=None):
+    # Lazy: the compaction requests import the console helpers this module's importers also load.
+    from service.api_core.deferred_compaction import resolve_unguarded, unguarded_waiting, withhold_unready
+
     db = await get_db(busy_timeout_ms=SQLITE_CLAIM_BUSY_TIMEOUT_MS)
     try:
         # THE MACHINE'S OWN HOST, beyond the bridge id `GET /environments` hands any key holder (triage of
         # the external review of 0.8.4). An unknown environment claims nothing, as before.
         env_row = await (await db.execute(
-            "SELECT machine_id FROM environments WHERE id = ?", (req.environmentId,))).fetchone()
+            "SELECT id, machine_id, input_guard_claim FROM environments WHERE id = ?", (req.environmentId,))).fetchone()
         if env_row:
             proof = await judge_host_proof(db, [env_row["machine_id"] or ""], presented_proof(request))
             if proof.refusal:
                 raise HTTPException(403, proof.refusal)
         now = _now()
+        # #74: a `guarded-input` control goes only to a claim that declared its guard; to any other it does not exist.
+        guards = declares_guard(req.inputGuards)
         cursor = await db.execute(
             """
             SELECT *
@@ -91,13 +99,19 @@ async def _claim_terminal_controls_once(req: TerminalControlClaim, request=None)
             WHERE environment_id = ?
               AND COALESCE(bridge_id, '') = ?
               AND status = 'pending'
+              AND (action != ? OR ?)
             ORDER BY requested_at ASC, id ASC
             LIMIT 20
             """,
-            (req.environmentId, req.bridgeId),
+            (req.environmentId, req.bridgeId, GUARDED_INPUT, int(guards)),
         )
         controls = await cursor.fetchall()
-        if controls:
+        # What it declared is kept, and a host that stopped declaring it strands nothing: both are writes, taken
+        # under the lock only when there is one to make, so an unchanged empty poll still writes nothing.
+        guard_claim_moved = bool(env_row) and env_row["input_guard_claim"] != guard_observation(
+            env_row, req.bridgeId, req.inputGuards)
+        stranded = not guards and await unguarded_waiting(db, req.environmentId, req.bridgeId)
+        if controls or guard_claim_moved or stranded:
             # JUDGED AGAIN UNDER THE WRITE LOCK it claims with (review of f97f08da). The check above ran with no
             # lock, so a heartbeat could enroll the machine between it and this write, and a proofless claim
             # landed after the machine had a proof. Taken only when there is something to claim: every host
@@ -106,15 +120,16 @@ async def _claim_terminal_controls_once(req: TerminalControlClaim, request=None)
             # The machine is read again too: a heartbeat fills an empty machine id and enrolls it in one
             # transaction, so the id read before the lock may be stale.
             locked_env = await (await db.execute(
-                "SELECT machine_id FROM environments WHERE id = ?", (req.environmentId,))).fetchone()
+                "SELECT id, machine_id, input_guard_claim FROM environments WHERE id = ?", (req.environmentId,))).fetchone()
             if locked_env:
                 proof = await judge_host_proof(db, [locked_env["machine_id"] or ""], presented_proof(request))
                 if proof.refusal:
                     raise HTTPException(403, proof.refusal)
+                await record_guard_claim(db, locked_env, req.bridgeId, req.inputGuards)
             # #74: a compaction an agent asked for itself is handed out only while it is still at that console's idle
             # prompt; one that is not is withdrawn here, under this lock, and waits for its next state change.
-            from service.api_core.deferred_compaction import withhold_unready
-
+            if not guards:
+                await resolve_unguarded(db, req.environmentId, req.bridgeId)
             withheld = await withhold_unready(db, [row["id"] for row in controls])
             ids = [row["id"] for row in controls if row["id"] not in withheld]
             # ONE STATEMENT, AND IT RETURNS WHAT IT ACTUALLY CLAIMED. `executemany` + a re-SELECT

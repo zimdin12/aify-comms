@@ -286,6 +286,7 @@ CREATE TABLE IF NOT EXISTS environments (
     launcher_version TEXT DEFAULT '',
     launcher_registry_fingerprint TEXT DEFAULT '',
     lifecycle_claim TEXT,
+    input_guard_claim TEXT,
     cwd_roots TEXT DEFAULT '[]',
     runtimes TEXT DEFAULT '[]',
     status TEXT DEFAULT 'online',
@@ -477,7 +478,11 @@ CREATE TABLE IF NOT EXISTS native_compact_requests (
     settled_at TEXT,
     control_id TEXT NOT NULL DEFAULT '',
     reason TEXT NOT NULL DEFAULT '',
-    message TEXT NOT NULL DEFAULT ''
+    message TEXT NOT NULL DEFAULT '',
+    -- The lifetime aify-env published for the agent when it asked, beside that console; the guard names it.
+    lifetime TEXT NOT NULL DEFAULT '',
+    -- What the agent's host published when it refused the write as not idle; the same state is not tried again.
+    refused_on TEXT NOT NULL DEFAULT ''
 );
 CREATE UNIQUE INDEX IF NOT EXISTS idx_native_compact_one_deferred ON native_compact_requests(agent_id)
     WHERE state = 'deferred';

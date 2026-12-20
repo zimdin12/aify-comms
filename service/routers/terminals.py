@@ -29,6 +29,7 @@ from typing import Any, Optional
 from fastapi import HTTPException, Request
 
 
+from service.api_core import deferred_compaction
 from service.api_core.operator_authz import recorded_operator_actor
 from service.api_core.tuning import TERMINAL_EVENTS_KEPT_PER_TERMINAL
 from service.api_core.events import _append_terminal_control, _append_terminal_event
@@ -644,6 +645,8 @@ async def append_terminal_output(terminal_id: str, req: TerminalOutputRequest, r
                 )
             await _record_host_reported_alive(db, terminal)
             await db.commit()
+            if isinstance(req.activity, dict) and req.activity.get("inputReady") is True:
+                await deferred_compaction.settle_ready(db, terminal_id)
             reported = _output_ack(terminal)
             # NO OVERRIDE HERE ANY MORE. This used to re-read `terminal["output_seq"]` so a client
             # never took the 0 the queue would have answered for a real seq. The serialiser now
