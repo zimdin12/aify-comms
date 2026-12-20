@@ -40,6 +40,34 @@ class ChannelNoticeLevels(FastApiTestCase):
         contracts = self.client.get('/api/v1/contracts?category=channel').json()['contracts']
         self.assertCountEqual([c['targetAgentId'] for c in contracts if c['requireReply']], ['named', 'always'])
 
+    def test_completion_and_later_mention_all_leave_the_earlier_quiet_copy_unread(self):
+        self.channel()
+
+        expected_receipts = set()
+
+        def complete(post, targets):
+            self.assertCountEqual([run['targetAgentId'] for run in post['dispatchRuns']], targets)
+            # Bypass claim, which normally writes its own receipts, to isolate completion.
+            receipts = 'SELECT message_id, agent_id FROM read_receipts'
+            with closing(sqlite3.connect(self._db_path)) as db, db:
+                self.assertEqual(set(db.execute(receipts)), expected_receipts)
+                for run in post['dispatchRuns']:
+                    updated = db.execute("UPDATE dispatch_runs SET status='completed' WHERE id=? AND status='queued'",
+                                         (run['runId'],))
+                    self.assertEqual(updated.rowcount, 1)
+                expected_receipts.update((post['messageId'] + '-' + member, member) for member in targets)
+                self.assertEqual(set(db.execute(receipts)), expected_receipts)
+
+        first = self.send(type='request', mention=['named'])
+        complete(first, ['named', 'always'])
+        asyncio.run(init_db(self._db_path))
+        complete(self.send(type='review', mention='all'), ['named', 'always', 'quiet'])
+        for member in ('named', 'always', 'quiet'):
+            inbox = self.client.get(f'/api/v1/messages/inbox/{member}?peek=true').json()
+            expected = [first['messageId'] + '-quiet'] if member == 'quiet' else []
+            self.assertEqual([msg['id'] for msg in inbox['messages']], expected)
+            self.assertEqual((inbox['unreadTotal'], inbox['failedTotal']), (len(expected), 0))
+
     def test_all_selects_everyone_but_never_overrides_silent(self):
         self.channel()
         self.assertEqual(self.send(mention='all', silent=True)['dispatchRuns'], [])
