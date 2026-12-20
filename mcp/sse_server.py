@@ -20,6 +20,7 @@ from service.sse import (
     agent_tools, channel_tools, compact_tools, console_tools, environment_tools, inbox_tools, lifecycle_tools,
     management_tools, run_tools, self_record_tools, send_tools, shared_file_tools, usage_tools,
 )
+from service.sse.empty_optionals import leave_out_empty_optionals
 
 logger = logging.getLogger(__name__)
 
@@ -45,6 +46,8 @@ TOOL_MODULES = (
 )
 for _module in TOOL_MODULES:
     _module.register(mcp_server)
+# A model fills optional fields it has nothing for with "", 0, [] or {}; every tool reads those as left out.
+leave_out_empty_optionals(mcp_server)
 
 
 def setup_mcp_server(app):
