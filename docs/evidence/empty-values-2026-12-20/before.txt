@@ -1,0 +1,42 @@
+tree d6053cb372fe0a59168108ce62e18e3cd83ae2e8 at 5587b382935b30d153f5333f71064f080f617948, this check.mjs copied in
+DIFFERS comms_register.name="" (case "register a resident"): POST /agents body name: undefined -> ""
+DIFFERS comms_register.description="" (case "register a resident"): POST /agents body description: null -> ""
+REFUSED comms_register.sessionMode="" (case "register a resident"): asked nothing instead of POST /agents
+DIFFERS comms_spawn.name="" (case "spawn on the first host that can claim it"): POST /spawn-requests body name: undefined -> ""
+REFUSED comms_spawn.priority="" (case "spawn on the first host that can claim it"): asked nothing instead of GET /environments
+DIFFERS comms_spawn.envVars={} (case "spawn on the first host that can claim it"): POST /spawn-requests body envVars: undefined -> {}
+DIFFERS comms_spawn.forkFrom="" (case "spawn on the first host that can claim it"): asked POST /spawn-requests instead of GET /environments
+REFUSED comms_compact.mode="" (case "handoff to the same id, from the liveliest session"): asked nothing instead of GET /agents
+REFUSED comms_compact.newAgentId="" (case "native"): asked nothing instead of POST /agents/agent-b/compact/native
+REFUSED comms_compact.role="" (case "native"): asked nothing instead of POST /agents/agent-b/compact/native
+REFUSED comms_compact.environmentId="" (case "native"): asked nothing instead of POST /agents/agent-b/compact/native
+REFUSED comms_compact.runtime="" (case "native"): asked nothing instead of POST /agents/agent-b/compact/native
+REFUSED comms_compact.workspace="" (case "native"): asked nothing instead of POST /agents/agent-b/compact/native
+REFUSED comms_compact.instructions="" (case "native"): asked nothing instead of POST /agents/agent-b/compact/native
+REFUSED comms_compact.recentMessages=0 (case "handoff to the same id, from the liveliest session"): asked GET /agents/agent-b/compact/handoff-brief?recentMessages=0&sessionId=s2 instead of GET /agents/agent-b/compact/handoff-brief?sessionId=s2
+REFUSED comms_compact.priority="" (case "handoff to the same id, from the liveliest session"): asked nothing instead of GET /agents
+DIFFERS comms_status.note="" (case "status with a note"): PATCH /agents/agent-a body note: undefined -> ""
+REFUSED comms_send.priority="" (case "a request queued for one, another not started; defaults in the body; the reply note"): asked nothing instead of POST /messages/send
+DIFFERS comms_send.inReplyTo="" (case "a request queued for one, another not started; defaults in the body; the reply note"): POST /messages/send body inReplyTo: undefined -> ""
+DIFFERS comms_send.steer=false (case "a request queued for one, another not started; defaults in the body; the reply note"): POST /messages/send body steer: true -> false
+DIFFERS comms_send.requireReply=false (case "a request queued for one, another not started; defaults in the body; the reply note"): POST /messages/send body requireReply: undefined -> false
+REFUSED comms_channel_send.type="" (case "explicitly mention everyone"): asked nothing instead of POST /channels/review/send
+REFUSED comms_channel_send.priority="" (case "explicitly mention everyone"): asked nothing instead of POST /channels/review/send
+DIFFERS comms_channel_send.steer=false (case "explicitly mention everyone"): POST /channels/review/send body steer: true -> false
+REFUSED comms_channel_send.mention="" (case "explicitly mention everyone"): asked nothing instead of POST /channels/review/send
+DIFFERS comms_contracts.state="" (case "contracts with every filter, ages either side of an hour"): asked nothing instead of GET /contracts?agentId=agent-b&category=channel&fromAgent=agent-a&includeClosed=true&limit=5&state=open
+DIFFERS comms_contracts.category="" (case "contracts with every filter, ages either side of an hour"): asked nothing instead of GET /contracts?agentId=agent-b&category=direct&fromAgent=agent-a&includeClosed=true&limit=5&state=overdue
+DIFFERS comms_contracts.limit=0 (case "contracts with every filter, ages either side of an hour"): asked nothing instead of GET /contracts?agentId=agent-b&category=channel&fromAgent=agent-a&includeClosed=true&limit=25&state=overdue
+DIFFERS comms_console_tail.lines=0 (case "a live console, rebuilt after a restart"): asked nothing instead of GET /agents/agent-b/console?lines=40
+DIFFERS comms_console_input.enter=false (case "type an answer and Enter"): POST /agents/agent-b/console/input body enter: true -> false
+REFUSED comms_inbox.filter="" (case "full view: an external sender, a reply, a fence in the body, no subject, truncated"): asked nothing instead of GET /messages/inbox/agent-a?filter=unread&limit=20&mode=full
+REFUSED comms_inbox.mode="" (case "full view: an external sender, a reply, a fence in the body, no subject, truncated"): asked nothing instead of GET /messages/inbox/agent-a?filter=unread&limit=20&mode=full
+REFUSED comms_search.scope="" (case "search: a message and a file, with what was skipped"): asked nothing instead of GET /messages/search?agentId=agent-b&limit=3&query=port+tools&scope=all
+DIFFERS comms_files.limit=0 (case "files: all"): answered: - notes.md (22B, from: agent-b, t1) -- notes
+DIFFERS comms_channel_create.description="" (case "create with mentions as default"): POST /channels body description: undefined -> ""
+REFUSED comms_channel_create.defaultNotify="" (case "create with mentions as default"): asked nothing instead of POST /channels
+REFUSED comms_channel_join.notify="" (case "owner changes a member's notices"): asked nothing instead of POST /channels/review/join
+DIFFERS comms_clear.agentId="" (case "clear one agent's old inbox"): POST /clear body agentId: undefined -> ""
+DIFFERS comms_clear.olderThanHours=0 (case "clear one agent's old inbox"): POST /clear body olderThanHours: undefined -> 0
+80 filled fields over 34 tools (368 calls); 39 answered or asked differently from the field left out
+exit=1

@@ -1,0 +1,6 @@
+tools/list, the bridge's published tools on 5587b382 against this change (the replay client of each tree):
+tools: 34 on 5587b382, 34 on the branch; only in one: []
+comms_channel_send: removed ['steer']
+comms_console_input: removed ['enter']; added ['typeOnly']; changed ['text']
+comms_send: removed ['steer']; description changed
+Every other tool publishes the same name, description and input schema.
