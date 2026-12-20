@@ -716,6 +716,16 @@ class AgentCompactsItselfWhenItsTurnEnds(FastApiTestCase):
                 self.assertEqual(self._claim(), ["/compact\r"])
                 self.assertEqual(len(self._guarded()), 2)
 
+    def test_an_older_frame_arriving_late_does_not_lower_the_edge_seen(self):
+        """Edge 2 arrives, then edge 1 late, then a refusal judged at edge 1: the host was ready after it refused (edge 2
+        is later), so that readiness is not lost to the reordered older frame."""
+        control_id = self._queued()
+        self._claim()
+        self._frame(2)
+        self._frame(1)
+        self.assertEqual(self._report(control_id, "refused", "not-idle", edge=1).status_code, 200)
+        self.assertEqual(self._claim(), ["/compact\r"])
+
     def test_CONTROL_a_ready_edge_the_refusal_already_judged_does_not_re_arm(self):
         control_id = self._queued()
         self._claim()
