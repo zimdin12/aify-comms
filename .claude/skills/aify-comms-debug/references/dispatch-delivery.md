@@ -56,7 +56,7 @@ curl -X PATCH -H "X-API-Key: $AIFY_API_KEY" -H "Content-Type: application/json" 
   -d '{"status":"cancelled","error":"Bridge died, orphaned run"}'
 ```
 
-A default `comms_send` (steer=true) still steers into or queues behind that run; cancel it first.
+A default `comms_send` (no `queueIfBusy`) still steers into or queues behind that run; cancel it first.
 
 ## `require_reply` run FAILED: "No reply, and nothing is left that could send one"
 
@@ -74,7 +74,7 @@ Console for the provider's own message.
 Intentional: successful deliveries carry no summary so the Runs view stays readable. Failures keep
 theirs.
 
-## A send with `steer=true` stayed unread or queued behind itself
+## A default send stayed unread or queued behind itself
 
 Current behaviour, per target: a live steer-capable active run turns the message into a steer
 control, and the inbox copy is marked read when it completes. Busy but not steer-capable, the

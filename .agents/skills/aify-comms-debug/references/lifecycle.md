@@ -85,7 +85,7 @@ After switching, verify `sessionMode`, native handle, bridge identity, status, a
 | `stopped` | held | Release hold, or Start |
 | queued, no claimant | delivery owner missing | inspect bridge, wrapper/sidecar, capabilities |
 | completed, no linked reply | contract still open | obtain the real threaded result |
-| `steer=false`, work already queued | ordering guard | inspect the existing contract |
+| `queueIfBusy`, work already queued | ordering guard | inspect the existing contract |
 
 Queued, claimed and delivered are not execution proof; see `dispatch-delivery.md`.
 

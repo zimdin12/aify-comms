@@ -64,7 +64,7 @@ const CEILINGS = {
   // a nested `claude` without your identity.
   // 12_720 -> 12_592 -> 12_578 on 2026-09-27 (0.7.5): the tool map lost the three tools the operator
   // removed, and the Compacting section names the native mode in place of the mode="internal" caveat.
-  "aify-comms/SKILL.md": 10_353,  // #55: relaunch recovery, paid for by shorter transport guidance
+  "aify-comms/SKILL.md": 10_310,  // #55: relaunch recovery, paid for by shorter transport guidance; #50 -43
   "aify-comms/references/building-software.md": 3_948,
   // 15_758 -> 15_819 on 2026-09-27 (0.7.5), a raise: the operator asked for native compaction, and
   // the compact bullet now describes two modes and when native is refused instead of one mode and a
@@ -98,7 +98,7 @@ const CEILINGS = {
   "aify-comms-debug/references/codex.md": 5_230,
   "aify-comms-debug/references/dashboard-console.md": 3_865,
   "aify-comms-debug/references/dispatch-bridges.md": 5_764,
-  "aify-comms-debug/references/dispatch-delivery.md": 6_641,
+  "aify-comms-debug/references/dispatch-delivery.md": 6_637,  // #50: steer left the tools, -4
   "aify-comms-debug/references/dispatch-launch.md": 4_943,
   "aify-comms-debug/references/hermes.md": 8_822,
   "aify-comms-debug/references/lifecycle.md": 6_448,  // 0.9.15: Stop is the kill, Hold/Release, Delete session; paid by trims, -1; 0.9.17 launch roots -6
