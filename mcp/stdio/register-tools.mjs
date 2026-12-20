@@ -10,6 +10,7 @@
 // needs to start dispatch after a registration.
 
 import { registerAgentReportingTools } from "./agent-reporting-tools.mjs";
+import { leaveOutEmptyOptionals } from "./empty-optionals.mjs";
 import { registerArtifactTools } from "./artifact-tools.mjs";
 import { registerChannelTools } from "./channel-tools.mjs";
 import { registerCompactTool } from "./compact-tool.mjs";
@@ -25,6 +26,13 @@ import { registerSendTools } from "./send-tools.mjs";
 import { registerUsageTool } from "./usage-tool.mjs";
 
 export function registerAllTools(server, z, { ensureDispatchLoop }) {
+  // A model fills optional fields it has nothing for with "", 0, [] or {}; every tool reads those as left out.
+  leaveOutEmptyOptionals(server);
+  registerEveryTool(server, z, { ensureDispatchLoop });
+}
+
+/** Every tool, as served; registerAllTools adds the empty-value step in front of them. */
+export function registerEveryTool(server, z, { ensureDispatchLoop }) {
   registerRegistrationTool(server, z, { ensureDispatchLoop });
   registerEnvironmentTools(server, z);
   registerUsageTool(server, z);

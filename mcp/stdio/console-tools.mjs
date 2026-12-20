@@ -85,7 +85,7 @@ export async function commsConsoleTailHandler({ agentId, lines }, { httpCall: ca
   }
 }
 
-export async function commsConsoleInputHandler({ agentId, text, enter, from }, { httpCall: call = httpCall } = {}) {
+export async function commsConsoleInputHandler({ agentId, text, typeOnly, from }, { httpCall: call = httpCall } = {}) {
   // NO CALLER IDENTITY, NO CALL -- and say so here rather than letting the server say it.
   //
   // The endpoint requires `from` and 400s without it, then 403s if it is not a REGISTERED
@@ -116,7 +116,7 @@ export async function commsConsoleInputHandler({ agentId, text, enter, from }, {
   try {
     const r = await call("POST", `/agents/${encodeURIComponent(agentId)}/console/input`, {
       text: text || "",
-      enter: enter === undefined ? true : !!enter,
+      enter: typeOnly !== true,
       from: caller,
     });
     if (!r.ok) {
@@ -157,8 +157,8 @@ export function registerConsoleTools(server, z) {
     CONSOLE_INPUT_TOOL_DESCRIPTION,
     {
       agentId: z.string().describe("Agent whose console to send input to"),
-      text: z.string().optional().describe("Text/command to type. Empty string + enter=true sends just Enter."),
-      enter: z.boolean().optional().describe("Append a carriage return. Default true. ATTEMPTS a submit; see the description."),
+      text: z.string().optional().describe("Text/command to type. Leave it out to send just Enter."),
+      typeOnly: z.boolean().optional().describe("true: type without the carriage return. Otherwise it ATTEMPTS a submit; see the description."),
     },
     (args) => commsConsoleInputHandler({ ...args, from: AIFY_AGENT_ID })
   );

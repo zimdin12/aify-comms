@@ -27,7 +27,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
 
-import { registerAllTools } from "../register-tools.mjs";
+import { registerEveryTool } from "../register-tools.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REPO = path.resolve(HERE, "..", "..", "..");
@@ -59,7 +59,7 @@ function stdioDescriptions() {
     tool: (name, description) =>
       found.set(name, typeof description === "string" ? description : ""),
   };
-  registerAllTools(server, z, { ensureDispatchLoop: () => {} });
+  registerEveryTool(server, z, { ensureDispatchLoop: () => {} });
   return found;
 }
 

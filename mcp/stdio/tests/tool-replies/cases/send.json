@@ -138,7 +138,7 @@
     "isError": false
   },
   {
-    "name": "steered into an active run, and typed into a console",
+    "name": "steered into an active run, and typed into a console; a retired steer:false and a false requireReply change nothing",
     "tool": "comms_send",
     "callerArgs": [
       "from"
@@ -194,14 +194,13 @@
           "priority": "normal",
           "inReplyTo": "m0",
           "trigger": true,
-          "steer": false,
+          "steer": true,
           "queueIfBusy": false,
-          "requireReply": false,
           "clientNonce": "<nonce>"
         }
       }
     ],
-    "text": "Sent. Dispatch: agent-b (run_3) steered into active run run_9 (\"Long 'work'\"). This ack reports what was CREATED, not what was delivered -- confirm with comms_run_status(...) before reporting delivery to anyone.\nSent. Typed into the console of agent-d (queued input, not proof the agent read it).",
+    "text": "Sent. Dispatch: agent-b (run_3) steered into active run run_9 (\"Long 'work'\"). This ack reports what was CREATED, not what was delivered -- confirm with comms_run_status(...) before reporting delivery to anyone.\nSent. Typed into the console of agent-d (queued input, not proof the agent read it). The reply arrives as a new message that wakes you; until it does you know nothing about its result, so do not report, predict or redo that work.",
     "isError": false
   },
   {

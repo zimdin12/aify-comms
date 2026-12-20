@@ -56,12 +56,12 @@ async def comms_console_tail(
 async def comms_console_input(
     ctx: Context,
     agentId: str = Field(description="Agent whose console to send input to"),
-    text: str | None = Field(default=None, description="Text/command to type. Empty string + enter=true sends just Enter."),
-    enter: bool | None = Field(default=None, description="Append a carriage return. Default true. ATTEMPTS a submit; see the description."),
+    text: str | None = Field(default=None, description="Text/command to type. Leave it out to send just Enter."),
+    typeOnly: bool | None = Field(default=None, description="true: type without the carriage return. Otherwise it ATTEMPTS a submit; see the description."),
 ):
     try:
         r = await call("POST", f"/agents/{quote(agentId, safe='')}/console/input",
-                       {"text": text or "", "enter": True if enter is None else bool(enter), "from": caller_id(ctx)})
+                       {"text": text or "", "enter": typeOnly is not True, "from": caller_id(ctx)})
     except Exception as error:  # noqa: BLE001
         return tool_error(str(error))
     if not r.get("ok"):

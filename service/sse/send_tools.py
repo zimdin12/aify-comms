@@ -4,7 +4,7 @@ The sender is the request's header, never an argument. The send returns before a
 work, so every reply says what was CREATED and names who was NOT started; an agent that reads a hopeful
 ack reports a delivery that never happened (manager, 2026-08-18).
 
-`queueIfBusy=true` forces steer off: queueing and steering are opposite delivery choices. An unset
+`queueIfBusy=true` turns steering off: queueing and steering are opposite delivery choices. An unset
 optional field is left out of the request, as the JS bridge's JSON leaves out `undefined`.
 """
 
@@ -38,7 +38,7 @@ COMMS_SEND_DESCRIPTION = (
     "Send to one agent (`to`) or a fleet role (`toRole`), never both. `dashboard` stores it for the operator without waking anyone: send there what they asked for, and problems that need a human. "
     "A new message to an offline, stopped or misconfigured target, or one with no live wake path, is saved unwoken; the answer says which. A reply is always stored. An `available` managed agent is cold-started by the send, and a `blocked` one gets it too. A busy target is steered into its active run when it can steer, and gets it next turn when it cannot. "
     'REPLY WITH A TOOL CALL: use type="response" and the original inReplyTo. This closes the run; terminal text does not. Requests, reviews, errors and dashboard asks owe a reply. Leave a response, approval, info or acknowledgement with no new question or work unanswered. Answer input typed into your terminal there. '
-    "Omit requireReply to keep the type default: request, review and error owe a reply, the rest do not. Set requireReply=true to track a reply on the rest. If you set requireReply=false on a request, review or error, the recipient is told no reply is tracked while the Work Loop still tracks one. requireReply never affects waking."
+    "Omit requireReply to keep the type default: request, review and error owe a reply, the rest do not. Set requireReply=true to track a reply on the rest; requireReply=false is the same as leaving it out. requireReply never affects waking."
 )
 
 
@@ -90,7 +90,6 @@ async def comms_send(
     toRole: str | None = Field(default=None, description="Every agent with this role; wakes only running ones"),
     priority: Priority | None = Field(default=None, description="Message priority (default: normal)"),
     inReplyTo: str | None = Field(default=None, description="Message ID this replies to"),
-    steer: bool | None = Field(default=None, description="Default true: a busy target that can steer gets it between tool calls; one that cannot gets it next turn."),
     queueIfBusy: bool | None = Field(default=None, description="true: deliver next turn, behind its current work, even if it could steer."),
     requireReply: bool | None = Field(default=None, description="Leave unset; see the description."),
 ):
@@ -100,9 +99,11 @@ async def comms_send(
     to, toRole = targets.to, targets.to_role
     sender = caller_id(ctx)
     force_queue = queueIfBusy is True
+    # Only true asks for a reply: a model fills an optional boolean it has no use for with false.
+    requireReply = True if requireReply is True else None
     r = await call("POST", "/messages/send", _set(
         from_agent=sender, to=to, toRole=toRole, type=type, subject=subject, body=body, priority=priority or "normal",
-        inReplyTo=inReplyTo, trigger=True, steer=False if force_queue else (True if steer is None else steer),
+        inReplyTo=inReplyTo, trigger=True, steer=not force_queue,
         queueIfBusy=force_queue, requireReply=requireReply, clientNonce=str(uuid.uuid4()),
     ))
     if not r.get("ok"):
@@ -127,7 +128,6 @@ async def comms_channel_send(
     body: str = Field(description="Message content"),
     type: MessageType | None = Field(default=None, description="Message type (default: info)"),
     priority: Priority | None = Field(default=None, description="Message priority (default: normal)"),
-    steer: bool | None = Field(default=None, description="Steer busy members if possible (default true)."),
     queueIfBusy: bool | None = Field(default=None, description="Queue instead of steering."),
     mention: list[str] | Literal['all'] | None = None,
 ):
@@ -138,7 +138,7 @@ async def comms_channel_send(
     r = await call("POST", f"/channels/{quote(channel, safe='')}/send", {
         "from_agent": caller_id(ctx), "channel": channel, "body": body, "type": type or "info", "priority": priority or "normal",
         **({"mention": mention} if mention is not None else {}),
-        "trigger": True, "steer": False if force_queue else (True if steer is None else steer), "queueIfBusy": force_queue,
+        "trigger": True, "steer": not force_queue, "queueIfBusy": force_queue,
     })
     if not r.get("ok"):
         return tool_error(f"{r.get('error') or f'Channel message to #{channel} was not sent.'}{_unavailable(r)}")

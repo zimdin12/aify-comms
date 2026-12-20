@@ -47,14 +47,15 @@ const CEILINGS = {
   comms_channel_leave: 137,
   comms_channel_list: 18,
   comms_channel_read: 94,
-  comms_channel_send: 375,
+  // #50: steer left comms_send and comms_channel_send, and requireReply=false now reads as left out.
+  comms_channel_send: 329,
   // 697 -> 692 in 0.7.5: the whole-hub `all` target is gone; the sentence naming it now says what
   // the three remaining targets reach without an agentId.
   comms_clear: 506,  // #47: both transports publish the same hub-wide warning
   // 1006 -> 881 in 0.7.5: the native mode added and each handoff-only field marked, in fewer
   // characters than the one-working-mode text it replaced.
   comms_compact: 871,
-  comms_console_input: 645,
+  comms_console_input: 641,
   comms_console_tail: 353,
   comms_contracts: 351,
   comms_delete_session: 176,
@@ -70,7 +71,7 @@ const CEILINGS = {
   comms_run_interrupt: 133,
   comms_run_status: 104,
   comms_search: 420,
-  comms_send: 1650,
+  comms_send: 1378,
   comms_share: 255,
   comms_spawn: 644,
   comms_status: 283,

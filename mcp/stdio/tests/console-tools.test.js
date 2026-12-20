@@ -56,8 +56,8 @@ assert.match(COMMS_SEND_TOOL_DESCRIPTION, /omit requireReply/i,
   "normal type defaults should not require a reply override");
 assert.match(COMMS_SEND_TOOL_DESCRIPTION, /set requireReply=true/i,
   "the exceptional opt-in must be explicit");
-assert.match(COMMS_SEND_TOOL_DESCRIPTION, /set requireReply=false/i,
-  "the intentional fire-and-forget override must be explicit");
+assert.match(COMMS_SEND_TOOL_DESCRIPTION, /requireReply=false is the same as leaving it out/i,
+  "a model fills an optional boolean it has no use for with false, so false must read as left out");
 
 // --- comms_console_tail: GET the console endpoint with capped lines ---
 {

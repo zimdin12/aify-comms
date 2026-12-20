@@ -586,7 +586,7 @@
       "targetAgentId": "agent-b",
       "mode": "native",
       "role": "coder",
-      "recentMessages": 0
+      "recentMessages": 3
     },
     "routes": {},
     "requests": [],

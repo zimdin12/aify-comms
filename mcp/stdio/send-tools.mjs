@@ -32,13 +32,13 @@ import { quoteUntrustedSubject } from "./quote-subject.mjs";
 //
 // And "do not send a courtesy acknowledgement" is now "leave it unanswered": a prohibition drags the
 // banned behaviour into context and makes it more available, so the target behaviour is named
-// instead. The requireReply phrasing is load-bearing -- three tests match on "omit requireReply",
-// "set requireReply=true" and "set requireReply=false", because each mode has to be findable.
+// instead. The requireReply phrasing is load-bearing -- tests match on "omit requireReply" and
+// "set requireReply=true", and on false reading as left out: a model fills an unused boolean with false.
 export const COMMS_SEND_TOOL_DESCRIPTION =
   "Send to one agent (`to`) or a fleet role (`toRole`), never both. `dashboard` stores it for the operator without waking anyone: send there what they asked for, and problems that need a human. " +
   "A new message to an offline, stopped or misconfigured target, or one with no live wake path, is saved unwoken; the answer says which. A reply is always stored. An `available` managed agent is cold-started by the send, and a `blocked` one gets it too. A busy target is steered into its active run when it can steer, and gets it next turn when it cannot. " +
   "REPLY WITH A TOOL CALL: use type=\"response\" and the original inReplyTo. This closes the run; terminal text does not. Requests, reviews, errors and dashboard asks owe a reply. Leave a response, approval, info or acknowledgement with no new question or work unanswered. Answer input typed into your terminal there. " +
-  "Omit requireReply to keep the type default: request, review and error owe a reply, the rest do not. Set requireReply=true to track a reply on the rest. If you set requireReply=false on a request, review or error, the recipient is told no reply is tracked while the Work Loop still tracks one. requireReply never affects waking.";
+  "Omit requireReply to keep the type default: request, review and error owe a reply, the rest do not. Set requireReply=true to track a reply on the rest; requireReply=false is the same as leaving it out. requireReply never affects waking.";
 
 export function registerSendTools(server, z) {
 
@@ -56,11 +56,10 @@ export function registerSendTools(server, z) {
       body: z.string().describe("Message content"),
       priority: z.enum(["normal", "high", "urgent"]).optional().describe("Message priority (default: normal)"),
       inReplyTo: z.string().optional().describe("Message ID this replies to"),
-      steer: z.boolean().optional().describe("Default true: a busy target that can steer gets it between tool calls; one that cannot gets it next turn."),
       queueIfBusy: z.boolean().optional().describe("true: deliver next turn, behind its current work, even if it could steer."),
       requireReply: z.boolean().optional().describe("Leave unset; see the description."),
     },
-    async ({ from, to, toRole, type, subject, body, priority, inReplyTo, steer, queueIfBusy, requireReply }) => {
+    async ({ from, to, toRole, type, subject, body, priority, inReplyTo, queueIfBusy, requireReply }) => {
       // Blank is absent; preserve meaningful selector spelling, as the API does.
       to = to?.trim() ? to : undefined;
       toRole = toRole?.trim() ? toRole : undefined;
@@ -72,6 +71,8 @@ export function registerSendTools(server, z) {
       }
       const shouldTrigger = true;
       const forceQueue = queueIfBusy === true;
+      // Only true asks for a reply: a model fills an optional boolean it has no use for with false.
+      requireReply = requireReply === true ? true : undefined;
 
       // -- Remote mode --
       // Stable idempotency key (#240): minted once per logical send so httpCall can retry
@@ -80,7 +81,7 @@ export function registerSendTools(server, z) {
       // send is a new tool call with a fresh nonce.
       const clientNonce = randomUUID();
       const r = await httpCall("POST", "/messages/send", {
-        from_agent: from, to, toRole, type, subject, body, priority: priority || "normal", inReplyTo, trigger: shouldTrigger, steer: forceQueue ? false : (steer ?? true), queueIfBusy: forceQueue, requireReply, clientNonce,
+        from_agent: from, to, toRole, type, subject, body, priority: priority || "normal", inReplyTo, trigger: shouldTrigger, steer: !forceQueue, queueIfBusy: forceQueue, requireReply, clientNonce,
       });
       if (!r.ok) return formatSendRefusal(r);
 
@@ -113,18 +114,17 @@ export function registerSendTools(server, z) {
         .optional()
         .describe("Message type (default: info)"),
       priority: z.enum(["normal", "high", "urgent"]).optional().describe("Message priority (default: normal)"),
-      steer: z.boolean().optional().describe("Steer busy members if possible (default true)."),
       queueIfBusy: z.boolean().optional().describe("Queue instead of steering."),
       mention: z.union([z.array(z.string()), z.literal('all')]).optional(),
     },
-    async ({ channel, from, body, type, priority, steer, queueIfBusy, mention }) => {
+    async ({ channel, from, body, type, priority, queueIfBusy, mention }) => {
       try { validateName(channel, "channel name"); } catch (e) { return { content: [{ type: "text", text: e.message }], isError: true }; }
       const shouldTrigger = true;
       const forceQueue = queueIfBusy === true;
       const subject = `#${channel}: ${body.slice(0, 80)}`;
 
       const r = await httpCall("POST", `/channels/${encodeURIComponent(channel)}/send`, {
-        from_agent: from, channel, body, type: type || "info", priority: priority || "normal", trigger: shouldTrigger, steer: forceQueue ? false : (steer ?? true), queueIfBusy: forceQueue,
+        from_agent: from, channel, body, type: type || "info", priority: priority || "normal", trigger: shouldTrigger, steer: !forceQueue, queueIfBusy: forceQueue,
         ...(mention === undefined ? {} : { mention }),
       });
       if (!r.ok) {
