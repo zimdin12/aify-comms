@@ -94,3 +94,18 @@ class InboxDeliveryOutcomes(FastApiTestCase):
         self.attempt('retry', 'item', 'completed')
         self.assertEqual(self.inbox('failed')['total'], 0)
         self.assertEqual(self.sql('SELECT read_at FROM read_receipts'), [('2026-01-01T00:00:01Z',)])
+
+    def test_a_retry_awaiting_its_reply_hides_the_failure_until_it_fails_too(self):
+        self.message('item')
+        self.attempt('first', 'item', 'failed')
+        self.attempt('cancelled', 'item', 'cancelled')
+        self.assertEqual(self.inbox('failed')['failedTotal'], 1)
+        # A channel session keeps a run delivered while the reply is owed: in flight, not failed.
+        self.attempt('retry', 'item', 'delivered')
+        self.sql("UPDATE dispatch_runs SET execution_mode='channel', require_reply=1 WHERE id='retry'")
+        result = self.inbox('failed')
+        self.assertEqual((result['messages'], result['failedTotal']), ([], 0))
+        self.assertEqual(self.sql('SELECT * FROM read_receipts'), [], 'delivery is not a read')
+        self.sql("UPDATE dispatch_runs SET status='failed' WHERE id='retry'")
+        result = self.inbox('failed')
+        self.assertEqual(([m['id'] for m in result['messages']], result['failedTotal']), (['item'], 1))

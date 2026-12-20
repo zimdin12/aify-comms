@@ -1,5 +1,11 @@
 """A completed run is a read of its addressed sources, including queued merges."""
 
+from service.api_core.dispatch_state import _DISPATCH_TERMINAL_STATUSES
+
+# An attempt that ended without doing the work. Any other attempt, including one delivered and
+# awaiting its reply, supersedes an earlier failure; only completion writes a receipt.
+_UNSUCCESSFUL = ', '.join(f"'{status}'" for status in sorted(_DISPATCH_TERMINAL_STATUSES - {'completed'}))
+
 # Keep the structural associations in one place. A body can quote another message ID.
 _SOURCES = """
     SELECT id AS run_id, message_id, target_agent, status, finished_at, requested_at FROM dispatch_runs
@@ -25,14 +31,16 @@ async def install_delivery_receipts(db) -> int:
     """
     await db.execute('CREATE INDEX IF NOT EXISTS idx_dispatch_items_run ON dispatch_run_items(run_id)')
     await db.execute(f'CREATE VIEW IF NOT EXISTS delivery_sources AS {_SOURCES}')
-    await db.execute("""
-        CREATE VIEW IF NOT EXISTS failed_deliveries AS
+    # A view holds no rows, so rebuilding it keeps its rule current with this code.
+    await db.execute('DROP VIEW IF EXISTS failed_deliveries')
+    await db.execute(f"""
+        CREATE VIEW failed_deliveries AS
         SELECT DISTINCT m.id AS message_id, m.to_agent AS agent_id
         FROM delivery_sources f JOIN messages m ON m.id = f.message_id AND m.to_agent = f.target_agent
         WHERE f.status = 'failed' AND NOT EXISTS (
             SELECT 1 FROM delivery_sources s
             WHERE s.message_id = m.id AND s.target_agent = m.to_agent
-              AND s.status IN ('completed', 'queued', 'claimed', 'running')
+              AND s.status NOT IN ({_UNSUCCESSFUL})
         )
     """)
     installed = await (await db.execute(
