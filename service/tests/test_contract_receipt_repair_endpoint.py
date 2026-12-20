@@ -6,7 +6,9 @@ too. The HANDLER had never run — it was among the 71 service functions the sui
 WHAT IT REPAIRS. A dispatch carries the message that triggered it. When the run reaches a terminal
 state the source message should be marked read for the target agent, because the work it asked for
 is done — otherwise the agent keeps being re-woken about a message it has already acted on. This
-endpoint backfills the receipts that were missed while that write was absent or failed.
+endpoint backfills the receipts that were missed while that write was absent or failed. A completed
+run already holds its receipt (`service/inbox_delivery.py` writes it with the status), so these runs
+are seeded as claimed, which only the claim path or this repair marks read.
 
 A REPAIR ENDPOINT IS EXACTLY WHERE A WRONG WRITE HIDES. It is run rarely, by an operator, against
 live data, and its whole job is to add rows — so the tests here are about the rows it must NOT add:
@@ -76,7 +78,7 @@ class ContractReceiptRepairTests(FastApiTestCase):
             (message_id, SENDER, to_agent, "s", "b", "request", "normal", 1700000000),
         )
 
-    def _seed_run(self, run_id: str, *, message_id: str, status: str = "completed",
+    def _seed_run(self, run_id: str, *, message_id: str, status: str = "claimed",
                   target: str = TARGET, body: str = "") -> None:
         self._write(
             "INSERT INTO dispatch_runs (id, from_agent, target_agent, status, message_id, body,"
@@ -95,7 +97,7 @@ class ContractReceiptRepairTests(FastApiTestCase):
 
     # ── what it repairs ──────────────────────────────────────────────────────────────────────
 
-    def test_a_finished_run_gets_its_source_message_marked_read(self):
+    def test_a_claimed_run_gets_its_source_message_marked_read(self):
         self._seed_message("m-1")
         self._seed_run("run-1", message_id="m-1")
         response = self._repair()

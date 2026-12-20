@@ -17,6 +17,8 @@ export const SLICE_TABLES = Object.freeze({
     'agent_definitions',
     // Unread counts: a message or a read receipt changes the roster.
     'messages', 'read_receipts',
+    // Failed deliveries: a merged run item can carry the failed attempt.
+    'dispatch_run_items',
   ]),
   contracts: Object.freeze(['dispatch_runs', 'dispatch_events', 'messages', 'read_receipts', 'agents', 'settings']),
   messages: Object.freeze(['messages', 'read_receipts', 'agents', 'dispatch_runs']),

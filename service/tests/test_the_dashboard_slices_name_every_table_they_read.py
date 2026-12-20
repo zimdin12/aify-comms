@@ -19,6 +19,7 @@ import shutil
 import sqlite3
 import subprocess
 import unittest
+from contextlib import closing
 from pathlib import Path
 from unittest import mock
 
@@ -117,7 +118,10 @@ class TheDashboardSlicesNameEveryTableTheyRead(FastApiTestCase):
         with mock.patch.object(db_module.CONNECTION_POOL, "_open", opening):
             response = self.client.get(url)
         self.assertEqual(response.status_code, 200, f"{url}: {response.text}")
-        return {table for table in seen if not table.startswith("sqlite_")}
+        # A view is never written, so no change names it; the authorizer reports its tables too.
+        with closing(sqlite3.connect(self._db_path)) as db:
+            views = {name.lower() for (name,) in db.execute("SELECT name FROM sqlite_master WHERE type='view'")}
+        return {table for table in seen if not table.startswith("sqlite_")} - views
 
     def test_every_request_path_is_the_one_the_dashboard_issues(self):
         missing = [f"{slice_}: {needle!r} not in {source}" for slice_, (needle, source) in SLICE_REQUESTS.items()
