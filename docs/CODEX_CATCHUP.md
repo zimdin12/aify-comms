@@ -1,5 +1,7 @@
 # Codex catch-up
 
+<!-- comms-transport: stdio -->
+
 Codex is parked. In 0.9.11 Claude and hermes move to the service's tools and lose their local comms tool
 process; Codex keeps its own until it is brought level (operator, 2026-10-27). This file is what that takes.
 

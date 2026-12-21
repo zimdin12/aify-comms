@@ -1003,6 +1003,8 @@ reminders stored as `from_agent=dashboard` remain historical evidence and are no
 
 ## Steer requests are message-backed and stale-safe
 
+**Since 2026-12-21 (#81) the send tools take no `steer` option.** A normal send already steers a busy recipient that can take it, and `queueIfBusy=true` waits for the next turn. How a steer is stored and recovered, below, still holds.
+
 **Decision.** `comms_send(..., steer=true)` still writes the inbox message first. If the target already has a live active run on a steer-capable runtime, the server appends a steer control to that run and records the source inbox message ID. When the bridge later marks the control `completed`, the inbox copy is auto-marked read. If the only active run is owned by a superseded bridge, the server waits through the same bridge-replacement grace window before failing that stale run and falling back to a normal queued dispatch instead of steering into dead state.
 
 **Why.** Steering is advisory work-routing, not a separate message transport. The sender still expects an auditable inbox record. Before this fix, steer results could look like "queued behind active run `<same run id>`", and a steer sent while the DB still pointed at a dead bridge could disappear into a stale control queue. Recording the source message ID and treating superseded active runs as stale before steering eliminates both failure modes.

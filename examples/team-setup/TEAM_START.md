@@ -10,7 +10,7 @@ General coordination pattern:
 - An `available` managed agent auto-starts on normal send. Busy steer-capable agents receive a mid-turn update; busy non-steer agents queue/merge for the next turn. Only offline/stopped/no-wake targets reject the send; inspect with `comms_agent_info` and recover those before retrying
 - Use `comms_describe(...)` to set a short team-facing description of what you're working on — visible to teammates in `comms_agents`
 - Use `comms_run_status` to watch active work
-- Use `comms_send(..., steer=true)` or `comms_run_interrupt` when an active run needs correction
+- To correct an active run, send a normal `comms_send`: it reaches a busy agent mid-turn when its runtime can take it. `queueIfBusy=true` waits for the next turn, and `comms_run_interrupt` stops the run
 - Keep messages short by default: one ask, one result, or one status update
 - Use the subject line as the short summary
 - If the detail is long, send the summary first and attach the rest with `comms_share`

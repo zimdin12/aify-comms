@@ -50,7 +50,7 @@ You own scheduling and priority. Architecture decisions go to architect.
 - Use `comms_spawn(...)` or dashboard **Environments -> Spawn Agent** when the team needs a separate persistent managed teammate for implementation or testing
 - Use `comms_run_status` to watch long-running work
 - Ask for explicit reply handoffs after bounded work; do not rely only on run summaries for team coordination
-- Use `comms_send(..., steer=true)` or `comms_run_interrupt` when a run needs intervention
+- When a run needs intervention, send a normal `comms_send`: it reaches a busy agent mid-turn when its runtime can take it. Use `queueIfBusy=true` for work that can wait for the next turn, and `comms_run_interrupt` to stop the run
 - Broadcast scope changes to the channel immediately, not just DM the affected agent
 - When you see a policy violation in chat, remind the team to read their role instructions
 - Create focused channels for specific features or reviews when needed, invite relevant agents with `comms_channel_join`

@@ -36,7 +36,7 @@ Example CLAUDE.md files for a 5-agent development team using aify-comms for coor
 - **Team-facing descriptions**: use `comms_describe(...)` to set a short description of what you're working on. Visible to teammates in `comms_agents`. Persists across re-register
 - **Live wake startup**: use `claude-aify` for Claude live wakeups and `codex-aify` for Codex live wakeups when you want the visible session itself to wake
 - **Persistent teammates**: use `comms_spawn(...)` or dashboard **Environments -> Spawn Agent** when you want a separate managed teammate with its own runtime state
-- **Run correction**: use `comms_send(..., steer=true)` or `comms_run_interrupt` when active work needs intervention
+- **Run correction**: a normal `comms_send` reaches a busy agent mid-turn when its runtime can take it; `queueIfBusy=true` waits for the next turn, and `comms_run_interrupt` stops the run
 - **Acknowledgements**: send one only when it affects coordination; do not reply to closed informational or completion messages just to acknowledge them
 - **Subagents**: short-lived subagents should normally report to their parent/coordinator, not register themselves into comms or message the wider team directly
 
