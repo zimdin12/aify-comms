@@ -1,6 +1,6 @@
 // Persistent Oh My Pi (`omp --mode rpc`) child per agent. The child is reused
 // across dispatches: one spawn powers many sequential turns. Lifecycle and 13
-// gotchas are documented in docs/plans/pi-persistent-rpc.md.
+// gotchas are documented in docs/archive/pi-persistent-rpc.md.
 
 import readline from "readline";
 import {

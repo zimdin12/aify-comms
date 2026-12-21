@@ -1,5 +1,8 @@
 # NOW — working state, 2026-09-03
 
+> **This is a record from 2026-09-03, not the live state of anything.** Do not act on it or read it first. Current
+> work is in the [roadmap](../ROADMAP.md). The files it names without a path are in `docs/superpowers/plans/`.
+
 **Read this first after a compaction.** It is the live state of the work; the long-form task list is
 `2026-09-02-master-task-list.md` and the SoC design is `2026-09-02-real-soc-design.md`.
 

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Unit tests for the hermes-acp-protocol module. Wire format details
-// confirmed by docs/plans/notes/2026-05-23-hermes-acp-spike.md:
+// confirmed by docs/archive/2026-05-23-hermes-acp-spike.md:
 //   - newline-delimited JSON
 //   - method names slash-separated (session/new, session/update, ...)
 //   - field names camelCase (sessionId, mcpServers, stopReason, ...)

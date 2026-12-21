@@ -667,7 +667,7 @@ Each item below was read against the code on 2026-09-25; none has been seen misb
   reply to a state the other has already moved past. The teams' own tie-break protocol handles it; a
   per-pair sequence number surfaced in each delivery is an idea, not a design.
 - **`aify status`, a fleet status view for the terminal**, was asked to be recorded rather than
-  built (2026-07-14): [docs/plans/2026-07-14-cli-status-view-and-dashboard-upgrades.md](docs/plans/2026-07-14-cli-status-view-and-dashboard-upgrades.md).
+  built (2026-07-14), with finer analytics ranges: [docs/plans/2026-07-14-cli-status-view-and-dashboard-upgrades.md](docs/plans/2026-07-14-cli-status-view-and-dashboard-upgrades.md).
 - **Operator decisions, not defects:** the service port is published on every interface, and
   `cors_origins` defaults to `*` (DECISIONS.md "The service key is opt-in").
 

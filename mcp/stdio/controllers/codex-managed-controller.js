@@ -4,7 +4,7 @@
 // across turns. Mirror of HermesSession/PiSession persistent pool pattern.
 //
 // See DECISIONS.md 2026-05-23 and the codex follow-up in
-// docs/plans/2026-05-23-hermes-acp-persistent-session.md.
+// docs/archive/2026-05-23-hermes-acp-persistent-session.md.
 //
 // File budget per 500-line rule: ≤400 lines.
 

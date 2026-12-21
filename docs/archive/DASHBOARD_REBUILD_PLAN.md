@@ -47,7 +47,7 @@ bug fixes only — no new features on the monolith from now on (every new featur
 | `docs/WEB_APP_DESIGN.md` | Salvage only: Continue/compaction-packet UX, the spawn wizard, the Anti-Patterns list, frontend state rules. Its IA (Work/Runtime/Insight/System), status colors, and Home-page detail are SUPERSEDED. |
 | `docs/DASHBOARD_ARCHITECTURE_PLAN.md` | Reference: the §0 two-path architecture diagram is the best single-page mental model; its "known issues" list is now a regression-pin checklist (mostly fixed on the monolith). |
 | `docs/DASHBOARD_SPEC.md`, `docs/DASHBOARD_REVIEW.md` | Living docs for the 8800 dashboard (not rebuild plans). REVIEW's open items (inline modals instead of `prompt()`, group budgets, unread semantics) migrate into §5 backlog. |
-| `docs/plans/dashboard_console_plan.md` | Executed/archived; its Ownership Model + Core Rule sections remain the console contract. |
+| `docs/archive/dashboard_console_plan.md` | Executed/archived; its Ownership Model + Core Rule sections remain the console contract. |
 
 ## 2. Phase 0 — structural fixes FIRST (make incremental agent work safe)
 

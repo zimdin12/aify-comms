@@ -2,6 +2,10 @@
 
 These are records of earlier decisions, plans, and results. They are not current instruction. See the [live docs](../README.md).
 
+- [`2026-05-23-hermes-acp-persistent-session.md`](2026-05-23-hermes-acp-persistent-session.md)
+- [`2026-05-23-hermes-acp-spike.md`](2026-05-23-hermes-acp-spike.md)
+- [`2026-07-15-comms-dev-PLAN.md`](2026-07-15-comms-dev-PLAN.md)
+- [`2026-07-15-review.md`](2026-07-15-review.md)
 - [`2026-10-05-0.8.6-postmortem.md`](2026-10-05-0.8.6-postmortem.md)
 - [`APP_JS_APIBASE_PACKET.md`](APP_JS_APIBASE_PACKET.md)
 - [`APP_JS_STATE_MODULE_PACKET.md`](APP_JS_STATE_MODULE_PACKET.md)
@@ -37,6 +41,7 @@ These are records of earlier decisions, plans, and results. They are not current
 - [`JS_SPAWN_TRIGGERED_AGENT_PACKET.md`](JS_SPAWN_TRIGGERED_AGENT_PACKET.md)
 - [`KNOWN_ISSUES-archive.md`](KNOWN_ISSUES-archive.md)
 - [`MULTI_SERVICE_STACK_TRACE.md`](MULTI_SERVICE_STACK_TRACE.md)
+- [`NOW.md`](NOW.md)
 - [`PHASE3_DASHBOARD_LEDGER.md`](PHASE3_DASHBOARD_LEDGER.md)
 - [`PHASE4_BUGHUNT_LEDGER.md`](PHASE4_BUGHUNT_LEDGER.md)
 - [`PHASE5_END_TO_END_STATUS.md`](PHASE5_END_TO_END_STATUS.md)
@@ -61,3 +66,6 @@ These are records of earlier decisions, plans, and results. They are not current
 - [`V0_7_UNDEPLOYED.md`](V0_7_UNDEPLOYED.md)
 - [`V0_7_WEAK_POINTS.md`](V0_7_WEAK_POINTS.md)
 - [`WEB_APP_DESIGN.md`](WEB_APP_DESIGN.md)
+- [`dashboard_console_plan.md`](dashboard_console_plan.md)
+- [`persistent-worker-status-taxonomy.md`](persistent-worker-status-taxonomy.md)
+- [`pi-persistent-rpc.md`](pi-persistent-rpc.md)

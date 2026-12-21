@@ -21,8 +21,7 @@ def skill_files():
 
 #: Dated records. They keep the calls of their own day, so a tool that changes later does not make them wrong.
 #: Every other tracked Markdown file is live, a new folder included, and is held to today's schemas.
-RECORDS = ("DECISIONS.md", "docs/archive/", "docs/audit-2026-11/", "docs/evidence/", "docs/pilots/", "docs/plans/",
-           "docs/superpowers/")
+RECORDS = ("DECISIONS.md", "docs/archive/", "docs/audit-2026-11/", "docs/evidence/", "docs/pilots/", "docs/superpowers/")
 
 
 def live_docs():

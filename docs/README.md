@@ -73,6 +73,7 @@ current invariant or non-obvious reason there; put history in the decision recor
 
 `docs/superpowers/plans/` and `docs/superpowers/specs/` hold dated working documents, one per piece
 of work, named by date. They are records by construction and are not indexed here.
+`docs/plans/` holds plans that are recorded and not started. They are live: a finished one moves to the archive.
 `docs/audit-2026-11/` holds the November 2026 audit's record: the owner-confirmed roles and decisions,
 the guidance the owner gave, and a dated decision ledger. The `audit-2026-11` issues cite it
 (index: issue #46).

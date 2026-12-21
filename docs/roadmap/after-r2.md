@@ -64,4 +64,3 @@ Each needs a decision to file or drop before work starts.
   service; usage readers move to the launchers.
 - Dead code: the virtual-terminal control path and a usage collector with no caller.
 - A supervised Windows pass of staging runs E2 to E4.
-- `V0.2_PLAN.md` and `NOW.md` are stale and move to history under comms#39.

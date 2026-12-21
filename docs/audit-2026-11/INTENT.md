@@ -247,7 +247,7 @@ statement in ROLES.md / ADDENDA — owner wins). Dates: decision date as recorde
 | Decision | repo:file | Date | Status |
 |---|---|---|---|
 | Wrapper: "The full run is on Linux"; Windows runs only Windows-only files | wrapper:README.md:444 | 2026-11-02 | CURRENT (newest testing statement; no owner "Windows-first" rule found anywhere) |
-| comms suites all green before every commit (5 suites, run on owner's Windows host) | comms:plans/NOW.md | 2026-09-03 | SUPERSEDED/stale (NOW.md is a 2026-09-03 working log still in plans/) |
+| comms suites all green before every commit (5 suites, run on owner's Windows host) | comms:docs/archive/NOW.md | 2026-09-03 | SUPERSEDED/stale (NOW.md is a 2026-09-03 working log, archived 2026-12-21) |
 | Sandbox gate in container/WSL instead of live comparison ("time based logic again (i hate these)") | comms:DECISIONS.md | 2026-10-20 | CURRENT |
 | "Evidence lives where the work lives, in the repo or the planning directory, never in temp" | AS:owner_doctrine.md:120 (Hard constraints) | 2026-08-19 | CURRENT (owner doctrine) |
 | "Evidence is the smallest thing that settles the claim ... A log nobody will reopen does not get committed" | AS:owner_doctrine.md:87-88 | 2026-10-11 | CURRENT (newer; limits what evidence is kept) |
@@ -286,7 +286,7 @@ These explain most of the apparent duplication. For each: source -> target, evid
 Remaining leftovers in comms: terminal row bookkeeping, console relay and screen snapshot rendering
 (`routers/terminals.py` 751, `terminal_write_queue.py` 661, `terminal_snapshot.py` 555 — by design: "the service
 only relays", D: "Dashboard console is a PTY the host tier owns"), dialog answering (`console_prompts.py`),
-and run-closing from screen text (`terminal_runs.py:200`). ~1,800 lines of dead env-bridge modules noted in NOW.md
+and run-closing from screen text (`terminal_runs.py:200`). ~1,800 lines of dead env-bridge modules noted in docs/archive/NOW.md
 (2026-09-03) were deleted in v0.6.3.
 
 **M2. Agent definitions: comms rows -> aify-env files.** DONE for storage (0.8, 2026-09-30). Remaining: the push is
@@ -372,7 +372,7 @@ apg deploys four copies.
 | C9 | Dashboard agent-state key | DESIGN-AGENT-STATE-RECEIVER body decision 1 (own key) | its own banner + dtsv 2026-10-14 (API_KEY) | **dtsv 2026-10-14** |
 | C10 | Release state | comms RM "Now" 2026-11-02 (env v0.9.10, wrapper v0.9.4, comms v0.9.16 next) | HEAD commits: comms v0.9.17 tagged, env v0.9.11 tagged, wrapper 0.9.6-dev | **git**; RM "Now" stale within the day |
 | C11 | Dashboard status | dash PLAN.md status "2026-10-20 ... schema 50 ... 1.3.5", "design is split over nine files" | VERSION 1.12.1, schema 60, 19 DESIGN files | **code**; PLAN status block stale (body has v1.4-v1.12 rows) |
-| C12 | Testing platform | comms NOW.md (2026-09-03) suites run on the owner's host; env/dashboard suites red on Linux | wrapper README 2026-11-02 "The full run is on Linux" | no owner rule either way; wrapper's is the newest written practice; dashboard runs in a Linux container |
+| C12 | Testing platform | comms docs/archive/NOW.md (2026-09-03) suites run on the owner's host; env/dashboard suites red on Linux | wrapper README 2026-11-02 "The full run is on Linux" | no owner rule either way; wrapper's is the newest written practice; dashboard runs in a Linux container |
 | C13 | Install path | TA (2026-11-02): client path = env + wrapper only | comms install.sh still the client installer behind a handoff; dashboard `npm run install-agent`; apg 6 guides; AS bootstrap | TA is the target; others are migration state |
 | C14 | Tracker integration | dash PLAN "After 1.0" item 7: ClickUp, Plane, GitHub, GitLab as task sources | dtsv 2026-10-25: no integrations, title+link | **dtsv 2026-10-25** |
 | C15 | Who asks the owner | comms SKILL.md:113 `comms_send(to="dashboard")` = operator | dashboard owns questions (DESIGN-PRODUCT; ROLES) | **ROLES**: questions in dashboard; comms `to="dashboard"` = operator chat in comms UI, should not be taught for decisions |

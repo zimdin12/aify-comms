@@ -5,8 +5,8 @@
 // sink. JSON-RPC framing + sessionUpdate → terminal-frame translation
 // live in hermes-acp-protocol.js.
 //
-// Wire format details: docs/plans/notes/2026-05-23-hermes-acp-spike.md.
-// Design rationale: docs/plans/2026-05-23-hermes-acp-persistent-session.md
+// Wire format details: docs/archive/2026-05-23-hermes-acp-spike.md.
+// Design rationale: docs/archive/2026-05-23-hermes-acp-persistent-session.md
 // + the DECISIONS.md entry for 2026-05-23.
 
 import { spawn } from "node:child_process";

@@ -2,7 +2,7 @@
 // Hermes Agent Client Protocol (ACP) stdio transport.
 //
 // Wire format reference (live-confirmed 2026-05-23, see
-// docs/plans/notes/2026-05-23-hermes-acp-spike.md):
+// docs/archive/2026-05-23-hermes-acp-spike.md):
 //   * Newline-delimited JSON, one JSON-RPC 2.0 message per line.
 //   * Method names use slash-separated form: `session/new`, `session/prompt`,
 //     `session/update`, `fs/read_text_file`, etc.

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Test double for `hermes acp` — speaks newline-delimited JSON-RPC 2.0 over
 // stdio in the camelCase wire format confirmed by
-// docs/plans/notes/2026-05-23-hermes-acp-spike.md.
+// docs/archive/2026-05-23-hermes-acp-spike.md.
 //
 // Scripts (set via FAKE_HERMES_ACP_SCRIPT env):
 //   - hello (default)      : emit "hello world\n" as chunks, stopReason=end_turn

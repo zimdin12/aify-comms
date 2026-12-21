@@ -60,7 +60,7 @@ async def ensure_virtual_terminal(agent_id: str, req: VirtualTerminalEnsureReque
     stream is synthesized by the bridge into a human-readable terminal_output
     feed. There is no real PTY — the bridge owns the lifecycle. This endpoint is
     idempotent: a second call for the same agent on the same bridge returns the
-    existing virtual terminal row. See docs/plans/pi-persistent-rpc.md.
+    existing virtual terminal row. See docs/archive/pi-persistent-rpc.md.
     """
     refuse_an_unproven_operator_claim(req.requestedBy, request, action="ensuring a virtual terminal as the operator")
     db = await get_db()
