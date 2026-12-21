@@ -16,7 +16,7 @@ Any agent can DM any other agent directly. Use the channel for team-wide updates
 
 ## Communication rules
 
-- **Stay registered and triggerable.** Use `comms_send(...)` or `comms_channel_send(...)` as the normal wake-up paths across the team. An `available` managed teammate auto-starts; busy steer-capable targets receive a mid-turn update and busy non-steer targets queue/merge for the next turn. Only offline/stopped/no-wake targets reject the send; inspect and recover those before retrying.
+- **Stay registered and triggerable.** Use `comms_send(...)` or `comms_channel_send(...)` as the normal wake-up paths across the team. An `available` managed teammate auto-starts; busy steer-capable targets receive a mid-turn update and busy non-steer targets queue/merge for the next turn. A send to an offline, stopped or no-wake target is saved in its inbox without waking it; recover the agent rather than sending again.
 - Use `comms_agent_info` to check if someone has seen your message before following up.
 - Send a progress acknowledgement only when it affects coordination; do not answer closed `info`, `response`, `approval`, final, or acknowledgement messages with a courtesy acknowledgement.
 - Keep result messages concise too: short summary first, then deeper detail only if it helps the receiver act.

@@ -31,7 +31,7 @@ Example CLAUDE.md files for a 5-agent development team using aify-comms for coor
 - **File sharing**: `comms_share` for handoffs (logs, screenshots, test results)
 - **Long outputs**: send a short result message first, then attach deeper detail via `comms_share` when needed
 - **Active starts**: register the live resident session first, then use `comms_send(...)` or `comms_channel_send(...)` as the normal wake paths.
-- **Busy-agent behavior**: an `available` managed target auto-starts; busy steer-capable targets receive a mid-turn update and busy non-steer targets queue/merge for the next turn. Only offline/stopped/no-wake targets reject the send; inspect and recover those before retrying.
+- **Busy-agent behavior**: an `available` managed target auto-starts; busy steer-capable targets receive a mid-turn update and busy non-steer targets queue/merge for the next turn. A send to an offline, stopped or no-wake target is saved in its inbox without waking it; recover the agent rather than sending again.
 - **Explicit handoffs**: after any bounded dispatched result, send a short reply to the requester or acting manager even if the run summary already contains the detail
 - **Team-facing descriptions**: use `comms_describe(...)` to set a short description of what you're working on. Visible to teammates in `comms_agents`. Persists across re-register
 - **Live wake startup**: use `claude-aify` for Claude live wakeups and `codex-aify` for Codex live wakeups when you want the visible session itself to wake

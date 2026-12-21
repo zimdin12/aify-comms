@@ -7,7 +7,7 @@ General coordination pattern:
 - Use `comms_channel_send` for team-wide updates or group wakeups
 - Use `comms_send(...)` or `comms_channel_send(...)` as the default wake paths
 - Use `comms_spawn(...)` or dashboard **Environments -> Spawn Agent** when you need a separate persistent managed teammate
-- An `available` managed agent auto-starts on normal send. Busy steer-capable agents receive a mid-turn update; busy non-steer agents queue/merge for the next turn. Only offline/stopped/no-wake targets reject the send; inspect with `comms_agent_info` and recover those before retrying
+- An `available` managed agent auto-starts on normal send. Busy steer-capable agents receive a mid-turn update; busy non-steer agents queue/merge for the next turn. A send to an offline, stopped or no-wake target is saved in its inbox without waking it; inspect with `comms_agent_info` and recover the agent rather than sending again
 - Use `comms_describe(...)` to set a short team-facing description of what you're working on — visible to teammates in `comms_agents`
 - Use `comms_run_status` to watch active work
 - To correct an active run, send a normal `comms_send`: it reaches a busy agent mid-turn when its runtime can take it. `queueIfBusy=true` waits for the next turn, and `comms_run_interrupt` stops the run
