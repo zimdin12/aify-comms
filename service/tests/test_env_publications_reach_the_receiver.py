@@ -11,13 +11,13 @@ from unittest.mock import patch
 from service.api_core import agent_state_ingest
 from service.tests._base import FastApiTestCase
 
-# Byte copies of aify-env c695b52a3f1a3601a7ac8b22641b9299cea126cc, docs/agent-state/.
+# Byte copies of aify-env d0d5991d4dcfa7924e748f649eca39f76fc0e13b, docs/agent-state/.
 _FIXTURE_ROOT = Path(__file__).parent
-_SCHEMA = 'data/agent-state-env-c695b52a/schema.json'
-_PUBLICATIONS = 'data/agent-state-env-c695b52a/publications.json'
+_SCHEMA = 'data/agent-state-env-d0d5991d/schema.json'
+_PUBLICATIONS = 'data/agent-state-env-d0d5991d/publications.json'
 _DIGESTS = {
     _SCHEMA: 'aa086ed2ecbadea0cca6e5e55d15752a4654e389c19683513b399cdfd249f7b4',
-    _PUBLICATIONS: 'd6eadaa92c5b1d0e34c75e297af74e68cc69761b551c3f87907b912369eaac41',
+    _PUBLICATIONS: 'c671ce797ff091e421c1b6bdb8a0c67ad1d95e36a761cf76a2086b7f1052fb91',
 }
 
 
