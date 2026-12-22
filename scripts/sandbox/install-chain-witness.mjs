@@ -54,6 +54,7 @@ const ENV_REF = arg("env-ref"), WRAPPER_REF = arg("wrapper-ref"), OUT = arg("out
 const ENV_REPO = process.env.AIFY_ENV_REPO || path.join(os.homedir(), "projects", "aify-env");
 const WRAPPER_REPO = process.env.AIFY_WRAPPER_REPO || path.join(os.homedir(), "projects", "aify-wrapper");
 const IMAGE = process.env.WITNESS_NODE_IMAGE || "node:22-bookworm";
+const CLAUDE = process.env.WITNESS_CLAUDE_VERSION || "2.1.316"; // the real CLI, never logged in: it registers servers and plugins
 if (!ENV_REF || !WRAPPER_REF || !OUT) { console.error("usage: --env-ref <sha> --wrapper-ref <sha> --out <dir>"); process.exit(64); }
 if (fs.existsSync(OUT)) { console.error(`${OUT} exists; a run writes a new directory`); process.exit(64); }
 fs.mkdirSync(OUT, { recursive: true });
@@ -103,7 +104,7 @@ const POLICY = "/etc/claude-code/managed-settings.json";
 let policyText = "";
 function host(label, { commandsOnPath = true } = {}) {
   const name = `s2w-${RUN}-${label}`;
-  must("start host", docker(["run", "-d", "--name", name, "--network", `s2w-${RUN}`, IMAGE, "sleep", "infinity"]));
+  must("start host", docker(["run", "-d", "--name", name, "--network", `s2w-${RUN}`, `s2w-${RUN}-host`, "sleep", "infinity"]));
   own("container", name);
   for (const [repo, ref, dir] of [[ENV_REPO, ENV_REF, "aify-env"], [WRAPPER_REPO, WRAPPER_REF, "aify-wrapper"], [REPO, "HEAD", "aify-comms"]]) {
     const tar = path.join(OUT, `${dir}.tar`);
@@ -117,9 +118,9 @@ function host(label, { commandsOnPath = true } = {}) {
   return name;
 }
 
-/** Stub runtime CLIs that record their argv and their environment's key variables, one log each. */
+/** Runtime CLIs that record their argv and their environment's key variables, one log each. claude then runs for real. */
 const stubs = (container, names) => must("stubs", sh(container, names.map((c) =>
-  `printf '#!/usr/bin/env bash\\necho "%s $*" >> /tmp/${c}.log\\nenv | grep -i key >> /tmp/${c}.env || true\\n' ${c} > /usr/local/bin/${c}; chmod +x /usr/local/bin/${c}`).join("; ")));
+  `printf '#!/usr/bin/env bash\\necho "%s $*" >> /tmp/${c}.log\\nenv | grep -i key >> /tmp/${c}.env || true\\n${c === "claude" ? 'exec /opt/claude/bin/claude "$@"\\n' : ""}' ${c} > /usr/local/bin/${c}; chmod +x /usr/local/bin/${c}`).join("; ")));
 
 /** The installed bridge's own httpCall, no key in its environment: "ok <status>" or the error it raised. */
 const bridgeCall = (container, extraEnv = "") => sh(container, `cd ~/.aify-comms/mcp/stdio && env -u AIFY_API_KEY -u CLAUDE_MCP_API_KEY CLAUDE_MCP_SERVER_URL=http://comms:8800 AIFY_SERVER_URL=http://comms:8800 ${extraEnv} node --input-type=module -e '
@@ -144,6 +145,9 @@ try {
   must("stamp", run("bash", [path.join(REPO, "scripts", "stamp.sh")], { cwd: REPO }));
   must("build comms", docker(["build", "-q", "-t", `s2w-${RUN}-comms`, REPO], { timeout: 1_800_000 }));
   own("image", `s2w-${RUN}-comms`);
+  must("build host", docker(["build", "-q", "-t", `s2w-${RUN}-host`, "-"], { timeout: 1_200_000,
+    input: `FROM ${IMAGE}\nRUN npm install -g --prefix /opt/claude --no-audit --no-fund @anthropic-ai/claude-code@${CLAUDE}\n` }));
+  own("image", `s2w-${RUN}-host`);
   must("network", docker(["network", "create", `s2w-${RUN}`]));
   own("network", `s2w-${RUN}`);
   must("comms", docker(["run", "-d", "--name", `s2w-${RUN}-comms`, "--network", `s2w-${RUN}`, "--network-alias", "comms",
