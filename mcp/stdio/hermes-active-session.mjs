@@ -1,14 +1,6 @@
-// Finding the hermes session an agent is bound to, and keeping it stable while work is delivered to it.
-//
-// Second extraction from `hermes-managed-host.js` in v0.5.4, after the gateway. Eight functions, ~260 lines,
-// one subject: which of the sessions hermes reports is THE one for this agent, is it fresh enough to attach
-// to, and how long to wait before concluding there is not one.
-//
-// WHY SESSION IDENTITY EARNS A MODULE. Picking the wrong row here is the failure mode behind this project's
-// restart bugs: a managed restart creates a new session while the old one is still listed, and "most
-// recently seen" briefly names the session that is about to die. `rowFreshnessStamp`, `rowRealIdLocal` and
-// `stampForSessionId` exist so that decision is made in one place with one definition of fresh, instead of
-// re-derived at each call site.
+// Following an agent's own hermes conversation: which one a launch resumes, waiting until the gateway lists it before
+// work is delivered, and keeping the saved id true while the agent runs. WHICH conversation is the agent's own is
+// decided in hermes-own-session.mjs, and only there.
 //
 // ATTACH TIMING LIVES HERE, and that is an ownership decision rather than a mechanical one.
 // `ATTACH_WAIT_MS` and `ATTACH_POLL_MS` have readers on both sides — `deliverRun` and `runPollCycle` still
@@ -22,240 +14,66 @@
 import fs from "fs";
 import path from "path";
 
-import {
-  clearSessionMarker as defaultClearSessionMarker,
-  isUsableSessionId,
-  readSessionIdMarker,
-  writeSessionIdMarker,
-} from "./hermes-endpoint.js";
+import { clearSessionMarker, isUsableSessionId, readSessionIdMarker, writeSessionIdMarker } from "./hermes-endpoint.js";
 import { TMP_DIR } from "./hermes-env.mjs";
 import { AIFY_SERVER_URL, makeAifyHttpCall } from "./aify-http.mjs";
 import { setTimeout as sleep } from "node:timers/promises";
 import { openGatewayWsClient } from "./hermes-gateway.mjs";
 import {
-  activeListRowsOrNull,
   buildSessionActiveListFrame,
   buildSessionListFrame,
-  pickMostRecentSession,
-  pickMostRecentSessionRow,
-  pickSessionById,
+  buildSessionResumeFrame,
+  isSessionGoneError,
   pickSessionRowById,
+  rowRealId,
   rowResumeKey,
 } from "./hermes-gateway-protocol.js";
-import { pinnedSessionId } from "./hermes-session-id.js";
+import { keepLeftSession, ownSessionId, ownSessionRow } from "./hermes-own-session.mjs";
 
 export const ATTACH_WAIT_MS = Math.max(2000, Number(process.env.AIFY_HERMES_ATTACH_WAIT_MS || 25000));
 export const ATTACH_POLL_MS = Math.max(100, Number(process.env.AIFY_HERMES_ATTACH_POLL_MS || 750));
-const ATTACH_FRESH_GRACE_FRACTION = (() => {
-  const raw = Number(process.env.AIFY_HERMES_ATTACH_FRESH_GRACE_FRACTION);
-  if (Number.isFinite(raw) && raw >= 0 && raw <= 1) return raw;
-  return 0.45;
-})();
 
-
-/** The protocol module's rows, an unrecognised answer read as none: for callers that pick a row, not count. */
-export function activeListRowsLocal(activeListResponse) {
-  return activeListRowsOrNull(activeListResponse) ?? [];
-}
-
-
-function rowFreshnessStamp(row) {
-  return (
-    Number(
-      Date.parse(
-        row?.last_active ||
-          row?.lastActive ||
-          row?.started_at ||
-          row?.startedAt ||
-          row?.created_at ||
-          row?.createdAt ||
-          0,
-      ),
-    ) || 0
-  );
-}
-
-
-function rowRealIdLocal(row) {
-  return String(row?.id || row?.session_id || row?.sessionId || "").trim();
-}
-
-
-function stampForSessionId(activeListResponse, recentId) {
-  const wanted = String(recentId || "").trim();
-  if (!wanted) return 0;
-  for (const r of activeListRowsLocal(activeListResponse)) {
-    if (rowRealIdLocal(r) === wanted) return rowFreshnessStamp(r);
-  }
-  return 0;
-}
-
-
-export function sessionKeyFor(agentId) {
-  return pinnedSessionId(agentId);
-}
-
-
-
-
+/**
+ * The live id to deliver to: the agent's own conversation, once the gateway lists it. Null when it does not within
+ * `deadlineMs`: the TUI is still starting, or it is not a client of this gateway. The caller asks again.
+ */
 export async function waitForActiveSession({
   wsClient,
   agentId,
-  // The agent's bound real session id. When omitted it's read from the marker.
-  wantId,
-  // Legacy: the old synthetic `aify-<agentId>` key. No longer the primary match
-  // path; retained only so existing callers/tests that pass `key` don't break and
-  // so a key-titled row can still resolve when no real id is known.
-  key,
   nextId,
   tempDir = TMP_DIR,
+  activeSessionFile = process.env.AIFY_HERMES_ACTIVE_SESSION_FILE,
   deadlineMs = ATTACH_WAIT_MS,
   intervalMs = ATTACH_POLL_MS,
   sleepImpl = sleep,
   now = Date.now,
-  // STALE-SESSION BIND-RACE GRACE (FIX A, 2026-06-03): on a RELAUNCH the per-agent
-  // gateway is REUSED (the launcher hands back the live one), so the loop can poll
-  // `session.active_list` BEFORE the freshly-relaunched `hermes --tui` re-attaches.
-  // The pickMostRecentSession FALLBACK would then bind a STALE prior session (the
-  // one being torn down) and persist it to the marker. The freshness floor (`since`,
-  // the loop/poll start epoch captured at entry) protects against that — BUT as a
-  // BOUNDED GRACE, not a permanent rejection. For the INITIAL grace window we prefer
-  // a fresh row (stamp >= floor) and keep WAITING when only stale rows are present
-  // (winning the relaunch race). ONCE the grace elapses we ACCEPT the most-recent
-  // attached row even if its stamp predates delivery — presence in active_list means
-  // the session is live/attached (a torn-down session leaves the list), so an idle
-  // attached session must be delivered to, never requeued forever. The marker-matched
-  // real id (PRIMARY) is ALWAYS accepted regardless of freshness/grace — it's the
-  // intended session. `since` and `graceMs` are injectable for tests.
-  since,
-  // Bounded grace window (ms) during which a stale-stamped fallback row is still
-  // skipped (relaunch race). Default: a fraction of the attach deadline. After this
-  // elapses, a stale-but-attached fallback row is accepted. Injectable for tests.
-  graceMs,
-  // Marker read/write seams (best-effort; never throw in the delivery path).
   readMarker = readSessionIdMarker,
-  writeMarker = writeSessionIdMarker,
   log = (msg) => console.error(msg),
 } = {}) {
-  // Freshness floor for the most-recent fallback. Captured ONCE at entry so it is
-  // the moment this (relaunched) delivery attempt began — any session that
-  // started before this is a stale pre-attach leftover.
-  const freshnessFloor = Number.isFinite(Number(since)) ? Number(since) : now();
-  // The grace window is bounded: prefer-fresh-and-wait until `graceUntil`, then
-  // accept the most-recent attached row even if stale. Default to a fraction of the
-  // deadline so the relaunch race has a window but delivery is never blocked forever.
-  const resolvedGraceMs = Number.isFinite(Number(graceMs))
-    ? Math.max(0, Number(graceMs))
-    : Math.max(0, Math.round(deadlineMs * ATTACH_FRESH_GRACE_FRACTION));
-  const graceUntil = freshnessFloor + resolvedGraceMs;
-  const id = String(agentId || "").trim();
-  // Resolve the wanted real id once: explicit arg wins, else the marker.
-  let wanted = String(wantId || "").trim();
-  if (!wanted && id) {
-    try {
-      wanted = String(readMarker(id, { tempDir }) || "").trim();
-    } catch {
-      wanted = "";
-    }
-  }
-  const label = wanted || key || id || "(unbound)";
-
   const deadline = now() + deadlineMs;
-  let attempts = 0;
-  for (;;) {
-    attempts += 1;
-    let listResp = null;
+  for (let attempts = 1; ; attempts += 1) {
+    let listed = null;
     try {
-      listResp = await wsClient.request(
-        buildSessionActiveListFrame({ id: nextId(), currentSessionId: "" }),
-      );
+      listed = await wsClient.request(buildSessionActiveListFrame({ id: nextId(), currentSessionId: "" }));
     } catch (err) {
-      // active_list itself failed (e.g. gateway hiccup) — treat as not-ready and
-      // keep polling within the deadline.
-      listResp = null;
-      if (attempts === 1) {
-        log(`[hermes-managed-host] session.active_list error while awaiting attach: ${err?.message || String(err)}`);
-      }
+      // A gateway hiccup is "not ready yet", within the deadline.
+      if (attempts === 1) log(`[hermes-managed-host] session.active_list error while awaiting attach: ${err?.message || String(err)}`);
     }
-
-    // (a) PRIMARY: the agent's bound real session id is live.
-    let sessionId = wanted ? pickSessionById(listResp, wanted) : null;
-
-    // (b) FALLBACK: no bound id, or the bound id isn't live yet → most-recent
-    // live session for this gateway. Persist it so subsequent launches agree.
-    // STALE-SESSION BIND-RACE GRACE (FIX A): a fresh row (stamp >= floor) is bound
-    // immediately. A STALE row (stamp < floor) is only SKIPPED during the initial
-    // grace window — that buys time for a freshly-relaunched `hermes --tui` to
-    // re-attach so we don't bind the being-torn-down prior session. ONCE the grace
-    // has elapsed, an attached row is the live session that's ready for work (a
-    // torn-down session would have left active_list), so we ACCEPT it even though
-    // its stamp predates delivery — otherwise an idle attached session requeues
-    // forever. The PRIMARY marker-matched id above bypasses this entirely.
-    if (!sessionId) {
-      const recent = pickMostRecentSession(listResp);
-      if (recent) {
-        const stamp = stampForSessionId(listResp, recent);
-        const fresh = stamp >= freshnessFloor;
-        const graceElapsed = now() >= graceUntil;
-        if (fresh || graceElapsed) {
-          sessionId = recent;
-          if (id && recent !== wanted) {
-            // DURABLE-MARKER FIX (2026-06-05, "fresh session after aify-comms restart"):
-            // persist the DURABLE session_key to the resume marker, NEVER the ephemeral
-            // runtime id (`recent`). Writing the ephemeral id here re-poisoned the marker
-            // after every delivery; on an aify-comms restart active_list is empty and the
-            // SessionDB (session.list) is keyed by session_key, so an ephemeral-id marker
-            // matched no row → resolveManagedHermesSession cleared it → the agent started
-            // fresh and abandoned its history. The ephemeral `recent` stays bound for THIS
-            // delivery only (prompt.submit/steer require the live id); the marker is durable.
-            const recentRow = pickMostRecentSessionRow(listResp);
-            const durable = (recentRow && rowResumeKey(recentRow)) || recent;
-            // Capture the real id we fell back to (best-effort; never throws).
-            try {
-              writeMarker(id, durable, { tempDir });
-            } catch {
-              /* best-effort marker write — never break delivery */
-            }
-            wanted = recent; // subsequent polls now treat this as the bound id.
-            log(
-              fresh
-                ? `[hermes-managed-host] '${id}': bound real session id ${recent} from gateway's most-recent live session (fallback).`
-                : `[hermes-managed-host] '${id}': relaunch grace elapsed; binding most-recent ATTACHED session ${recent} despite stale stamp (idle-session delivery).`,
-            );
-          }
-        } else if (attempts === 1) {
-          log(
-            `[hermes-managed-host] '${id}': most-recent gateway session ${recent} is stale (started before this delivery attempt); waiting up to ${resolvedGraceMs}ms (relaunch grace) for a fresh attach before binding it.`,
-          );
-        }
-      }
-    }
-
-    if (sessionId) {
-      if (attempts > 1) {
-        log(`[hermes-managed-host] visible TUI session '${label}' attached after ${attempts} poll(s); delivering.`);
-      }
-      return sessionId;
+    // Read per attempt: the TUI writes the id of a new conversation while this waits.
+    const row = ownSessionRow(listed, agentId, { activeSessionFile, tempDir, readMarker });
+    if (row) {
+      if (attempts > 1) log(`[hermes-managed-host] '${agentId}': its conversation is listed after ${attempts} poll(s); delivering.`);
+      return rowRealId(row);
     }
     if (now() >= deadline) return null;
     if (attempts === 1) {
-      log(`[hermes-managed-host] visible TUI session '${label}' not attached yet; waiting up to ${deadlineMs}ms for resume…`);
+      const own = ownSessionId(agentId, { activeSessionFile, tempDir, readMarker });
+      log(`[hermes-managed-host] '${agentId}': ${own ? `its conversation ${own} is not listed yet` : "it has no conversation yet"}; waiting up to ${deadlineMs}ms.`);
     }
     await sleepImpl(intervalMs);
   }
 }
 
-
-// v0.5.4: `runResolveSessionCli` and its `defaultWriteActiveSessionFile` default arrived from the host.
-//
-// A CLI ENTRY POINT IN A SESSION MODULE needs justifying, because "everything that mentions a session" is the
-// drawer this split is meant to avoid. What this command does is resolve WHICH session an agent should resume
-// and write the marker that records the answer — the same question `waitForActiveSession` answers for the
-// delivery path, asked by a human at a prompt instead. The two paths were already sharing
-// `readSessionIdMarker`/`writeSessionIdMarker` and the row pickers; what they did not share was a home.
-//
-// It is self-contained: measured, it needs no other function from the host, and its only host-side dependency
-// was `defaultWriteActiveSessionFile`, a 7-line default parameter with no other caller.
 
 function defaultWriteActiveSessionFile(filePath, sessionId) {
   const p = String(filePath || "").trim();
@@ -265,222 +83,126 @@ function defaultWriteActiveSessionFile(filePath, sessionId) {
   fs.writeFileSync(p, JSON.stringify({ session_id: sid }), { mode: 0o600 });
 }
 
+/**
+ * Leave the agent's conversation behind, for a fresh start the operator asked for: keep its id, then remove it from both
+ * places that name it, so that nothing is delivered into the old conversation before the TUI has opened the new one.
+ * @returns {string} the file the id is kept in, or "" when there was no conversation
+ */
+export function leaveOwnSession(agentId, {
+  activeSessionFile = process.env.AIFY_HERMES_ACTIVE_SESSION_FILE, tempDir = TMP_DIR, readMarker = readSessionIdMarker,
+  clearMarker = clearSessionMarker, keepLeft = keepLeftSession,
+} = {}) {
+  const left = ownSessionId(agentId, { activeSessionFile, tempDir, readMarker });
+  if (!left) return "";
+  const kept = keepLeft(agentId, left, "a fresh conversation was asked for");
+  clearMarker(agentId, tempDir);
+  if (activeSessionFile) fs.rmSync(activeSessionFile, { force: true });
+  return kept;
+}
 
+/**
+ * Whether hermes still has a conversation, and the id to resume it by. `gone` only when hermes itself says that it does
+ * not exist: not being listed is no proof (hermes lists a conversation from before its 1.0.7 gateway only once it was
+ * opened, and opening it is what `session.resume` does), and neither is an answer that never came.
+ * @returns {Promise<{resumeId: string, how: string, gone?: string}>}
+ */
+async function lookUpSession(client, saved) {
+  let id = 1;
+  for (const [frame, how] of [[buildSessionListFrame, "listed"], [buildSessionActiveListFrame, "live"]]) {
+    const row = pickSessionRowById(await client.request(frame({ id: id++ })).catch(() => null), saved);
+    if (row) return { resumeId: rowResumeKey(row), how };
+  }
+  try {
+    const opened = await client.request(buildSessionResumeFrame({ id: id++, sessionId: saved }));
+    // hermes answers with the conversation's latest part when it was compressed.
+    return { resumeId: String(opened?.stored_session_id || opened?.session_key || opened?.resumed || saved), how: "opened" };
+  } catch (error) {
+    if (isSessionGoneError(error)) return { resumeId: "", how: "gone", gone: error?.message || "session not found" };
+    return { resumeId: saved, how: `not checked: ${error?.message || error}` };
+  }
+}
+
+/**
+ * `resolve-session <agent> [--explicit <id>]`: the conversation a launch resumes, as one line on stdout, or an empty line
+ * for a fresh start. Everything else goes to stderr. The launcher runs it once, before the TUI.
+ */
 export async function runResolveSessionCli(agentId, deps = {}) {
   const {
     out = (s) => process.stdout.write(s),
     err = (s) => process.stderr.write(s),
-    // Injectable seams for tests.
-    openClient,
+    openClient = openGatewayWsClient,
     readMarker = readSessionIdMarker,
     writeMarker = writeSessionIdMarker,
-    // DEAD-MARKER CLEAR (session_key fix, 2026-06-04): when no resumable session
-    // is found we return "" (start fresh) AND clear the stale marker so the dead
-    // id stops recurring on the next send-driven spawn. Injectable for tests.
-    clearMarker = defaultClearSessionMarker,
+    clearMarker = clearSessionMarker,
+    keepLeft = keepLeftSession,
     writeActiveSessionFile = defaultWriteActiveSessionFile,
     tempDir = TMP_DIR,
     activeSessionFile = String(process.env.AIFY_HERMES_ACTIVE_SESSION_FILE || "").trim(),
-    // EXPLICIT-RESUME mode (BUG 2, 2026-06-03): when the operator passes
-    // `hermes-aify --resume <id>`, <id> is AUTHORITATIVE. We SKIP the gateway
-    // active_list query entirely and just SEED the per-agent active-session file
-    // + overwrite the session marker with <id>, so the in-session bridge's
-    // discoverSessionId reads <id> (primary: active-file) and the stale marker
-    // can never override it. This guarantees the registered handle == the visible
-    // TUI's resumed session, instead of falling through to a stale marker.
+    // `hermes-aify --resume <id>`, or the id the service named for a managed start: it goes before the saved one.
     explicitId = "",
-    // FRESH CONTEXT — the one instruction that must beat every resume path.
-    //
-    // `resumePolicy: "fresh_context"` reached the bridge correctly (a Reset set it, spawn-loop.mjs
-    // carried it; since D8 a fresh-context lifecycle start sets the variable below) and until 2026-08-31
-    // ONLY codex read it. Hermes resumed regardless,
-    // so `comms_restart freshContext=true` reported success and changed nothing: developer
-    // stayed on a 5 JUNE conversation until it reached 1,122,638 tokens against a 900k window and
-    // could no longer answer at all.
+    // A Reset. Until 2026-08-31 only codex honoured it: hermes resumed regardless, and an agent stayed on one
+    // conversation until it was too large to answer. So it is decided before anything can name a conversation.
     freshContext = String(process.env.AIFY_HERMES_FRESH_CONTEXT || "").trim() === "1",
+    gatewayUrl = process.env.AIFY_HERMES_GATEWAY_URL || process.env.HERMES_TUI_GATEWAY_URL || "",
   } = deps;
   const id = String(agentId || "").trim();
   if (!id) throw new Error("resolve-session requires an agentId");
+  const say = (text) => err(`[hermes-managed-host] resolve-session: agent '${id}' ${text}\n`);
+  const answer = (resolved, source) => { out(`${resolved}\n`); return { agentId: id, resolved, source }; };
 
-  // DECIDED FIRST, BEFORE ANY OTHER PATH RUNS. There are FOUR independent routes back to the old
-  // conversation, which is why clearing the marker is not a fix on its own:
-  //   1. the marker file;
-  //   2. `startResumeMarkerSync`, which rewrites that file from the gateway's live session -- the
-  //      marker held a June id with an mtime minutes old;
-  //   3. branch (b) below, which with no marker falls back to `active_list(most-recent)` -- the same
-  //      session, resurrected by another route;
-  //   4. the per-agent active-session file, which `discoverSessionId` reads as its PRIMARY source.
-  // Anything that executes before this decision is one more chance to resolve a session, so this
-  // returns without consulting the gateway at all.
   if (freshContext) {
-    // Bare dir, not `{ tempDir }` -- `clearSessionMarker`'s own shape, and the same call convention
-    // the stale-marker clear below uses. The options shape clears nothing and fails silently.
-    try { clearMarker(id, tempDir); } catch { /* best-effort; never block a launch */ }
-    if (activeSessionFile) {
-      try { writeActiveSessionFile(activeSessionFile, ""); } catch { /* best-effort */ }
-    }
-    err(`[hermes-managed-host] resolve-session: agent '${id}' -> FRESH (resumePolicy=fresh_context; marker and active file cleared).\n`);
-    out("\n");
-    return { agentId: id, resolved: "", source: "fresh-context" };
+    const kept = leaveOwnSession(id, { activeSessionFile, tempDir, readMarker, clearMarker, keepLeft });
+    say(`starts a new conversation: a fresh one was asked for.${kept ? ` The old id is kept in ${kept}.` : ""}`);
+    return answer("", "fresh-context");
   }
 
-  // Guard against an UNEXPANDED placeholder (e.g. `--resume "${HERMES_SESSION_ID}"`
-  // when the var is unset) — treat it as "no explicit" and fall through to
-  // active_list resolution, never seed a poison id (2026-06-04).
+  // An unexpanded `${HERMES_SESSION_ID}` is no id (2026-06-04).
   const explicit = String(explicitId || "").trim();
-  const explicitUsable = !!(explicit && isUsableSessionId(explicit));
-
-  // Read the gateway URL the wrapper already resolved + exported (ensure-host ran
-  // first). Without a gateway we cannot query ground truth.
-  const wsUrl = String(
-    deps.gatewayUrl || process.env.AIFY_HERMES_GATEWAY_URL || process.env.HERMES_TUI_GATEWAY_URL || "",
-  ).trim();
-
-  // EXPLICIT-RESUME: an operator/spawner `--resume <id>`. It is AUTHORITATIVE only when we
-  // CANNOT validate it (no gateway to consult) — then seed the marker + active file as before.
-  // When a gateway IS reachable we DO NOT seed blindly: <id> becomes the marker candidate and
-  // is DB-validated below. A dead key (e.g. an empty session hermes GC'd — the "session not
-  // found → stranded console" bug) then falls through to a CLEAN fresh start + marker clear
-  // instead of launching `hermes --resume <dead-id>`, which errors and strands the console.
-  if (explicitUsable && !wsUrl) {
-    try { writeMarker(id, explicit, { tempDir }); } catch { /* best-effort */ }
-    if (activeSessionFile) {
-      try { writeActiveSessionFile(activeSessionFile, explicit); } catch { /* best-effort */ }
-    }
-    err(`[hermes-managed-host] resolve-session: agent '${id}' → ${explicit} (explicit-resume; no gateway to validate; seeded marker + active file).\n`);
-    out(explicit + "\n");
-    return { agentId: id, resolved: explicit, source: "explicit-resume" };
+  // The agent's own saved one is asked for too: the id the service names can be out of date.
+  const candidates = [...new Set([isUsableSessionId(explicit) ? explicit : "",
+    ownSessionId(id, { activeSessionFile, tempDir, readMarker })])].filter(Boolean);
+  if (!candidates.length) {
+    say("starts its first conversation.");
+    return answer("", "none");
   }
 
-  // The actual marker FILE content (for the write-skip comparison below — the candidate may
-  // be an explicit id that differs from the file).
-  const fileMarker = (() => {
+  let found = { resumeId: candidates[0], how: "not checked: no gateway" };
+  const gone = [];
+  const wsUrl = String(gatewayUrl).trim();
+  if (wsUrl) {
+    let client = null;
     try {
-      return String(readMarker(id, { tempDir }) || "").trim();
-    } catch {
-      return "";
-    }
-  })();
-  // The id to resolve: an explicit `--resume` wins as the CANDIDATE, else the saved marker.
-  // Either way it is DB-validated below, so a dead candidate clears and starts fresh.
-  const marker = explicitUsable ? explicit : fileMarker;
-
-  if (!wsUrl) {
-    // No gateway to consult — fall back to the marker as-is (best we know).
-    out((marker || "") + "\n");
-    return { agentId: id, resolved: marker || "", source: marker ? "marker(no-gateway)" : "none" };
-  }
-
-  let client = null;
-  let resolved = "";
-  let source = "none";
-  let dbConsulted = false; // true only after a successful session.list query
-  try {
-    client = openClient
-      ? await openClient(wsUrl)
-      : await openGatewayWsClient(wsUrl);
-    let rid = 1;
-    const listResp = await client.request(
-      buildSessionActiveListFrame({ id: rid++, currentSessionId: "" }),
-    );
-    // SESSION-STABILITY fix (2026-06-04, the "fresh session on every restart" bug):
-    // a session is RESUMABLE if it exists in the gateway SessionDB (`session.list`)
-    // -- `hermes --tui --resume <key>` LOADS it from the DB. `active_list` only holds
-    // CURRENTLY-LIVE sessions, which is EMPTY after any gateway/aify-comms restart, so
-    // resolving the marker against active_list found "no live session" every restart
-    // -> fresh + cleared marker -> the agent abandoned its history and minted a new
-    // session each launch (verified: fresh gateway active_list=0, session.list=69
-    // incl. the real session). Consult the DB so a marker survives restarts.
-    let dbResp = null;
-    try {
-      dbResp = await client.request(buildSessionListFrame({ id: rid++ }));
-      dbConsulted = true;
-    } catch { dbResp = null; dbConsulted = false; /* DB list unavailable -> a live session, else (c) */ }
-    // RESUME resolution (session_key fix, 2026-06-04): the marker / visible-TUI
-    // resume id MUST be the DURABLE `session_key`, not the ephemeral runtime sid
-    // (`--resume` / session.resume require the durable key; the ephemeral is dead
-    // on the next attach → gateway 4007 "session not found"). We resolve the
-    // matched ROW and extract `rowResumeKey`, so even when the marker holds a
-    // stale ephemeral id that still matches a live row, we persist that row's
-    // durable key. (Delivery — prompt.submit/steer — stays on the ephemeral sid;
-    // that split lives in the loop's waitForActiveSession, untouched here.)
-    // (a) PREFER the marker when it is RESUMABLE FROM THE DB (stable across
-    //     restarts) -- match session.list first, then the live active_list.
-    const markerDbRow = marker && dbResp ? pickSessionRowById(dbResp, marker) : null;
-    const markerRow = markerDbRow || (marker ? pickSessionRowById(listResp, marker) : null);
-    if (markerRow) {
-      resolved = rowResumeKey(markerRow);
-      source = markerDbRow ? "marker(db-resumable)" : "marker(live)";
-    } else {
-      // (b) no marker / marker gone from the DB -> most-recent LIVE session (the
-      //     running-gateway case; never resurrects an arbitrary historical row).
-      const recentRow = pickMostRecentSessionRow(listResp);
-      const recentKey = recentRow ? rowResumeKey(recentRow) : "";
-      if (recentKey) {
-        resolved = recentKey;
-        source = "active_list(most-recent)";
+      client = await openClient(wsUrl);
+      for (const candidate of candidates) {
+        found = await lookUpSession(client, candidate);
+        if (!found.gone) break;
+        gone.push([candidate, found.gone]);
       }
+    } catch (error) {
+      found.how = `not checked: ${error?.message || error}`;
+    } finally {
+      try { client?.close?.(); } catch { /* ignore */ }
     }
-    // (c) the stored list could not be read and nothing is live: nothing says the saved session is gone, so it is
-    //     resumed, as when the whole query fails. The launcher starts fresh when nothing is printed.
-    if (!resolved && marker && !dbConsulted) {
-      resolved = marker;
-      source = "marker(list-unavailable)";
-    }
-  } catch (e) {
-    err(`[hermes-managed-host] resolve-session: active_list query failed (${e?.message || e}); falling back to marker.\n`);
-    resolved = marker || "";
-    source = marker ? "marker(query-failed)" : "none";
-  } finally {
-    try { client?.close?.(); } catch { /* ignore */ }
   }
 
-  if (resolved) {
-    // Converge launch == loop == marker == active-session file. Best-effort. Compare against
-    // the FILE content (not the candidate, which may be an explicit id) so a resolved id is
-    // persisted even when it equals the explicit candidate but differs from the saved marker.
-    if (resolved !== fileMarker) {
-      try { writeMarker(id, resolved, { tempDir }); } catch { /* best-effort */ }
-    }
-    if (activeSessionFile) {
-      try { writeActiveSessionFile(activeSessionFile, resolved); } catch { /* best-effort */ }
-    }
-    err(`[hermes-managed-host] resolve-session: agent '${id}' → ${resolved} (${source}).\n`);
-  } else {
-    // FRESH-FALLBACK + DEAD-MARKER CLEAR (session_key fix, 2026-06-04): no live
-    // row yielded a usable resume key. The wrapper treats "" as "start fresh".
-    // Clear the stale marker so the dead id stops recurring on the next
-    // send-driven spawn (a spawn that resumed a dead ephemeral id is exactly the
-    // 4007 "session not found" loop this fix breaks). Only clear here — never
-    // when a resumable id WAS found above. Best-effort; never blocks launch.
-    // A marker reaches this point only when `session.list` was read and does not contain it: an unread list or a
-    // failed query resolved to the marker above. Clearing one that is not proven dead loses the agent's history.
-    if (marker) {
-      // clearSessionMarker takes a BARE dir (not the { tempDir } options shape
-      // that read/writeSessionIdMarker use). Pass the dir directly.
-      try { clearMarker(id, tempDir); } catch { /* best-effort */ }
-      err(`[hermes-managed-host] resolve-session: agent '${id}' marker not in SessionDB (cleared stale marker; will start fresh).\n`);
-    } else {
-      err(`[hermes-managed-host] resolve-session: agent '${id}' has no resumable session yet (will start fresh; no marker).\n`);
-    }
+  for (const [left, why] of gone) {
+    const kept = keepLeft(id, left, `hermes no longer has it: ${why}`);
+    say(`${found.gone ? "starts a new conversation" : "resumes its own saved conversation"}: hermes no longer has ${left} (${why}). The old id is kept in ${kept}.`);
   }
-  out((resolved || "") + "\n");
-  return { agentId: id, resolved: resolved || "", source };
+  // The saved id stays where it is: the TUI's new conversation replaces it.
+  if (found.gone) return answer("", "gone");
+  // One id for the launch, the delivery loop and the in-session bridge. A failed write must not stop a launch.
+  try { writeMarker(id, found.resumeId, { tempDir }); } catch { /* the TUI writes its own */ }
+  if (activeSessionFile) {
+    try { writeActiveSessionFile(activeSessionFile, found.resumeId); } catch { /* the TUI writes its own */ }
+  }
+  say(`resumes ${found.resumeId} (${found.how}).`);
+  return answer(found.resumeId, found.how.split(":")[0]);
 }
 
 
-// v0.5.4: `startResumeMarkerSync` arrived from the host, two slices after it was first considered.
-//
-// It was DECLINED then for one reason: it needs `makeAifyHttpCall`, which `runDeliveryLoop` also uses and
-// which had no owner — an HTTP helper is neither session identity nor environment. Rather than drag it in to
-// improve a line count, the blocker was recorded and paid off separately: `aify-http.mjs` now owns the aify
-// client, so this function's closure is itself alone and every dependency is an already-extracted module.
-//
-// It belongs here because keeping the resume marker in step with the session hermes actually has is the same
-// subject as choosing that session in the first place. `waitForActiveSession` answers "which session"; this
-// keeps the recorded answer true while the session lives, so a later resume does not point at a session that
-// has moved on.
-
+// The TUI can start or switch conversations after launch. This keeps the saved id, and the one the service has, on the
+// conversation the agent has open, so that a restart resumes that one. It only ever writes the agent's own id.
 export function startResumeMarkerSync(opts = {}) {
   const {
     agentId,
@@ -489,6 +211,7 @@ export function startResumeMarkerSync(opts = {}) {
     openWs = openGatewayWsClient,
     // `() => ({gatewayUrl})` for the agent's live gateway: the delivery loop's own (0.9.10; a marker file until then).
     readGatewayUrl,
+    activeSessionFile = process.env.AIFY_HERMES_ACTIVE_SESSION_FILE,
     readMarker = readSessionIdMarker,
     writeMarker = writeSessionIdMarker,
     httpCall = makeAifyHttpCall(AIFY_SERVER_URL),
@@ -509,9 +232,9 @@ export function startResumeMarkerSync(opts = {}) {
       const listResp = await cli.request(
         buildSessionActiveListFrame({ id: nextId(), currentSessionId: "" }),
       );
-      const row = pickMostRecentSessionRow(listResp);
-      const durable = row ? String(rowResumeKey(row) || "").trim() : "";
-      if (!durable) return; // empty active_list → leave the marker as-is (never clear here)
+      const row = ownSessionRow(listResp, id, { activeSessionFile, tempDir, readMarker });
+      const durable = row ? rowResumeKey(row) : "";
+      if (!durable) return; // not listed (yet): the saved id stays
       let current = "";
       try { current = String(readMarker(id, { tempDir }) || "").trim(); } catch { current = ""; }
       if (durable === current) return;

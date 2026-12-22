@@ -11,11 +11,8 @@
 //      NOT here; that is install.sh's job. It attaches to THIS gateway host via
 //      HERMES_TUI_GATEWAY_URL.)
 //   3. DELIVERY: aify opens its OWN WS to the same gateway and resolves the
-//      agent's session via `session.active_list` — NATIVE-SESSION-ID model
-//      (2026-06-03): target the agent's bound REAL session id (the marker
-//      written at launch/register), with a most-recent-live-session fallback
-//      (symmetric with claude UUID / codex thread id). NOT the retired synthetic
-//      `aify-<agentId>` key. Then `prompt.submit {session_id, text}`. Events route
+//      agent's OWN session (hermes-own-session.mjs) in `session.active_list`.
+//      Then `prompt.submit {session_id, text}`. Events route
 //      to the TUI's transport
 //      (owner) so the TUI renders; aify's submit does NOT displace it. A 4009
 //      explicit queue waits for turn-end; ordinary busy sends use session.steer.
@@ -25,9 +22,7 @@
 // self-replies via comms_send + inReplyTo, which closes the require_reply run.
 // After a successful submit the run is left `delivered`.
 //
-// The real session id is re-discovered every delivery (the most-recent fallback
-// may rebind it), so it is NEVER cached — every delivery re-runs
-// `session.active_list`.
+// The TUI can switch sessions, so the id is never cached: every delivery asks again.
 
 import path from "path";
 import { fileURLToPath } from "url";
@@ -137,33 +132,6 @@ const IS_MAIN =
 // firing after N empties as before. Default 90s; configurable.
 // Per-probe HTTP timeout — short so a slow probe still completes within the
 // interval and counts as ONE failure (not a hang). Debounced by the threshold.
-
-// Flatten the many session.active_list envelope shapes into a row array. Mirrors
-// hermes-gateway-protocol.js's internal normalizer (kept local so the freshness
-// guard can read a chosen row's timestamp without an extra protocol export).
-
-// Freshness epoch (ms) of a session.active_list row — the SAME key precedence
-// pickMostRecentSession orders by (last_active → started_at → created_at). 0 when
-// no parseable timestamp is present (a row with no stamp can never clear a floor
-// that is > 0, so it's treated as not-fresh — the safe default for the guard).
-
-// The real id off an active_list row (`id` / `session_id` / `sessionId`).
-
-// Seed the per-agent active-session file (FIX C) in the SAME shape hermes' TUI
-// writes (useSessionLifecycle.ts writeActiveSessionFile → {"session_id": "..."}),
-// and that hermes' Python wrapper reads (_read_tui_active_session_file → .session_id).
-// Byte-compatible so the in-session bridge reads a real handle at launch instead of
-// the stale launch-time id. Best-effort; the caller swallows throws.
-
-// Freshness stamp of the row whose real id is `recentId` within an active_list
-// response (so the fallback can compare the CHOSEN most-recent session against
-// the freshness floor). 0 when the row can't be found / has no stamp.
-
-// The STABLE resume key the visible TUI attaches under. Its runtime id is
-// ephemeral; we match on this stable key in session.active_list. This MUST be
-// byte-identical to what the install.sh wrapper passes as HERMES_TUI_RESUME, so
-// it reuses the SAME sanitization scheme (pinnedSessionId from
-// hermes-session-id.js, which the wrapper mirrors via `tr -c 'a-zA-Z0-9_-'`).
 
 // Resolve the bound agentId from the PID-keyed temp file (same mechanism as
 // claude-channel.js), falling back to AIFY_AGENT_ID.
@@ -431,56 +399,13 @@ function readBoundAgentId() {
 // `deps` is injectable for tests:
 //   spawnImpl, fetchImpl, openWs, httpCall, installTeardown, sleepImpl,
 //   maxIterations (test bound; undefined → infinite).
-// RESUME-POINTER SYNC (2026-06-05): keep the agent's durable resume marker + aify session_handle
-// in lock-step with whatever session the TUI is LIVE on — independent of aify-comms delivery. The
-// TUI mints/switches sessions on its own (operator typing in the visible TUI), and the only prior
-// marker-update path (waitForActiveSession) runs ONLY on a delivery — so a directly-used agent kept
-// resuming a stale (often GC'd) key and started a FRESH "(untitled)" session on every restart,
-// losing the operator's thread (the lead bug, with 26 resumable sessions stranded). This
-// periodic best-effort beat reads the gateway's most-recent live session, takes its DURABLE key
-// (rowResumeKey — session.list/active_list rows expose it), and writes it to the marker + reports it
-// to aify, so the next launch resolves the live session. Pure READ of gateway truth + marker write;
-// never throws into delivery. An empty active_list (gateway idle/restarting) leaves the marker
-// UNCHANGED — clearing is resolve's job, not this beat's.
-
-// ---------------------------------------------------------------------------
-// `resolve-session` CLI mode — LAUNCH-SIDE session convergence (FIX C, 2026-06-03).
-// ---------------------------------------------------------------------------
-//
-// The three-id desync bug: at launch the wrapper resumed `--resume <marker>` but
-// the agent-keyed marker could be DAYS stale, so the visible TUI viewed a dead/old
-// session while the agent's real work landed in a gateway-host session the TUI
-// never viewed. The delivery loop already self-heals the marker from the active_list
-// fallback — but the VISIBLE TUI is exec'd ONCE at launch and never re-resolved, so
-// it stays pointed at the stale id.
-//
-// This verb makes LAUNCH agree with the loop by querying the gateway's GROUND TRUTH
-// (`session.active_list`) and resolving the freshest live session, so the visible
-// TUI resumes the SAME session the loop will target. Resolution:
-//   (a) the marker id, IF it is still a live row in active_list (continuous
-//       transcript — prefer the bound session when it's actually attached);
-//   (b) else the gateway's MOST-RECENT live session (the freshest real id);
-//   (c) else "" (no live session yet — first launch / cold gateway → the wrapper
-//       starts a FRESH session and the bridge captures its real id on register).
-// On (a)/(b) it PERSISTS the resolved id to the marker (best-effort) and seeds the
-// per-agent active-session file so the in-session bridge reads a real handle even
-// before the TUI writes its own. Prints the resolved id (or empty) as ONE line.
-//
-// ASYMMETRY(hermes): a hermes TUI can still CREATE or SWITCH sessions AFTER launch
-// (e.g. the operator starts a new chat). That post-launch switch is tracked by the
-// TUI's own writeActiveSessionFile() into HERMES_TUI_ACTIVE_SESSION_FILE (the plugin
-// pins that env at the stable per-agent path and prevents its deletion), and the
-// delivery loop re-resolves the freshest live session on EVERY delivery — so the
-// loop converges on the new session even though the launch-time resume id is now
-// historical. Launch resolves the BEST id known at launch; runtime convergence is
-// owned by the loop + the TUI's active-file writes, not by re-exec'ing the TUI.
 
 // ---------------------------------------------------------------------------
 // argv dispatch.
 // ---------------------------------------------------------------------------
 
 // Dispatch on argv. Modes:
-//   resolve-session <id>  → runResolveSessionCli (prints the freshest live id)
+//   resolve-session <id>  → runResolveSessionCli (prints the id the TUI resumes, or an empty line)
 //   run <agentId>         → runDeliveryLoop (claim/deliver loop + teardown)
 //   (none)                → legacy resident-driven loop using the bound agent.
 // `deps` is injectable for tests.
@@ -488,10 +413,7 @@ export async function runCli(argv, deps = {}) {
   const mode = String(argv[0] || "").trim();
   if (mode === "resolve-session") {
     const agentId = String(argv[1] || "").trim() || readBoundAgentId();
-    // Optional `--explicit <id>` (BUG 2): an operator `--resume <id>` is
-    // AUTHORITATIVE — seed the active-file + marker with <id>, skip the gateway
-    // query. Parsed from argv so the wrapper's explicit-resume branch can call
-    // `resolve-session <agentId> --explicit <id>`.
+    // `--explicit <id>`: an operator's `--resume <id>`, or the id the service named. It goes before the saved one.
     let explicitId = "";
     for (let i = 2; i < argv.length; i++) {
       const a = String(argv[i] || "");

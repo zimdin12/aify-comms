@@ -2,16 +2,26 @@
 // startResumeMarkerSync keeps the durable resume marker + aify handle tracking the TUI's live
 // session, independent of aify-comms delivery — fixing "fresh (untitled) session on every restart".
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { tmpDir } from "./_tmpdir.js";
 import { startResumeMarkerSync } from "../hermes-active-session.mjs";
 
 const tick = (ms = 40) => new Promise((r) => setTimeout(r, ms));
 
-// A gateway active_list with one live session whose durable id is a session_key-style key.
+// The gateway's list: this agent's conversation, and another agent's newer one (hermes lists both, #114).
 const liveList = {
   sessions: [
+    { id: "20260605_170000_another", title: "Another agent", started_at: "2026-06-05T17:00:00.000Z", message_count: 2 },
     { id: "20260605_161037_c57d9a", title: "Context Retention Banana Test", started_at: "2026-06-05T16:10:37.000Z", message_count: 6 },
   ],
 };
+
+// What the agent's own TUI wrote: the conversation it has open.
+const dir = tmpDir("aify-hermes-sync-test-");
+const activeSessionFile = path.join(dir, "active.json");
+const opened = (id) => fs.writeFileSync(activeSessionFile, id ? JSON.stringify({ session_id: id }) : "");
+opened("20260605_161037_c57d9a");
 
 function harness({ list, marker, gatewayUrl = "ws://127.0.0.1:8926/api/ws?token=t" } = {}) {
   const writes = [];
@@ -20,6 +30,7 @@ function harness({ list, marker, gatewayUrl = "ws://127.0.0.1:8926/api/ws?token=
     agentId: "next-fixtureguide",
     intervalMs: 1_000_000, // don't let the interval re-fire; we assert the immediate tick
     tempDir: "/tmp",
+    activeSessionFile,
     openWs: async () => ({ request: async () => list, close() {} }),
     readGatewayUrl: () => (gatewayUrl ? { gatewayUrl } : null),
     readMarker: () => marker,
@@ -29,7 +40,7 @@ function harness({ list, marker, gatewayUrl = "ws://127.0.0.1:8926/api/ws?token=
   return { stop, writes, patches };
 }
 
-// (1) Stale marker + a live session → marker updated to the live session's DURABLE key + PATCH fired.
+// (1) The TUI opened a conversation the saved id does not name → saved id and service follow it.
 {
   const { stop, writes, patches } = harness({ list: liveList, marker: "20260605_054328_DEADKEY" });
   await tick();
@@ -56,6 +67,18 @@ function harness({ list, marker, gatewayUrl = "ws://127.0.0.1:8926/api/ws?token=
   stop();
   assert.equal(writes.length, 0, "empty active_list must not touch the marker");
   assert.equal(patches.length, 0);
+}
+
+// (3b) The TUI has written nothing, and the saved conversation is not listed: another agent's is, and it is never taken,
+//      neither as the saved id nor in the service. Red before #114, which wrote the newest one to both.
+{
+  opened("");
+  const { stop, writes, patches } = harness({ list: liveList, marker: "20260605_054328_DEADKEY" });
+  await tick();
+  stop();
+  opened("20260605_161037_c57d9a");
+  assert.deepEqual(writes, [], "another agent's conversation was saved as this agent's");
+  assert.deepEqual(patches, [], "another agent's conversation was reported to the service as this agent's");
 }
 
 // (4) No gateway URL yet → no-op.

@@ -16,7 +16,7 @@ function normalizeRuntime(runtime) {
   return value || "generic";
 }
 
-function stateRoot() {
+export function stateRoot() {
   const xdgState = String(process.env.XDG_STATE_HOME || "").trim();
   if (xdgState) return xdgState;
   return path.join(os.homedir(), ".local", "state");

@@ -1,7 +1,6 @@
-import fs from "node:fs";
 import { RuntimeAdapter } from "./base.js";
 import { HermesController } from "../controllers/hermes-controller.js";
-import { readSessionIdMarker } from "../hermes-endpoint.js";
+import { readActiveSessionFile, readSessionIdMarker } from "../hermes-endpoint.js";
 
 export class HermesAdapter extends RuntimeAdapter {
   get name() { return "hermes"; }
@@ -35,7 +34,7 @@ export class HermesAdapter extends RuntimeAdapter {
   // source here so a plain visible Hermes TUI can bind its real native session
   // even though Hermes does not export HERMES_SESSION_ID.
   getCurrentSessionId() {
-    return this._readActiveSessionFile(process.env) || super.getCurrentSessionId();
+    return readActiveSessionFile(process.env.AIFY_HERMES_ACTIVE_SESSION_FILE || process.env.HERMES_TUI_ACTIVE_SESSION_FILE) || super.getCurrentSessionId();
   }
 
   // Operator takeover: the command an operator runs to attach a resident TUI to
@@ -82,7 +81,7 @@ export class HermesAdapter extends RuntimeAdapter {
     // (a) PRIMARY — the TUI active-session file (the live visible session). On an
     // explicit `--resume <id>` the wrapper seeds this with <id> (resolve-session
     // --explicit), so it's already authoritative here.
-    const active = this._readActiveSessionFile(env);
+    const active = readActiveSessionFile(env.AIFY_HERMES_ACTIVE_SESSION_FILE || env.HERMES_TUI_ACTIVE_SESSION_FILE);
     if (active) return active;
 
     // EXPLICIT OPERATOR RESUME (BUG 2, 2026-06-03): when the operator passed
@@ -112,37 +111,5 @@ export class HermesAdapter extends RuntimeAdapter {
       if (marked) return marked;
     }
     return null;
-  }
-
-  // Read the real session id from the TUI active-session file: a JSON object with
-  // `session_id` / `sessionId` / `id`, falling back to the raw file contents. The only
-  // reader since 0.7.0 deleted the service-side twin. Best-effort: never throws ("" on failure).
-  _readActiveSessionFile(env = process.env) {
-    const file = String(
-      env.AIFY_HERMES_ACTIVE_SESSION_FILE ||
-        env.HERMES_TUI_ACTIVE_SESSION_FILE ||
-        "",
-    ).trim();
-    if (!file) return "";
-    let raw = "";
-    try {
-      raw = String(fs.readFileSync(file, "utf8")).trim();
-    } catch {
-      return ""; // missing/unreadable → no active session
-    }
-    if (!raw) return "";
-    try {
-      const parsed = JSON.parse(raw);
-      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
-        for (const key of ["session_id", "sessionId", "id"]) {
-          const val = parsed[key];
-          if (typeof val === "string" && val.trim()) return val.trim();
-        }
-        return ""; // JSON object with no recognized id key
-      }
-    } catch {
-      // not JSON → treat the raw contents as the id (mirrors python fallback)
-    }
-    return raw;
   }
 }

@@ -4,7 +4,6 @@ import {
   makeAifyHttpCall,
 } from "./aify-http.mjs";
 import {
-  sessionKeyFor,
   startResumeMarkerSync,
 } from "./hermes-active-session.mjs";
 import {
@@ -13,17 +12,14 @@ import {
 } from "./hermes-delivery-run.mjs";
 import {
   clearSessionMarker as defaultClearSessionMarker,
-  readSessionIdMarker,
 } from "./hermes-endpoint.js";
 import { TMP_DIR } from "./hermes-env.mjs";
+import { ownSessionRow } from "./hermes-own-session.mjs";
 import { startSessionEffort } from "./hermes-session-effort.mjs";
 import { startGatewayLivenessProbe } from "./hermes-gateway-liveness.js";
 import {
   activeListRowsOrNull,
   buildSessionActiveListFrame,
-  pickMostRecentSessionRow,
-  pickSessionStatusById,
-  pickSessionStatusForKey,
 } from "./hermes-gateway-protocol.js";
 import {
   DEFAULT_IDLE_DEBOUNCE_TICKS,
@@ -362,45 +358,14 @@ export async function runDeliveryLoop(agentId, deps = {}) {
   // server window to a backstop. Uses the CURRENT wsClient (re-created each tick);
   // best-effort: a missing WS / RPC error returns "" (read as not-idle, so the
   // turn is never ended early on a transient gateway hiccup).
-  // Native-session-id model (2026-06-03): the turn-state detector reads the
-  // gateway session status for the agent's OWN real session (resumed at launch /
-  // captured at register), looked up by its real id. The synthetic `aify-<id>`
-  // key is the LEGACY fallback only — used until the real id binds (a fresh agent
-  // that hasn't been captured yet) so an old key-titled session still reports
-  // status. The real id is re-read each tick because the delivery loop's
-  // most-recent fallback may bind/refresh the marker between ticks.
-  const managedSessionKey = sessionKeyFor(id);
+  // Of the agent's OWN conversation, asked per tick because its TUI can switch. None listed reads as "", not idle.
   let statusRpcId = 700000;
   const readManagedSessionStatus = async () => {
     if (!wsClient) return "";
     const listResp = await wsClient.request(
       buildSessionActiveListFrame({ id: statusRpcId++, currentSessionId: "" }),
     );
-    let realId = "";
-    try {
-      realId = String(readSessionIdMarker(id, { tempDir: markerDir }) || "").trim();
-    } catch {
-      realId = "";
-    }
-    if (realId) {
-      const byId = pickSessionStatusById(listResp, realId);
-      if (byId) return byId;
-    }
-    // Not bound yet (or the bound session isn't live): fall back to the legacy
-    // synthetic-key title match so a pre-native session still reports status.
-    const byKey = pickSessionStatusForKey(listResp, managedSessionKey);
-    if (byKey) return byKey;
-    // FINAL FALLBACK (2026-06-06): the hermes gateway keys active_list rows by the
-    // EPHEMERAL runtime id + a human task TITLE, never the durable session_key — so
-    // a resumed/captured session misses BOTH lookups above and returns "" (read as
-    // not-idle → the gateway's idle/ready turn-end is never observed → in_turn latches
-    // `working` until the 30-min backstop: the cms/next-* stuck-`working` incident).
-    // The gateway is PER-AGENT (its own port), so active_list holds ONLY this agent's
-    // session(s) — the most-recent row IS this agent's live session. Read its status
-    // so turn-end fires. SAFE: the detector's observed-working guard + multi-tick idle
-    // debounce still prevent ending a turn early on a transient idle blip.
-    const recentRow = pickMostRecentSessionRow(listResp);
-    return String(recentRow?.status || "").trim();
+    return String(ownSessionRow(listResp, id, { tempDir: markerDir })?.status || "").trim();
   };
   // NO-TUI TEARDOWN BACKSTOP (FIX SET A2). Count the gateway host's ATTACHED
   // sessions via session.active_list. A visible TUI (or any non-loop WS client)

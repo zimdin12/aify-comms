@@ -50,6 +50,20 @@ export function buildRenderNoticeFrame({ id, sessionId, notice, status = "" }) {
   };
 }
 
+/** Open a stored conversation. hermes refuses one it does not have, and takes over one from before its 1.0.7 gateway. */
+export function buildSessionResumeFrame({ id, sessionId }) {
+  return { jsonrpc: "2.0", id, method: "session.resume", params: { session_id: String(sessionId || ""), cols: 80 } };
+}
+
+/**
+ * Whether hermes said that it has no such conversation. An agent loses its conversation on this answer, so it is exactly
+ * the two refusals hermes gives for that: 4007 "session not found" before 1.0.7, the reason `not_found` since. 4007 alone
+ * also means "session no longer live; retry resume", and "not found" is also said of a profile.
+ */
+export function isSessionGoneError(error) {
+  return error?.data?.reason === "not_found" || (Number(error?.code) === 4007 && error?.message === "session not found");
+}
+
 export function buildSessionListFrame({ id }) {
   return {
     jsonrpc: "2.0",
@@ -84,13 +98,10 @@ export function buildSessionActiveListFrame({ id, currentSessionId = "" } = {}) 
 }
 
 // Normalize the many session.active_list envelope shapes into a flat row array.
-// Shared by pickSessionForKey / pickSessionById / pickMostRecentSession /
-// pickSessionStatusForKey so every resolver reads the same wire shapes.
+// Shared by pickSessionRowById and pickSessionStatusById, so both read the same wire shapes.
 /**
  * The session rows of a session.active_list answer, in any of the envelopes hermes has sent, or NULL for
- * an answer in none of them. THE one parser: the status path here and the delivery path in
- * hermes-active-session.mjs used to carry byte-identical copies (held together by
- * hermes-active-list-parsers-agree.test.js). Null is unknown, and a caller deciding that NO session is
+ * an answer in none of them. THE one parser. Null is unknown, and a caller deciding that NO session is
  * attached must not read an unrecognised reply as an empty list (review of 53ba3622: the doctor and the
  * delivery loop both did).
  */
@@ -114,7 +125,7 @@ function activeListRows(activeListResponse) {
 // This is the gateway's in-memory `_sessions` dict key — REGENERATED on every
 // gateway (re)attach/restart. Use it for DELIVERY (prompt.submit / session.steer
 // target this ephemeral sid), NEVER for resume/marker persistence.
-function rowRealId(r) {
+export function rowRealId(r) {
   return String(r?.id || r?.session_id || r?.sessionId || "").trim();
 }
 
@@ -132,87 +143,8 @@ export function rowResumeKey(r) {
   return String(r?.session_key || r?.sessionKey || rowRealId(r) || "").trim();
 }
 
-// Pick the row for the visible TUI from a session.active_list response. The
-// stable key is `aify-<agentId>`; the live runtime `id` we actually submit
-// against is ephemeral. Match precedence:
-//   1. exact `session_key === key`
-//   2. exact `id === key`
-//   3. title contains/matches `key` (the TUI sets its title to the resume key)
-//   4. freshest by last_active / started_at / created_at (best-effort)
-// Returns the matched row's runtime id (string) or null when nothing matches.
-export function pickSessionForKey(activeListResponse, key) {
-  const wanted = String(key || "").trim();
-  const rows = activeListRows(activeListResponse);
-  if (!rows.length) return null;
-
-  const rowId = rowRealId;
-
-  if (wanted) {
-    // 1. exact session_key match
-    for (const r of rows) {
-      if (String(r?.session_key || r?.sessionKey || "").trim() === wanted) {
-        const id = rowId(r);
-        if (id) return id;
-      }
-    }
-    // 2. exact runtime id match
-    for (const r of rows) {
-      if (rowId(r) === wanted) return wanted;
-    }
-    // 3. title match (the TUI titles itself with the resume key)
-    for (const r of rows) {
-      const title = String(r?.title || r?.name || "").trim();
-      if (title && (title === wanted || title.includes(wanted))) {
-        const id = rowId(r);
-        if (id) return id;
-      }
-    }
-  }
-
-  // 4. freshest by timestamp; fall back to the first row with an id.
-  const stamp = (s) =>
-    Number(
-      Date.parse(
-        s?.last_active || s?.lastActive || s?.started_at || s?.startedAt || s?.created_at || s?.createdAt || 0,
-      ),
-    ) || 0;
-  let best = null;
-  let bestStamp = -1;
-  for (const r of rows) {
-    const id = rowId(r);
-    if (!id) continue;
-    const t = stamp(r);
-    if (best === null || t > bestStamp) {
-      best = id;
-      bestStamp = t;
-    }
-  }
-  return best;
-}
-
-// Native-session-id model (2026-06-03): rows in a session.active_list response
-// expose the session's REAL id (the same timestamp id hermes assigns claude-style
-// — `id` / `session_id` / `sessionId`). The native-id delivery loop targets the
-// agent's OWN real session (resumed at launch / captured at register), NOT the
-// synthetic `aify-<agentId>` key, so it must match a row by that real id.
-// Returns the matched row's real id (string) or null when nothing matches.
-export function pickSessionById(activeListResponse, realId) {
-  const wanted = String(realId || "").trim();
-  if (!wanted) return null;
-  const rows = activeListRows(activeListResponse);
-  for (const r of rows) {
-    if (rowRealId(r) === wanted) return wanted;
-  }
-  return null;
-}
-
-// Row-returning variant of pickSessionById (2026-06-04, session_key fix). The
-// resume/marker resolver needs the matched row so it can extract the DURABLE
-// `rowResumeKey` rather than the ephemeral id. Matches a row whose EPHEMERAL id
-// OR durable session_key equals `wanted` — a marker may hold either form (the
-// delivery loop persists the ephemeral; an older launch persisted the durable).
-// Returns the matched row object, or null. Delivery callers keep the string
-// pickSessionById above (they target the ephemeral sid).
+// The row of one conversation, by its live id or its durable `session_key`: an agent's saved id may be either, since
+// older releases saved the live one. Null when it is not in the list.
 export function pickSessionRowById(activeListResponse, realId) {
   const wanted = String(realId || "").trim();
   if (!wanted) return null;
@@ -225,78 +157,6 @@ export function pickSessionRowById(activeListResponse, realId) {
     if (String(r?.session_key || r?.sessionKey || "").trim() === wanted) return r;
   }
   return null;
-}
-
-// Native-session-id model FALLBACK (2026-06-03): when the agent has not yet bound
-// a real session id (no marker) OR the bound id is not in active_list, deliver to
-// the gateway's MOST-RECENT live session. The active_list is this agent's OWN
-// gateway host, so the freshest row is the visible TUI the operator is looking at.
-// Returns the freshest row's real id (by last_active/started_at/created_at), or
-// the first row with an id, or null when there are no live sessions.
-export function pickMostRecentSession(activeListResponse) {
-  const row = pickMostRecentSessionRow(activeListResponse);
-  return row ? rowRealId(row) : null;
-}
-
-// Row-returning variant of pickMostRecentSession (2026-06-04, session_key fix).
-// The resume/marker resolver uses this so it can persist the DURABLE
-// `rowResumeKey` of the freshest live session rather than its ephemeral id.
-// Returns the freshest row object (by last_active/started_at/created_at), the
-// first row with an ephemeral id when no timestamps, or null. Delivery callers
-// keep the string pickMostRecentSession above (they target the ephemeral sid).
-export function pickMostRecentSessionRow(activeListResponse) {
-  const rows = activeListRows(activeListResponse);
-  if (!rows.length) return null;
-  const stamp = (s) =>
-    Number(
-      Date.parse(
-        s?.last_active || s?.lastActive || s?.started_at || s?.startedAt || s?.created_at || s?.createdAt || 0,
-      ),
-    ) || 0;
-  let best = null;
-  let bestStamp = -1;
-  for (const r of rows) {
-    const id = rowRealId(r);
-    if (!id) continue;
-    const t = stamp(r);
-    if (best === null || t > bestStamp) {
-      best = r;
-      bestStamp = t;
-    }
-  }
-  return best;
-}
-
-// WS5 Task 5.2 (event-driven turn-END): read the matched session's live
-// `status` from a session.active_list response. The gateway tracks
-// session["running"] (True for the whole duration of an agent turn) and surfaces
-// it per row as `status` (tui_gateway/server.py _session_live_status:
-// running→"working", agent-not-ready→"starting", pending→"waiting", else→"idle").
-// This is the gateway's OWN process truth about its turn — the host-observable
-// turn-boundary signal the managed-host loop uses to clear turn_busy the moment a
-// turn ends, instead of waiting out the server's stale window. Match precedence
-// mirrors pickSessionForKey (session_key, then title). Returns the status string,
-// or "" when the key is absent / shape unknown (treated as NOT idle by callers).
-export function pickSessionStatusForKey(activeListResponse, key) {
-  const wanted = String(key || "").trim();
-  if (!wanted) return "";
-  const rows = activeListRows(activeListResponse);
-  if (!rows.length) return "";
-  const statusOf = (r) => String(r?.status || "").trim();
-  // 1. exact session_key match
-  for (const r of rows) {
-    if (String(r?.session_key || r?.sessionKey || "").trim() === wanted) {
-      return statusOf(r);
-    }
-  }
-  // 2. title match (the TUI titles itself with the resume key)
-  for (const r of rows) {
-    const title = String(r?.title || r?.name || "").trim();
-    if (title && (title === wanted || title.includes(wanted))) {
-      return statusOf(r);
-    }
-  }
-  return "";
 }
 
 // Native-session-id model (2026-06-03): read the live `status` for a row matched

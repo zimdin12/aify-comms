@@ -21,10 +21,17 @@ Hermes delivery is the **visible-TUI gateway-host model** with a
   requirement (no headless delivery, no popup windows).
 - **Native session id:** the wrapper resumes the agent's REAL Hermes session
   id; the synthetic `aify-<agentId>` session and its pre-seed/rename dance are
-  retired. The delivery loop targets the real id (read from an agent-keyed
-  marker, with a most-recent-live-session fallback), and `resolve-session`
-  (in `hermes-managed-host.js`) converges the resume id against the gateway's
-  live `session.active_list` at launch.
+  retired.
+- **An agent only ever gets its own conversation** (`hermes-own-session.mjs`): the
+  one its TUI has open, which the TUI writes to the agent's active-session file,
+  or else the saved id. The gateway's session list is never used to pick one:
+  since Hermes 1.0.7 it holds the conversations of every agent on the profile.
+- At launch `resolve-session` asks Hermes for the conversation the service or an
+  operator named, then for the agent's saved one, and opens it
+  when it is not listed. Only when Hermes answers that it does not exist does a
+  new one start. The old id is then kept in
+  `~/.local/state/aify-comms/hermes-left-conversations/<agent>.log`, one line per
+  conversation with the time and the reason.
 - The loop authors no reply (wake-only, symmetric with `claude-channel.js`):
   the in-session Hermes agent has the `comms_*` tools and self-replies with
   `comms_send(... inReplyTo=...)`, which closes the run.
@@ -250,4 +257,4 @@ When Hermes is launched through `hermes-aify`, the wrapper exports the server UR
 
 - Managed and resident Hermes support non-interrupting mid-turn insertion through native `session.steer`. Explicitly queued work waits for turn-end; rejected or racing busy delivery requeues instead of falling through to interrupting `prompt.submit`. The native ACP/controller fallback has a narrower surface and may require a follow-up dispatch instead.
 - Conversation state for the default path lives in the visible Hermes TUI session, reached by the delivery loop through `session.active_list` plus `prompt.submit` while idle or `session.steer` while busy against the agent's real session id. The native ACP/controller fallback keeps its own controller session or synthesized context and is a debug/fallback surface, not the preferred harness-console path.
-- Resident Hermes uses the real `hermes --tui` under `hermes-aify` and supports operator-driven multi-turn interactively. The per-agent delivery loop submits into the active visible TUI session, so dispatched work must render in the operator's open console. Fresh wrapper launches avoid binding a synthetic `aify-<agentId>` session; `resolve-session` converges the resume id against the gateway's live session list, and the active-session file or explicit `--resume` is otherwise the source of truth. A stale saved handle falls back to the gateway's most-recent live session (and is re-persisted to the agent-keyed marker). If no visible session ever attaches to the gateway, dispatch fails loudly with an actionable message instead of resuming or creating a hidden session.
+- Resident Hermes uses the real `hermes --tui` under `hermes-aify` and supports operator-driven multi-turn interactively. The per-agent delivery loop submits into the active visible TUI session, so dispatched work must render in the operator's open console. Fresh wrapper launches avoid binding a synthetic `aify-<agentId>` session; the active-session file, an explicit `--resume` or the saved id says which conversation is the agent's, and no other is ever used. If no visible session ever attaches to the gateway, dispatch fails loudly with an actionable message instead of resuming or creating a hidden session.

@@ -93,3 +93,22 @@ export function clearSessionMarker(agentId, dir = defaultMarkerTmpDir()) {
     /* best-effort: never throw on teardown */
   }
 }
+
+/**
+ * The conversation an agent's TUI has open, from its active-session file: `{"session_id": ...}`, `sessionId` or `id`, else
+ * the raw text. "" when there is no file, or it names none (the TUI empties it at its start and writes once it has one).
+ */
+export function readActiveSessionFile(file) {
+  const target = String(file || "").trim();
+  if (!target) return "";
+  let raw = "";
+  try { raw = fs.readFileSync(target, "utf8").trim(); } catch { return ""; }
+  try {
+    const parsed = JSON.parse(raw);
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+      const named = [parsed.session_id, parsed.sessionId, parsed.id].find((value) => typeof value === "string" && value.trim());
+      return named ? named.trim() : "";
+    }
+  } catch { /* not JSON: the text itself is the id */ }
+  return raw;
+}

@@ -142,16 +142,9 @@ export async function deliverRun({
 } = {}) {
   await reportTurnBusy(httpCall, agentId, { busy: true, runId: run?.id || "" }).catch(() => {});
   let id = typeof rpcId === "number" ? rpcId : Date.now() % 100000;
-  // STALE-SESSION BIND-RACE GUARD: capture WHEN this delivery attempt began so
-  // waitForActiveSession's most-recent fallback only binds a session that started
-  // at/after this point — never a stale pre-relaunch session the reused gateway is
-  // still listing while the fresh `hermes --tui` re-attaches.
-  const deliveryStartedAt = now();
   try {
-    // Re-discover the agent's REAL session id every delivery (native-session-id
-    // model, 2026-06-03), WAITING (bounded) for the cold-start attach to finish.
-    // waitForActiveSession resolves by the bound real id (marker) with a
-    // most-recent-live-session fallback — never the synthetic `aify-<agentId>`.
+    // The agent's own conversation, looked up for every delivery because its TUI can switch, and waited for (bounded)
+    // while a cold start is still opening it.
     const sessionId = await waitForActiveSession({
       wsClient,
       agentId,
@@ -161,7 +154,6 @@ export async function deliverRun({
       intervalMs: attachPollMs,
       sleepImpl,
       now,
-      since: deliveryStartedAt,
     });
     if (!sessionId) {
       // No visible TUI session attached this attempt. Count CONSECUTIVE empties

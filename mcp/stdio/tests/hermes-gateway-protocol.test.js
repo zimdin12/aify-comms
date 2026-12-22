@@ -7,13 +7,11 @@ import {
   buildRenderNoticeFrame,
   buildSessionListFrame,
   buildSessionActiveListFrame,
-  pickSessionForKey,
-  pickSessionById,
-  pickMostRecentSession,
+  buildSessionResumeFrame,
+  isSessionGoneError,
   pickSessionRowById,
-  pickMostRecentSessionRow,
+  rowRealId,
   rowResumeKey,
-  pickSessionStatusForKey,
   pickSessionStatusById,
   isGatewaySessionIdle,
   isSessionBusyError,
@@ -79,104 +77,11 @@ test("buildSessionActiveListFrame defaults current_session_id to empty string", 
   assert.deepEqual(frame.params, { current_session_id: "" });
 });
 
-test("pickSessionForKey: matches the row by stable session_key, returns live runtime id", () => {
-  const resp = {
-    result: {
-      sessions: [
-        { id: "ab12cd34", session_key: "aify-sc-hermes", status: "ready", started_at: "2026-05-31T10:00:00Z" },
-        { id: "ff00ff00", session_key: "aify-other", status: "ready", started_at: "2026-05-31T11:00:00Z" },
-      ],
-    },
-  };
-  // Even though the OTHER session is fresher, the key match wins and we get the
-  // EPHEMERAL runtime id (not the stable key).
-  assert.equal(pickSessionForKey(resp, "aify-sc-hermes"), "ab12cd34");
-});
-
-test("pickSessionForKey: matches by exact runtime id when key is an id", () => {
-  const resp = { sessions: [{ id: "ab12cd34", session_key: "aify-x" }] };
-  assert.equal(pickSessionForKey(resp, "ab12cd34"), "ab12cd34");
-});
-
-test("pickSessionForKey: matches by title when no key/id match", () => {
-  const resp = {
-    result: {
-      sessions: [{ id: "deadbeef", title: "aify-sc-hermes", status: "ready" }],
-    },
-  };
-  assert.equal(pickSessionForKey(resp, "aify-sc-hermes"), "deadbeef");
-});
-
-test("pickSessionForKey: falls back to freshest by last_active when no match", () => {
-  const resp = {
-    result: {
-      sessions: [
-        { id: "old111", session_key: "k-old", last_active: "2026-05-31T09:00:00Z" },
-        { id: "new222", session_key: "k-new", last_active: "2026-05-31T12:00:00Z" },
-      ],
-    },
-  };
-  assert.equal(pickSessionForKey(resp, "aify-nomatch"), "new222");
-});
-
-test("pickSessionForKey: returns null for empty/unknown response shapes", () => {
-  assert.equal(pickSessionForKey({ result: { sessions: [] } }, "aify-x"), null);
-  assert.equal(pickSessionForKey(null, "aify-x"), null);
-  assert.equal(pickSessionForKey({}, "aify-x"), null);
-});
-
 // ---------------------------------------------------------------------------
 // Native-session-id resolvers (2026-06-03 Task 3): pickSessionById +
 // pickMostRecentSession. The native-id delivery loop targets the agent's OWN
 // real session id (resumed at launch / captured at register), not aify-<id>.
 // ---------------------------------------------------------------------------
-
-test("pickSessionById: matches a row by its REAL session id (id / session_id / sessionId)", () => {
-  const resp = {
-    result: {
-      sessions: [
-        { id: "20260603_aaa", status: "idle" },
-        { session_id: "20260603_bbb", status: "working" },
-        { sessionId: "20260603_ccc", status: "idle" },
-      ],
-    },
-  };
-  assert.equal(pickSessionById(resp, "20260603_aaa"), "20260603_aaa");
-  assert.equal(pickSessionById(resp, "20260603_bbb"), "20260603_bbb");
-  assert.equal(pickSessionById(resp, "20260603_ccc"), "20260603_ccc");
-});
-
-test("pickSessionById: null when the id is not live / empty / unknown shape", () => {
-  const resp = { result: { sessions: [{ id: "real-1" }] } };
-  assert.equal(pickSessionById(resp, "not-there"), null);
-  assert.equal(pickSessionById(resp, ""), null);
-  assert.equal(pickSessionById(null, "real-1"), null);
-  assert.equal(pickSessionById({ result: { sessions: [] } }, "real-1"), null);
-});
-
-test("pickMostRecentSession: returns the freshest live session's real id (the visible TUI)", () => {
-  const resp = {
-    result: {
-      sessions: [
-        { id: "old", started_at: "2026-06-03T09:00:00Z" },
-        { id: "newest", started_at: "2026-06-03T12:00:00Z" },
-        { id: "mid", started_at: "2026-06-03T10:00:00Z" },
-      ],
-    },
-  };
-  assert.equal(pickMostRecentSession(resp), "newest");
-});
-
-test("pickMostRecentSession: falls back to the first row with an id when no timestamps", () => {
-  const resp = { result: { sessions: [{ id: "first" }, { id: "second" }] } };
-  assert.equal(pickMostRecentSession(resp), "first");
-});
-
-test("pickMostRecentSession: null when there are no live sessions / unknown shape", () => {
-  assert.equal(pickMostRecentSession({ result: { sessions: [] } }), null);
-  assert.equal(pickMostRecentSession(null), null);
-  assert.equal(pickMostRecentSession({}), null);
-});
 
 // ---------------------------------------------------------------------------
 // rowResumeKey + row-returning resolvers (2026-06-04 session_key fix). The
@@ -221,19 +126,6 @@ test("pickSessionRowById: matches by ephemeral id OR durable session_key, return
   assert.equal(pickSessionRowById(null, "x"), null);
 });
 
-test("pickMostRecentSessionRow: returns the freshest row so the caller can take its session_key", () => {
-  const resp = {
-    result: {
-      sessions: [
-        { id: "old-sid", session_key: "20260603_090000_old", started_at: "2026-06-03T09:00:00Z" },
-        { id: "new-sid", session_key: "20260603_120000_new", started_at: "2026-06-03T12:00:00Z" },
-      ],
-    },
-  };
-  assert.equal(rowResumeKey(pickMostRecentSessionRow(resp)), "20260603_120000_new");
-  assert.equal(pickMostRecentSessionRow({ result: { sessions: [] } }), null);
-});
-
 test("pickSessionStatusById: reads the live status for a row matched by its real id", () => {
   const resp = {
     result: {
@@ -258,36 +150,6 @@ test("pickSessionStatusById: reads the live status for a row matched by its real
 // ended → POST /turn-end. This is the gateway's OWN process state, NOT the aify
 // server's derived status (anti-feedback-loop safe).
 // ---------------------------------------------------------------------------
-
-test("pickSessionStatusForKey: returns the matched row's status by session_key", () => {
-  const resp = {
-    result: {
-      sessions: [
-        { id: "ab12", session_key: "aify-sc-hermes", status: "working" },
-        { id: "cd34", session_key: "aify-other", status: "idle" },
-      ],
-    },
-  };
-  assert.equal(pickSessionStatusForKey(resp, "aify-sc-hermes"), "working");
-});
-
-test("pickSessionStatusForKey: matches by title when no session_key match", () => {
-  const resp = {
-    result: { sessions: [{ id: "ab12", title: "aify-sc-hermes", status: "idle" }] },
-  };
-  assert.equal(pickSessionStatusForKey(resp, "aify-sc-hermes"), "idle");
-});
-
-test("pickSessionStatusForKey: returns '' when the key is not present", () => {
-  const resp = { result: { sessions: [{ id: "ab12", session_key: "aify-other", status: "working" }] } };
-  assert.equal(pickSessionStatusForKey(resp, "aify-sc-hermes"), "");
-});
-
-test("pickSessionStatusForKey: returns '' for empty/unknown response shapes", () => {
-  assert.equal(pickSessionStatusForKey({ result: { sessions: [] } }, "aify-x"), "");
-  assert.equal(pickSessionStatusForKey(null, "aify-x"), "");
-  assert.equal(pickSessionStatusForKey({}, "aify-x"), "");
-});
 
 test("isGatewaySessionIdle: true for the done/at-prompt statuses", () => {
   // 2026-06-06: the hermes gateway reports "ready" (the "─ ready │" prompt footer) when a
@@ -321,4 +183,22 @@ test("isSessionBusyError rejects unrelated errors", () => {
   assert.equal(isSessionBusyError({ code: 5000, message: "policy denied" }), false);
   assert.equal(isSessionBusyError(null), false);
   assert.equal(isSessionBusyError(undefined), false);
+});
+
+test("isSessionGoneError: only hermes saying that the conversation does not exist", () => {
+  for (const gone of [{ code: 4007, message: "session not found" }, { code: 4001, message: "not_found", data: { reason: "not_found" } }]) assert.equal(isSessionGoneError(gone), true, JSON.stringify(gone));
+  // "Try again", another thing that is missing, a hermes without the method, a failure: none says that a conversation is gone.
+  for (const other of [{ code: 4007, message: "session no longer live; retry resume" }, { code: 4007, message: "session_key required" },
+    { code: 4064, message: "profile 'work' not found" }, { code: -32601, message: "unknown method: session.resume" }, { code: 5000, message: "storage_unavailable" },
+    { code: 4003, message: "permission_denied" }, new Error("hermes gateway WS closed"), null]) assert.equal(isSessionGoneError(other), false, JSON.stringify(other));
+});
+
+test("buildSessionResumeFrame: opens one conversation by its id", () => {
+  assert.deepEqual(buildSessionResumeFrame({ id: 7, sessionId: "own-key" }),
+    { jsonrpc: "2.0", id: 7, method: "session.resume", params: { session_id: "own-key", cols: 80 } });
+});
+
+test("rowRealId: the live id in any of its spellings, and none without a row", () => {
+  for (const row of [{ id: "a", session_key: "k" }, { session_id: "a" }, { sessionId: " a " }]) assert.equal(rowRealId(row), "a");
+  for (const row of [null, {}, { session_key: "k" }]) assert.equal(rowRealId(row), "");
 });

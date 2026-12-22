@@ -1,482 +1,157 @@
-// `resolve-session` — which hermes session an agent resumes, decided once at launch.
+// `resolve-session`: which hermes conversation a launch resumes. It prints one id, or an empty line for a fresh start.
 //
-// Fifth cluster off the V8-coverage census. `runResolveSessionCli` and its
-// `defaultWriteActiveSessionFile` default had a zero call count, and the decision they make is behind
-// three named incidents recorded in the source:
+// THE RULES, each from an incident:
+//   * An agent only ever gets its OWN conversation back. Since hermes 1.0.7 the gateway lists every agent's, and "the
+//     newest live one" gave one agent another's (#114).
+//   * Not being listed is no proof that a conversation is gone: hermes lists one from before its 1.0.7 gateway only once
+//     it was opened. So it is opened, and only hermes saying that it does not exist starts a fresh one.
+//   * A fresh start never loses the old id: it is kept in a file, and the line on stderr names it.
+//   * A dead `--resume` id is not launched: `hermes --resume <dead>` errors and strands the console.
+//   * The DURABLE key is what is resumed and saved, even when the saved id was a live one.
 //
-//   * THE FRESH-SESSION-EVERY-RESTART BUG. `active_list` holds only CURRENTLY-LIVE sessions and is empty
-//     after any gateway restart, so resolving a marker against it found "no live session" every launch,
-//     cleared the marker, and minted a new session — the agent abandoned its history each time. The DB
-//     (`session.list`) is consulted so a marker survives a restart, and is PREFERRED over the live list.
-//   * THE 4007 "SESSION NOT FOUND" LOOP. `--resume` needs the DURABLE `session_key`, not the ephemeral
-//     runtime id, so the matched ROW is resolved and its resume key persisted — even when the marker
-//     held a stale ephemeral id that still matched a live row.
-//   * THE STRANDED CONSOLE. An operator's explicit `--resume <id>` is authoritative ONLY when there is no
-//     gateway to validate it against. With a gateway it becomes a candidate and is DB-validated, so a
-//     dead id falls through to a clean fresh start instead of launching `hermes --resume <dead-id>`.
-//
-// AND THE CLEAR IS CONDITIONAL ON PROOF. The stale marker is cleared only when `session.list` SUCCEEDED
-// and did not contain it. If the DB was unavailable the marker cannot be shown dead, and clearing it is
-// the lost-history bug again — so the marker is kept, and resumed when nothing else is live.
-//
-// Every seam is already injectable, so this needs no network and no gateway: the module takes its client
-// opener, its marker reader/writer/clearer, its active-file writer, its temp dir and its two streams.
+// Every seam is injected, so this needs no gateway.
 
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 
-import { runResolveSessionCli } from "../hermes-active-session.mjs";
+import { leaveOwnSession, runResolveSessionCli } from "../hermes-active-session.mjs";
+import { keepLeftSession } from "../hermes-own-session.mjs";
+import { tmpDir } from "./_tmpdir.js";
 
 const AGENT = "sc-hermes";
-const WS = "ws://127.0.0.2:9/api/ws";
+const SAVED = "20260605_054210_abc123";
+const DIR = tmpDir("aify-hermes-resolve-test-");
 
-// A row as the gateway reports one: an EPHEMERAL `id` and a DURABLE `session_key`.
-function row(id, sessionKey, lastActive = "2026-08-17T09:00:00Z") {
-  return { id, session_key: sessionKey, last_active: lastActive };
-}
+// A row as hermes 1.0.6 and earlier report one: a live `id` and a durable `session_key`. Since 1.0.7 both are the same.
+const row = (id, sessionKey) => ({ id, session_key: sessionKey, last_active: "2026-08-17T09:00:00Z" });
+// Newer than anything of this agent's, and in every list.
+const ANOTHER = { ...row("eph-other", "another-agents"), last_active: "2099-01-01T00:00:00Z" };
+const NOT_FOUND = { code: 4001, message: "not_found", data: { reason: "not_found" } };
 
-function listOf(rows) {
-  return { result: { sessions: rows } };
-}
-
-// Records everything the CLI did, and answers the two frames it sends in order.
-// SEALED AT MODULE SCOPE, because `gatewayUrl: ""` cannot express "no gateway" on its own. The module reads
-// `deps.gatewayUrl || process.env.AIFY_HERMES_GATEWAY_URL || process.env.HERMES_TUI_GATEWAY_URL`, so an empty
-// dep falls THROUGH to the ambient value — and a live hermes wrapper exports one. Two tests here assert the
-// no-gateway branch; both passed on this machine and failed in a reviewer's live environment, which is the
-// third instance of this shape in as many review rounds. Every test in this file supplies its own gatewayUrl,
-// so deleting the ambient pair costs nothing and removes the fall-through.
-const GATEWAY_CARRIERS = ["AIFY_HERMES_GATEWAY_URL", "HERMES_TUI_GATEWAY_URL"];
-for (const name of GATEWAY_CARRIERS) delete process.env[name];
-assert.deepEqual(GATEWAY_CARRIERS.filter((n) => process.env[n] !== undefined), [],
-  "the gateway env seal did not take — the no-gateway tests below would read a live gateway");
-
-function harness({ active = [], db = null, dbThrows = false, openThrows = false, ...rest } = {}) {
-  const calls = { markerWrites: [], markerClears: [], activeFiles: [], out: [], err: [], closed: 0 };
-  const deps = {
-    out: (s) => calls.out.push(s),
-    err: (s) => calls.err.push(s),
-    gatewayUrl: rest.gatewayUrl === undefined ? WS : rest.gatewayUrl,
-    readMarker: () => rest.marker || "",
-    writeMarker: (id, value) => calls.markerWrites.push({ id, value }),
-    clearMarker: (id, dir) => calls.markerClears.push({ id, dir }),
-    writeActiveSessionFile: (file, sid) => calls.activeFiles.push({ file, sid }),
-    tempDir: rest.tempDir || os.tmpdir(),
-    activeSessionFile: rest.activeSessionFile === undefined ? "/tmp/active.json" : rest.activeSessionFile,
-    explicitId: rest.explicitId || "",
-    freshContext: rest.freshContext === true,
-    openClient: openThrows
-      ? async () => { throw new Error("gateway refused"); }
-      : async () => ({
-        request: async (frame) => {
-          const method = frame?.method || "";
-          if (method.includes("active_list")) return listOf(active);
-          if (dbThrows) throw new Error("session.list unavailable");
-          return listOf(db || []);
-        },
-        close: () => { calls.closed += 1; },
-      }),
+/** hermes with these conversations; `opens` answers session.resume, by default with a refusal. */
+function harness({ active = [], stored = [], opens = () => { throw NOT_FOUND; }, connect, ...deps } = {}) {
+  const seen = { methods: [], saved: [], files: [], left: [], cleared: 0, out: [], err: [], closed: 0 };
+  const answers = {
+    "session.active_list": () => ({ sessions: [...active, ANOTHER] }),
+    "session.list": () => ({ sessions: [...stored, ANOTHER] }),
+    "session.resume": (params) => opens(params.session_id),
   };
-  return { deps, calls };
+  return { seen, run: () => runResolveSessionCli(AGENT, {
+    out: (s) => seen.out.push(s), err: (s) => seen.err.push(s), gatewayUrl: "ws://127.0.0.2:9/api/ws",
+    readMarker: () => "", writeMarker: (_id, value) => seen.saved.push(value), clearMarker: () => { seen.cleared += 1; },
+    keepLeft: (_id, session, reason) => { seen.left.push([session, reason]); return "/kept/sc-hermes.log"; },
+    writeActiveSessionFile: (_file, sid) => seen.files.push(sid), activeSessionFile: path.join(DIR, "none.json"), tempDir: DIR,
+    explicitId: "", freshContext: false,
+    openClient: connect ?? (async () => ({
+      request: async (frame) => { seen.methods.push(frame.method); return answers[frame.method](frame.params); },
+      close: () => { seen.closed += 1; },
+    })),
+    ...deps,
+  }) };
 }
 
-// ── the placeholder guard ───────────────────────────────────────────────────────────────────────
+const saved = (id) => ({ readMarker: () => id });
 
-test("an UNEXPANDED ${HERMES_SESSION_ID} is not treated as an explicit resume", async () => {
-  // `--resume "${HERMES_SESSION_ID}"` with the variable unset hands the CLI the literal string. Seeding
-  // it would write a poison id into both the marker and the active-session file, and the next launch
-  // would try to resume a session by that name.
-  const { deps, calls } = harness({ gatewayUrl: "", explicitId: "${HERMES_SESSION_ID}" });
-  const result = await runResolveSessionCli(AGENT, deps);
-  assert.notEqual(result.source, "explicit-resume");
-  assert.deepEqual(calls.markerWrites, []);
-  assert.deepEqual(calls.activeFiles, []);
-});
-
-test("an AGENT ID is required", async () => {
-  // The marker and the active file are both keyed by it. Resolving for "" would read and write a
-  // shared, unowned marker.
-  const { deps } = harness();
-  for (const bad of ["", "   ", null, undefined]) {
-    await assert.rejects(() => runResolveSessionCli(bad, deps), /requires an agentId/);
-  }
-});
-
-// ── explicit resume ─────────────────────────────────────────────────────────────────────────────
-
-test("an explicit id with NO GATEWAY is authoritative and is seeded", async () => {
-  // Nothing can validate it, and the operator asked for it by name. Both the marker and the
-  // active-session file are seeded so the in-session bridge reads the same id the TUI resumed.
-  const { deps, calls } = harness({ gatewayUrl: "", explicitId: "sess-explicit" });
-  const result = await runResolveSessionCli(AGENT, deps);
-  assert.equal(result.resolved, "sess-explicit");
-  assert.equal(result.source, "explicit-resume");
-  assert.deepEqual(calls.markerWrites, [{ id: AGENT, value: "sess-explicit" }]);
-  assert.deepEqual(calls.activeFiles, [{ file: "/tmp/active.json", sid: "sess-explicit" }]);
-});
-
-test("an explicit id WITH a gateway is VALIDATED, not seeded blindly", async () => {
-  // The stranded-console bug: an id hermes has garbage-collected would otherwise be seeded and then
-  // launched as `hermes --resume <dead-id>`, which errors and leaves the console with nothing.
-  const { deps, calls } = harness({
-    explicitId: "sess-dead", active: [], db: [], dbThrows: false,
-  });
-  const result = await runResolveSessionCli(AGENT, deps);
-  assert.equal(result.resolved, "");
-  assert.notEqual(result.source, "explicit-resume");
-  assert.deepEqual(calls.activeFiles, [], "a dead explicit id was seeded into the active file");
-});
-
-test("an explicit id that the DB CONFIRMS resolves to its durable key", async () => {
-  const { deps } = harness({
-    explicitId: "eph-1",
-    active: [],
-    db: [row("eph-1", "durable-key-1")],
-  });
-  const result = await runResolveSessionCli(AGENT, deps);
-  assert.equal(result.resolved, "durable-key-1");
-  assert.equal(result.source, "marker(db-resumable)");
-});
-
-// ── the DB beats the live list ──────────────────────────────────────────────────────────────────
-
-test("a marker in the DB resolves even when NOTHING is live", async () => {
-  // The fresh-session-every-restart bug, stated directly: after a gateway restart `active_list` is
-  // empty, and the marker must still resume.
-  const { deps, calls } = harness({
-    marker: "eph-1", active: [], db: [row("eph-1", "durable-key-1")],
-  });
-  const result = await runResolveSessionCli(AGENT, deps);
-  assert.equal(result.resolved, "durable-key-1");
-  assert.equal(result.source, "marker(db-resumable)");
-  assert.deepEqual(calls.markerClears, [], "a DB-resumable marker was cleared");
-});
-
-test("a marker only in the LIVE list still resolves, and says so", async () => {
-  const { deps } = harness({
-    marker: "eph-1", active: [row("eph-1", "durable-key-1")], db: [],
-  });
-  const result = await runResolveSessionCli(AGENT, deps);
-  assert.equal(result.resolved, "durable-key-1");
-  assert.equal(result.source, "marker(live)");
-});
-
-test("the DURABLE key is persisted even when the marker held the EPHEMERAL id", async () => {
-  // The 4007 loop: `--resume` and `session.resume` need the durable key. Persisting the ephemeral id
-  // makes the next attach fail with "session not found".
-  const { deps, calls } = harness({
-    marker: "eph-1", active: [], db: [row("eph-1", "durable-key-1")],
-  });
-  await runResolveSessionCli(AGENT, deps);
-  assert.deepEqual(calls.markerWrites, [{ id: AGENT, value: "durable-key-1" }]);
-  assert.deepEqual(calls.activeFiles, [{ file: "/tmp/active.json", sid: "durable-key-1" }]);
-});
-
-test("with NO marker the most-recent LIVE session is taken", async () => {
-  // Never an arbitrary historical row from the DB — only what is live now, which on this agent's own
-  // gateway is the TUI the operator is looking at.
-  const { deps } = harness({
-    marker: "",
-    active: [row("eph-old", "key-old", "2026-08-17T08:00:00Z"),
-      row("eph-new", "key-new", "2026-08-17T10:00:00Z")],
-    db: [row("eph-ancient", "key-ancient", "2020-01-01T00:00:00Z")],
-  });
-  const result = await runResolveSessionCli(AGENT, deps);
-  assert.equal(result.resolved, "key-new");
-  assert.equal(result.source, "active_list(most-recent)");
-});
-
-// ── the conditional clear ───────────────────────────────────────────────────────────────────────
-
-test("a marker PROVEN gone from the DB is cleared", async () => {
-  // The dead-marker clear: `session.list` succeeded and did not contain it, so the id is dead and must
-  // stop recurring on the next send-driven spawn.
-  const { deps, calls } = harness({ marker: "eph-gone", active: [], db: [] });
-  const result = await runResolveSessionCli(AGENT, deps);
-  assert.equal(result.resolved, "");
-  assert.deepEqual(calls.markerClears, [{ id: AGENT, dir: os.tmpdir() }]);
-});
-
-// What the launcher starts the client with, one row per case (aify-wrapper#65). `cleared` is whether the saved id is
-// forgotten, which is right only when a stored list that was READ does not contain it.
-const SAVED = "saved-key";
-const OTHER_LIVE = [row("eph-other", "other-key")];
-for (const [name, gateway, prints, cleared] of [
-  ["gone from the stored list, nothing live", { marker: SAVED }, "", true],
-  ["in the stored list, nothing live", { marker: SAVED, db: [row("eph-1", SAVED)] }, SAVED, false],
-  ["no saved id, nothing live", { marker: "" }, "", false],
-  ["gone from the stored list, another session live", { marker: SAVED, active: OTHER_LIVE }, "other-key", false],
-  ["the stored list cannot be read, nothing live", { marker: SAVED, dbThrows: true }, SAVED, false],
-  // Kept as it was: the live session wins although nothing proves that the saved one is gone.
-  ["the stored list cannot be read, another session live",
-    { marker: SAVED, dbThrows: true, active: OTHER_LIVE }, "other-key", false],
+for (const [name, world, resumes, how] of [
+  ["listed as stored", { ...saved(SAVED), stored: [row("eph-1", SAVED)] }, SAVED, "listed"],
+  ["listed as live only", { ...saved(SAVED), active: [row("eph-1", SAVED)] }, SAVED, "live"],
+  ["saved by its live id", { ...saved("eph-1"), stored: [row("eph-1", SAVED)] }, SAVED, "listed"],
+  ["not listed, and hermes opens it", { ...saved(SAVED), opens: () => ({ stored_session_id: SAVED }) }, SAVED, "opened"],
+  ["compressed since: hermes opens its latest part", { ...saved(SAVED), opens: () => ({ stored_session_id: "part-2" }) }, "part-2", "opened"],
+  ["not listed, and hermes fails for another reason", { ...saved(SAVED), opens: () => { throw { code: 5000, message: "storage_unavailable" }; } }, SAVED, "not checked"],
+  ["the gateway cannot be reached", { ...saved(SAVED), connect: async () => { throw new Error("connect refused"); } }, SAVED, "not checked"],
+  ["there is no gateway", { ...saved(SAVED), gatewayUrl: "" }, SAVED, "not checked"],
+  ["named by --resume, which goes before the saved one", { ...saved("20260101_old"), explicitId: SAVED, stored: [row("e", SAVED), row("f", "20260101_old")] }, SAVED, "listed"],
+  ["an unexpanded ${HERMES_SESSION_ID} is not an id", { ...saved(SAVED), explicitId: "${HERMES_SESSION_ID}", stored: [row("e", SAVED)] }, SAVED, "listed"],
 ]) {
-  test(`saved session ${name}: ${prints ? `resumes ${prints}` : "starts fresh"}`, async () => {
-    const { deps, calls } = harness(gateway);
-    const result = await runResolveSessionCli(AGENT, deps);
-    assert.deepEqual(calls.out, [`${prints}\n`]);
-    assert.equal(result.resolved, prints);
-    assert.equal(calls.markerClears.length, cleared ? 1 : 0);
-    assert.deepEqual(calls.activeFiles.map((f) => f.sid), prints ? [prints] : []);
+  test(`${name}: resumes the agent's own`, async () => {
+    const { seen, run } = harness(world);
+    assert.deepEqual(await run(), { agentId: AGENT, resolved: resumes, source: how });
+    assert.deepEqual(seen.out, [`${resumes}\n`], "stdout is the id alone: the launcher resumes whatever it holds");
+    assert.deepEqual([seen.saved, seen.files], [[resumes], [resumes]], "the loop and the in-session bridge read the same id");
+    assert.deepEqual([seen.left, seen.cleared], [[], 0]);
+    assert.match(seen.err.join(""), new RegExp(`resumes ${resumes}`));
   });
 }
 
-test("a marker is NOT cleared when the whole QUERY failed", async () => {
-  // Different failure, same rule: the marker is kept as the best-known answer AND left on disk.
-  const { deps, calls } = harness({ marker: "eph-kept", openThrows: true });
-  const result = await runResolveSessionCli(AGENT, deps);
-  assert.equal(result.resolved, "eph-kept");
-  assert.equal(result.source, "marker(query-failed)");
-  assert.deepEqual(calls.markerClears, []);
-});
-
-test("NO gateway at all falls back to the marker without clearing it", async () => {
-  const { deps, calls } = harness({ gatewayUrl: "", marker: "eph-offline" });
-  const result = await runResolveSessionCli(AGENT, deps);
-  assert.equal(result.resolved, "eph-offline");
-  assert.equal(result.source, "marker(no-gateway)");
-  assert.deepEqual(calls.markerClears, []);
-});
-
-// ── writes, streams and cleanup ─────────────────────────────────────────────────────────────────
-
-test("the marker write is SKIPPED when the file already holds the resolved id", async () => {
-  // The write is best-effort and cheap, but a rewrite on every launch is a needless touch of a file
-  // another process reads.
-  const { deps, calls } = harness({
-    marker: "durable-key-1", active: [], db: [row("eph-1", "durable-key-1")],
-  });
-  await runResolveSessionCli(AGENT, deps);
-  assert.deepEqual(calls.markerWrites, []);
-  assert.deepEqual(calls.activeFiles, [{ file: "/tmp/active.json", sid: "durable-key-1" }],
-    "the active file must still be written even when the marker matches");
-});
-
-test("the write-skip compares against the FILE, not the candidate", async () => {
-  // The scenario the source comment describes and my first version could not reach: an EXPLICIT
-  // `--resume <id>` becomes the candidate, resolves to itself, and DIFFERS from the saved marker. If
-  // the comparison used the candidate the two would be equal and the write would be skipped — leaving
-  // the marker on disk pointing at the old session while the TUI resumed the new one.
-  const { deps, calls } = harness({
-    explicitId: "durable-explicit",
-    marker: "durable-stale",
-    active: [],
-    db: [row("eph-x", "durable-explicit"), row("eph-y", "durable-stale")],
-  });
-  await runResolveSessionCli(AGENT, deps);
-  assert.deepEqual(calls.markerWrites, [{ id: AGENT, value: "durable-explicit" }],
-    "the resolved id was not persisted over the stale marker");
-});
-
-test("no ACTIVE-SESSION FILE configured means none is written", async () => {
-  // The variable is what the wrapper exports; without it there is nothing to seed and no path to guess.
-  const { deps, calls } = harness({
-    marker: "eph-1", active: [], db: [row("eph-1", "durable-key-1")], activeSessionFile: "",
-  });
-  await runResolveSessionCli(AGENT, deps);
-  assert.deepEqual(calls.activeFiles, []);
-});
-
-test("the resolved id goes to STDOUT and every diagnostic to STDERR", async () => {
-  // The wrapper captures stdout into a shell variable. A diagnostic there would be resumed as if it
-  // were a session id.
-  const { deps, calls } = harness({
-    marker: "eph-1", active: [], db: [row("eph-1", "durable-key-1")],
-  });
-  await runResolveSessionCli(AGENT, deps);
-  assert.deepEqual(calls.out, ["durable-key-1\n"]);
-  assert.ok(calls.err.length > 0, "nothing was reported to stderr");
-  assert.ok(!calls.out.join("").includes("["), calls.out.join(""));
-});
-
-test("NOTHING resolved still prints an empty LINE, which the wrapper reads as 'start fresh'", async () => {
-  const { deps, calls } = harness({ marker: "", active: [], db: [] });
-  await runResolveSessionCli(AGENT, deps);
-  assert.deepEqual(calls.out, ["\n"]);
-});
-
-test("the gateway client is CLOSED on both paths", async () => {
-  // It is a websocket opened per invocation of a short-lived CLI. Leaving it open holds a gateway
-  // connection for the life of the wrapper.
-  const resolved = harness({ marker: "eph-1", active: [], db: [row("eph-1", "durable-key-1")] });
-  await runResolveSessionCli(AGENT, resolved.deps);
-  assert.equal(resolved.calls.closed, 1);
-
-  const empty = harness({ marker: "", active: [], db: [] });
-  await runResolveSessionCli(AGENT, empty.deps);
-  assert.equal(empty.calls.closed, 1);
-});
-
-// ── the default writer ──────────────────────────────────────────────────────────────────────────
-
-test("the active-session file is written as JSON the Python side reads, mode 0600", async () => {
-  // Written with the DEFAULT writer this time, not a spy: the file's shape is a contract with
-  // `service/runtimes/hermes.py`, which reads `session_id` out of it, and its mode matters because it
-  // names a live session inside a shared temp directory.
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "aify-active-"));
-  const file = path.join(dir, "nested", "active-session.json");
-  const { deps } = harness({
-    marker: "eph-1",
-    active: [],
-    db: [row("eph-1", "durable-key-1")],
-    activeSessionFile: file,
-  });
-  delete deps.writeActiveSessionFile;   // use the module's own default
-  try {
-    await runResolveSessionCli(AGENT, deps);
-    assert.deepEqual(JSON.parse(fs.readFileSync(file, "utf-8")), { session_id: "durable-key-1" });
-    // The mode is only observable on POSIX — Windows does not carry these bits, so a mutation widening
-    // 0o600 to 0o644 survives this suite ON THIS PLATFORM. The assertion runs wherever it can, and the
-    // gap is stated rather than left to look like coverage.
-    if (process.platform !== "win32") {
-      assert.equal(fs.statSync(file).mode & 0o777, 0o600);
-    }
-  } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
+for (const [name, world] of [["the saved conversation", saved(SAVED)], ["a --resume id", { explicitId: SAVED }]]) {
+  for (const refusal of [NOT_FOUND, { code: 4007, message: "session not found" }]) {
+    test(`${name} is gone (${refusal.code}): starts fresh, takes no other agent's, and keeps the old id`, async () => {
+      const { seen, run } = harness({ ...world, opens: () => { throw refusal; } });
+      assert.deepEqual(await run(), { agentId: AGENT, resolved: "", source: "gone" });
+      assert.deepEqual(seen.out, ["\n"], "an empty line is a fresh start");
+      assert.deepEqual([seen.saved, seen.files, seen.cleared], [[], [], 0], "nothing saved is changed or removed");
+      assert.deepEqual(seen.left, [[SAVED, `hermes no longer has it: ${refusal.message}`]]);
+      assert.match(seen.err.join(""), new RegExp(`starts a new conversation: hermes no longer has ${SAVED}.*kept in /kept/sc-hermes.log`));
+      assert.equal(seen.closed, 1, "the connection is closed");
+    });
   }
-});
+}
 
-test("the default writer CREATES the parent directory", async () => {
-  // The wrapper points it at a path under a temp dir that may not exist yet on a fresh boot. A missing
-  // parent would throw inside a best-effort try and silently leave the file unwritten.
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "aify-active-"));
-  const file = path.join(dir, "a", "b", "c.json");
-  const { deps } = harness({
-    marker: "eph-1", active: [], db: [row("eph-1", "durable-key-1")], activeSessionFile: file,
+for (const [name, refusal] of [["asks to try again", { code: 4007, message: "session no longer live; retry resume" }],
+  ["misses its profile", { code: 4064, message: "profile 'work' not found" }]]) {
+  test(`hermes ${name}: that is no answer about the conversation, so it is resumed`, async () => {
+    const { seen, run } = harness({ ...saved(SAVED), opens: () => { throw refusal; } });
+    assert.deepEqual(await run(), { agentId: AGENT, resolved: SAVED, source: "not checked" });
+    assert.deepEqual(seen.left, []);
   });
-  delete deps.writeActiveSessionFile;
-  try {
-    await runResolveSessionCli(AGENT, deps);
-    assert.ok(fs.existsSync(file));
-  } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
-  }
+}
+
+test("the id the service names is gone, the agent's own saved one is not: it gets its own back", async () => {
+  const { seen, run } = harness({ ...saved(SAVED), explicitId: "20200101_outdated", stored: [row("e", SAVED)] });
+  assert.deepEqual(await run(), { agentId: AGENT, resolved: SAVED, source: "listed" });
+  assert.deepEqual(seen.left, [["20200101_outdated", "hermes no longer has it: not_found"]]);
+  assert.match(seen.err.join(""), /resumes its own saved conversation: hermes no longer has 20200101_outdated/);
 });
 
-// ── fresh context: the one instruction that must beat every resume path ─────────────────────────
-//
-// MEASURED 2026-08-31, and it is why `comms_restart freshContext=true` had never once worked for a
-// hermes agent. A Reset (`session_restart.py`, deleted by D8) set `resume_policy="fresh_context"` and cleared
-// `agents.session_handle`; `spawn-loop.mjs` carries it; ONLY codex reads it. Hermes resumed anyway,
-// and comms-fixturedeveloper sat on a 5 JUNE conversation until it hit 1,122,638 tokens against a 900k
-// window and could no longer answer anything.
-//
-// THREE INDEPENDENT PATHS LEAD BACK TO THE OLD SESSION, which is why clearing the marker is not a
-// fix on its own:
-//   1. the marker file itself;
-//   2. `startResumeMarkerSync`, which rewrites that file from the gateway's live session -- the
-//      marker's mtime was minutes old while holding a June id;
-//   3. branch (b) here, which with NO marker falls back to `active_list(most-recent)` -- the same
-//      live session, resurrected by a different route.
-// So the instruction has to be honoured BEFORE any of them runs.
-
-const FRESH_CARRIER = "AIFY_HERMES_FRESH_CONTEXT";
-delete process.env[FRESH_CARRIER];
-assert.equal(process.env[FRESH_CARRIER], undefined,
-  "the fresh-context env seal did not take — the default-OFF test below would be reading the ambient value");
-
-test("FRESH CONTEXT refuses to resume, even when the marker names a DB-resumable session", async () => {
-  const { deps, calls } = harness({
-    marker: "20260605_181038_6cd2ef",
-    db: [row("eph-1", "20260605_181038_6cd2ef")],
-    active: [row("eph-1", "20260605_181038_6cd2ef")],
-    freshContext: true,
-  });
-  const result = await runResolveSessionCli(AGENT, deps);
-  assert.equal(result.resolved, "", "a fresh-context launch resolved a session to resume");
-  assert.equal(result.source, "fresh-context");
-  assert.deepEqual(calls.markerWrites, [], "a fresh-context launch persisted a resume id");
+test("both are gone: it starts fresh, and both ids are kept", async () => {
+  const { seen, run } = harness({ ...saved(SAVED), explicitId: "20200101_outdated" });
+  assert.deepEqual(await run(), { agentId: AGENT, resolved: "", source: "gone" });
+  assert.deepEqual(seen.left.map(([id]) => id), ["20200101_outdated", SAVED]);
 });
 
-test("FRESH CONTEXT clears the marker, using the BARE-dir convention clearSessionMarker takes", async () => {
-  // `clearSessionMarker(id, dir)` — not `{ tempDir }`, which is the shape the read/write helpers use.
-  // Getting this wrong clears nothing and fails silently.
-  const { deps, calls } = harness({
-    marker: "20260605_181038_6cd2ef",
-    db: [row("eph-1", "20260605_181038_6cd2ef")],
-    tempDir: "/tmp/seal",
-    freshContext: true,
-  });
-  await runResolveSessionCli(AGENT, deps);
-  assert.equal(calls.markerClears.length, 1, "the stale marker was not cleared");
-  assert.deepEqual(calls.markerClears[0], { id: AGENT, dir: "/tmp/seal" });
+test("a new agent starts its first conversation, whatever else is listed, and asks the gateway nothing", async () => {
+  const { seen, run } = harness();
+  assert.deepEqual(await run(), { agentId: AGENT, resolved: "", source: "none" });
+  assert.deepEqual([seen.methods, seen.saved, seen.files, seen.left], [[], [], [], []]);
 });
 
-test("FRESH CONTEXT does not fall back to the most-recent LIVE session", async () => {
-  // Path 3. With no marker at all the normal resolution resurrects `active_list(most-recent)`, which
-  // on a running gateway is the very conversation the reset was asked to escape.
-  const { deps, calls } = harness({
-    marker: "",
-    active: [row("eph-9", "20260605_181038_6cd2ef", "2026-08-31T12:00:00Z")],
-    db: [row("eph-9", "20260605_181038_6cd2ef")],
-    freshContext: true,
-  });
-  const result = await runResolveSessionCli(AGENT, deps);
-  assert.equal(result.resolved, "", "the most-recent live session was resurrected anyway");
+test("a fresh context asked for keeps the old id, and removes it from the saved id and the TUI's file", async () => {
+  const activeSessionFile = path.join(DIR, "active.json");
+  fs.writeFileSync(activeSessionFile, JSON.stringify({ session_id: SAVED }));
+  const { seen, run } = harness({ freshContext: true, activeSessionFile, stored: [row("e", SAVED)], explicitId: "20990101_000000_minted" });
+  assert.deepEqual(await run(), { agentId: AGENT, resolved: "", source: "fresh-context" });
+  assert.deepEqual(seen.left, [[SAVED, "a fresh conversation was asked for"]]);
+  assert.equal(seen.cleared, 1);
+  assert.equal(fs.existsSync(activeSessionFile), false, "the delivery loop would still deliver into the old conversation");
+  assert.deepEqual(seen.methods, [], "nothing may name a conversation after that decision");
+  assert.equal(leaveOwnSession(AGENT, { activeSessionFile, readMarker: () => "", keepLeft: () => assert.fail("nothing to keep") }), "");
 });
 
-test("FRESH CONTEXT never opens the gateway at all, so nothing can steer it back", async () => {
-  // The early return is the point: any code that runs before the decision is another chance to
-  // resolve a session. Proven by making the opener fail the test if it is reached.
-  let opened = 0;
-  const { deps } = harness({ marker: "20260605_181038_6cd2ef", freshContext: true });
-  deps.openClient = async () => { opened += 1; throw new Error("must not be reached"); };
-  const result = await runResolveSessionCli(AGENT, deps);
-  assert.equal(opened, 0, "a fresh-context launch consulted the gateway");
-  assert.equal(result.resolved, "");
+test("the kept ids are one line each, oldest first", () => {
+  const file = path.join(DIR, "left", `${AGENT}.log`);
+  const now = () => new Date("2026-12-23T00:00:00Z");
+  assert.equal(keepLeftSession(AGENT, "one", "why", { file, now }), file);
+  keepLeftSession(AGENT, "two", "why", { file, now });
+  assert.equal(fs.readFileSync(file, "utf8"), "2026-12-23T00:00:00.000Z one why\n2026-12-23T00:00:00.000Z two why\n");
 });
 
-test("FRESH CONTEXT is OFF by default, so an ordinary launch still resumes its history", async () => {
-  // ANTI-VACUITY. Losing the operator's thread on every restart is the bug this file's header names
-  // first; a fix that started fresh unconditionally would reintroduce it.
-  const { deps } = harness({
-    marker: "20260605_181038_6cd2ef",
-    db: [row("eph-1", "20260605_181038_6cd2ef")],
-  });
-  const result = await runResolveSessionCli(AGENT, deps);
-  assert.equal(result.resolved, "20260605_181038_6cd2ef", "an ordinary launch stopped resuming");
-  assert.match(result.source, /^marker/);
+test("a write that fails does not stop a launch", async () => {
+  const fail = () => { throw new Error("disk full"); };
+  const { seen, run } = harness({ ...saved(SAVED), stored: [row("e", SAVED)], writeMarker: fail, writeActiveSessionFile: fail });
+  await run();
+  assert.deepEqual(seen.out, [`${SAVED}\n`]);
 });
 
-test("the env carrier turns it on, because the spawn reaches the wrapper through the environment", async () => {
-  const { deps } = harness({ marker: "20260605_181038_6cd2ef", db: [row("e", "20260605_181038_6cd2ef")] });
-  delete deps.freshContext;
-  process.env[FRESH_CARRIER] = "1";
-  try {
-    const result = await runResolveSessionCli(AGENT, deps);
-    assert.equal(result.resolved, "", "the environment carrier was ignored");
-    assert.equal(result.source, "fresh-context");
-  } finally {
-    delete process.env[FRESH_CARRIER];
-  }
+test("the file the TUI and the bridge share is JSON with session_id", async () => {
+  const activeSessionFile = path.join(DIR, "nested", "active.json");
+  const { run } = harness({ ...saved(SAVED), stored: [row("e", SAVED)], activeSessionFile, writeActiveSessionFile: undefined });
+  await run();
+  assert.deepEqual(JSON.parse(fs.readFileSync(activeSessionFile, "utf8")), { session_id: SAVED });
 });
 
-test("FRESH CONTEXT clears the ACTIVE-SESSION FILE too, which discoverSessionId reads FIRST", async () => {
-  // Path 4, and the one easiest to miss: the in-session bridge resolves its session id from the
-  // per-agent active file as its PRIMARY source, ahead of the marker. Clearing the marker while
-  // leaving that file behind hands the fresh session the old id by a different door.
-  const { deps, calls } = harness({
-    marker: "20260605_181038_6cd2ef",
-    db: [row("eph-1", "20260605_181038_6cd2ef")],
-    activeSessionFile: "/tmp/active.json",
-    freshContext: true,
-  });
-  await runResolveSessionCli(AGENT, deps);
-  assert.deepEqual(calls.activeFiles, [{ file: "/tmp/active.json", sid: "" }],
-                   "the stale active-session file was left pointing at the old conversation");
-});
-
-test("FRESH CONTEXT with no active file configured writes none", async () => {
-  // Anti-vacuity for the test above: an unconditional write would create a file for an agent that
-  // has none, and `discoverSessionId` would then start reading it.
-  const { deps, calls } = harness({
-    marker: "20260605_181038_6cd2ef",
-    activeSessionFile: "",
-    freshContext: true,
-  });
-  await runResolveSessionCli(AGENT, deps);
-  assert.deepEqual(calls.activeFiles, []);
+test("an agent id is required: the saved id and the file are kept per agent", async () => {
+  for (const bad of ["", "   ", null, undefined]) await assert.rejects(() => runResolveSessionCli(bad, {}), /requires an agentId/);
 });

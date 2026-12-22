@@ -8,11 +8,12 @@ import { waitForActiveSession } from "../hermes-active-session.mjs";
 import { startSessionEffort } from "../hermes-session-effort.mjs";
 
 const wait = (ms = 60) => new Promise((r) => setTimeout(r, ms));
-const live = (...ids) => ({ sessions: ids.map((id, i) => ({ id, started_at: new Date(Date.UTC(2026, 9, 1, 0, i)).toISOString() })) });
+// Another agent's newer conversation is always in the list: hermes lists every agent's (#114).
+const live = (...ids) => ({ sessions: [...ids, "another-agents"].map((id, i) => ({ id, started_at: new Date(Date.UTC(2026, 9, 1, 0, i)).toISOString() })) });
 
 /** A gateway whose live sessions, session marker and config.set answers the test controls; every request
  *  is recorded. `hold` keeps every active_list answer pending until it resolves. */
-function gateway({ sessions = live("s1"), marker = "", refuse = () => null } = {}) {
+function gateway({ sessions = live("s1"), marker = "s1", refuse = () => null } = {}) {
   const state = { sessions, marker, sent: [], logs: [], hold: null };
   const openWs = async () => ({
     request: async (frame) => {
@@ -27,7 +28,7 @@ function gateway({ sessions = live("s1"), marker = "", refuse = () => null } = {
     },
     close() {},
   });
-  const start = (opts = {}) => startSessionEffort({ agentId: "hermes-fixturechief", effort: "high", intervalMs: 20, tempDir: "/tmp", openWs,
+  const start = (opts = {}) => startSessionEffort({ agentId: "hermes-fixturechief", effort: "high", intervalMs: 20, tempDir: "/tmp", activeSessionFile: "", openWs,
     readGatewayUrl: () => ({ gatewayUrl: "ws://127.0.0.1:1/api/ws?token=secret" }), readMarker: () => state.marker,
     log: (m) => state.logs.push(m), ...opts });
   const sets = () => state.sent.filter((f) => f.method === "config.set").map((f) => f.params);
@@ -56,28 +57,25 @@ function gateway({ sessions = live("s1"), marker = "", refuse = () => null } = {
   assert.deepEqual(g.sets().map((p) => p.session_id), ["s1", "s2"]);
 }
 
-// (6) THE SESSION DELIVERY TARGETS, decided by delivery's own waitForActiveSession on the same list and
-// marker (review of P6r2, H3). The marker usually holds a DURABLE key, which names no live id: delivery
-// then goes to the newest, and a rule of the effort's own set it nowhere.
+// (6) THE SESSION DELIVERY TARGETS, decided by delivery's own waitForActiveSession on the same list and saved id: the
+// agent's own by its live id or its durable key, and none at all when it is not listed.
 {
   const rows = { result: { sessions: [
     { id: "s1", session_key: "durable-s1", started_at: "2026-10-01T00:00:00Z" },
     { id: "s2", session_key: "durable-s2", started_at: "2026-10-01T00:05:00Z" },
   ] } };
   const deliveryPicks = (marker) => waitForActiveSession({
-    wsClient: { request: async () => rows }, agentId: "hermes-fixturechief", readMarker: () => marker, writeMarker: () => {},
-    nextId: () => 1, since: 0, graceMs: 0, deadlineMs: 0, sleepImpl: async () => {}, log: () => {} });
-  for (const [label, marker] of [["an ephemeral marker on the older session", "s1"], ["a durable marker on the older session", "durable-s1"],
-    ["a durable marker on the newer session", "durable-s2"], ["no marker", ""], ["a marker naming no live session", "gone"]]) {
+    wsClient: { request: async () => rows }, agentId: "hermes-fixturechief", activeSessionFile: "", readMarker: () => marker,
+    nextId: () => 1, deadlineMs: 0, sleepImpl: async () => {}, log: () => {} });
+  for (const [label, marker, target] of [["a live id", "s1", "s1"], ["a durable key", "durable-s1", "s1"],
+    ["no saved id", "", null], ["a saved id that is not listed", "gone", null]]) {
     const g = gateway({ sessions: rows, marker });
     const stop = g.start();
     await wait(60);
     stop();
-    assert.deepEqual(g.sets().map((p) => p.session_id), [await deliveryPicks(marker)], label);
+    assert.equal(await deliveryPicks(marker), target, `delivery: ${label}`);
+    assert.deepEqual(g.sets().map((p) => p.session_id), target ? [target] : [], `effort: ${label}`);
   }
-  // The two discriminating cases, stated outright so agreement is not two empty answers.
-  assert.equal(await deliveryPicks("s1"), "s1");
-  assert.equal(await deliveryPicks("durable-s1"), "s2");
 }
 
 // (7) ONE PASS AT A TIME (H2): passes that fire while an answer is pending do not set the session again.

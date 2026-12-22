@@ -27,10 +27,9 @@
 import assert from "node:assert/strict";
 
 import { claudeSessionStorePath } from "../claude-session-store.js";
-import { sessionKeyFor } from "../hermes-active-session.mjs";
 import { sanitizeAgentId as hermesSanitize } from "../hermes-endpoint.js";
 import { loopReadyFile } from "../hermes-loop-ready.js";
-import { pinnedSessionId } from "../hermes-session-id.js";
+import { leftSessionsFile } from "../hermes-own-session.mjs";
 
 /** Mirrors service/api_core/validation.py::SAFE_NAME_RE — duplicated on purpose. */
 const SERVICE_ACCEPTS = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$/;
@@ -82,12 +81,9 @@ function groupBy(ids, keyOf) {
 
 // ── how far the fold reaches: measured, not inferred from the marker names ───────────────────
 {
-  // The first version of this pin listed the five TEMP markers keyed by the sanitised name and
-  // said the colliding agents therefore "share the session they resume". That was an inference
-  // from a filename. Sweeping every exported agent-id derivation for injectivity showed the
-  // SESSION KEY ITSELF folds — `sessionKeyFor` and `pinnedSessionId` both answer `aify-team-fixtureworker`
-  // for two different agents — so the sharing is direct, not merely via a marker file.
-  for (const derive of [sessionKeyFor, pinnedSessionId, loopReadyFile]) {
+  // Two agents whose ids fold together share the files kept per agent: this one, the saved conversation and the
+  // conversations left behind.
+  for (const derive of [leftSessionsFile, loopReadyFile]) {
     assert.equal(
       derive("team.fixtureworker"), derive("team-fixtureworker"),
       `${derive.name} still folds two distinct agents together — pinned as a fact; if this now `
