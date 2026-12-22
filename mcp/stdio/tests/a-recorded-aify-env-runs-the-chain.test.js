@@ -1,6 +1,6 @@
 // With a stack record (aify-env's docs/STACK-INSTALL-v1.md), a plain install runs the recorded aify-env's install step
 // with the recorded Node, and npm's global folder is never asked or written (aify-wrapper#39). Every host here is a
-// throwaway home with its own version-manager folder and PATH; the scripts, the reader and both Nodes are real.
+// throwaway home with its own PATH and a folder for the version manager; the scripts, the reader and both Nodes are real.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
