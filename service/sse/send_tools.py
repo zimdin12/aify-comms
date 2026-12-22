@@ -124,20 +124,23 @@ comms_send.__doc__ = COMMS_SEND_DESCRIPTION
 
 async def comms_channel_send(
     ctx: Context,
-    channel: str = Field(description="Channel name"),
-    body: str = Field(description="Message content"),
-    type: MessageType | None = Field(default=None, description="Message type (default: info)"),
-    priority: Priority | None = Field(default=None, description="Message priority (default: normal)"),
-    queueIfBusy: bool | None = Field(default=None, description="Queue instead of steering."),
+    channel: str,
+    body: str,
+    type: MessageType | None = Field(default=None, description="Default: info, or response with inReplyTo"),
+    priority: Priority | None = Field(default=None, description="Default: normal"),
+    inReplyTo: str | None = Field(default=None, description="Post you answer; closes your part of a request"),
+    queueIfBusy: bool | None = Field(default=None, description="Queue instead of steering"),
     mention: list[str] | Literal['all'] | None = None,
 ):
-    """Post to a channel. Store for everyone. Wake members set to all plus those in mention (ids or 'all'). Offline members are listed under Not started. Requests and reviews ask only those woken for a reply."""
+    """Post to a channel. Store for everyone. Wake members set to all plus those in mention (ids or 'all'). Offline members: see Not started. Requests and reviews ask only those woken for a reply."""
     if not SAFE_NAME.match(channel):
         return tool_error(f'Invalid channel name: must be 1-128 alphanumeric chars, dots, hyphens, underscores. Got: "{channel}"')
     force_queue = queueIfBusy is True
+    in_reply_to = (inReplyTo or "").strip()
     r = await call("POST", f"/channels/{quote(channel, safe='')}/send", {
-        "from_agent": caller_id(ctx), "channel": channel, "body": body, "type": type or "info", "priority": priority or "normal",
+        "from_agent": caller_id(ctx), "channel": channel, "body": body, "type": type or ("response" if in_reply_to else "info"), "priority": priority or "normal",
         **({"mention": mention} if mention is not None else {}),
+        **({"inReplyTo": in_reply_to} if in_reply_to else {}),
         "trigger": True, "steer": not force_queue, "queueIfBusy": force_queue,
     })
     if not r.get("ok"):
@@ -149,8 +152,11 @@ async def comms_channel_send(
         outcome = (f"Dispatch: {', '.join(queued)}. This ack reports what was CREATED, not what was delivered -- confirm with "
                    "comms_run_status(...) before reporting delivery." if queued
                    else "No member was woken: the post and every member's inbox copy are stored.")
-        return f"Sent to #{channel}. {outcome}" + (f"\nNot started: {'; '.join(skipped)}" if skipped else "")
-    return f"Sent to #{channel} ({len(r.get('members') or [])} members)."
+        text = f"Sent to #{channel}. {outcome}" + (f"\nNot started: {'; '.join(skipped)}" if skipped else "")
+    else:
+        text = f"Sent to #{channel} ({len(r.get('members') or [])} members)."
+    # A waiting run already names its reason in the dispatch line.
+    return "\n".join([text, *(f"Warning: {w}" for w in r.get("warnings") or [] if w not in text)])
 
 
 TOOLS = (comms_send, comms_channel_send)

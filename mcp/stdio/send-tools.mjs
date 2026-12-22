@@ -104,28 +104,30 @@ export function registerSendTools(server, z) {
 
   server.tool(
     "comms_channel_send",
-    "Post to a channel. Store for everyone. Wake members set to all plus those in mention (ids or 'all'). Offline members are listed under Not started. Requests and reviews ask only those woken for a reply.",
+    "Post to a channel. Store for everyone. Wake members set to all plus those in mention (ids or 'all'). Offline members: see Not started. Requests and reviews ask only those woken for a reply.",
     {
-      channel: z.string().describe("Channel name"),
+      channel: z.string(),
       from: z.string().describe("Your agent ID"),
-      body: z.string().describe("Message content"),
+      body: z.string(),
       type: z
         .enum(["info", "request", "response", "error", "review", "approval"])
         .optional()
-        .describe("Message type (default: info)"),
-      priority: z.enum(["normal", "high", "urgent"]).optional().describe("Message priority (default: normal)"),
-      queueIfBusy: z.boolean().optional().describe("Queue instead of steering."),
+        .describe("Default: info, or response with inReplyTo"),
+      priority: z.enum(["normal", "high", "urgent"]).optional().describe("Default: normal"),
+      inReplyTo: z.string().optional().describe("Post you answer; closes your part of a request"),
+      queueIfBusy: z.boolean().optional().describe("Queue instead of steering"),
       mention: z.union([z.array(z.string()), z.literal('all')]).optional(),
     },
-    async ({ channel, from, body, type, priority, queueIfBusy, mention }) => {
+    async ({ channel, from, body, type, priority, inReplyTo, queueIfBusy, mention }) => {
       try { validateName(channel, "channel name"); } catch (e) { return { content: [{ type: "text", text: e.message }], isError: true }; }
       const shouldTrigger = true;
       const forceQueue = queueIfBusy === true;
       const subject = `#${channel}: ${body.slice(0, 80)}`;
+      inReplyTo = inReplyTo?.trim() || undefined;
 
       const r = await httpCall("POST", `/channels/${encodeURIComponent(channel)}/send`, {
-        from_agent: from, channel, body, type: type || "info", priority: priority || "normal", trigger: shouldTrigger, steer: !forceQueue, queueIfBusy: forceQueue,
-        ...(mention === undefined ? {} : { mention }),
+        from_agent: from, channel, body, type: type || (inReplyTo ? "response" : "info"), priority: priority || "normal", trigger: shouldTrigger, steer: !forceQueue, queueIfBusy: forceQueue,
+        ...(mention === undefined ? {} : { mention }), ...(inReplyTo ? { inReplyTo } : {}),
       });
       if (!r.ok) {
         const skipped = (r.notStarted || []).map((x) => `${x.targetAgentId}: ${x.reason}${x.recipientStatus ? ` (${x.recipientStatus})` : ""}`);
@@ -137,6 +139,11 @@ export function registerSendTools(server, z) {
           isError: true,
         };
       }
+      const reply = (text) => {
+        // A waiting run already names its reason in the dispatch line.
+        const unsaid = (r.warnings || []).filter((warning) => !text.includes(warning));
+        return { content: [{ type: "text", text: [text, ...unsaid.map((warning) => `Warning: ${warning}`)].join("\n") }] };
+      };
       if (shouldTrigger && (r.dispatchRuns?.length || r.notStarted?.length)) {
         const queued = (r.dispatchRuns || []).map((x) => formatQueuedRun(x));
         const skipped = (r.notStarted || []).map((x) => `${x.targetAgentId}: ${x.reason}`);
@@ -144,14 +151,9 @@ export function registerSendTools(server, z) {
         const outcome = queued.length
           ? `Dispatch: ${queued.join(", ")}. This ack reports what was CREATED, not what was delivered -- confirm with comms_run_status(...) before reporting delivery.`
           : "No member was woken: the post and every member's inbox copy are stored.";
-        return {
-          content: [{
-            type: "text",
-            text: `Sent to #${channel}. ${outcome}` + (skipped.length ? `\nNot started: ${skipped.join("; ")}` : ""),
-          }],
-        };
+        return reply(`Sent to #${channel}. ${outcome}` + (skipped.length ? `\nNot started: ${skipped.join("; ")}` : ""));
       }
-      return { content: [{ type: "text", text: `Sent to #${channel} (${r.members.length} members).` }] };
+      return reply(`Sent to #${channel} (${r.members.length} members).`);
     }
   );
 

@@ -10,6 +10,8 @@ router's shared module has stood in the way. `send_message`'s reply-threading bl
 writers, and an api_core leaf importing from `service.routers` is the cycle the layering exists to
 prevent, so that block could not move while they lived there.
 
+A CHANNEL REPLY names one post that every member was asked in, so `_link_channel_reply` finds the replier's own copy first.
+
 TWO ENTRY POINTS, TWO DIFFERENT QUESTIONS. `_link_reply_message_to_dispatch_run` is given the run to
 close -- the sender said what it was replying to. `_link_unthreaded_reply_to_recent_dispatch_run`
 has to GUESS, because the reply named nothing, so it looks for the most recent run from this sender
@@ -130,6 +132,27 @@ async def _link_reply_message_to_dispatch_run(
     )
     await _append_dispatch_event(db, replied_run["id"], "handoff", handoff_note)
     return True
+
+
+async def _channel_post_named_by(db, channel: str, message_id: str | None) -> str | None:
+    """The post on this channel that an id names: its own id, or that of any member's inbox copy. None for anything else."""
+    cursor = await db.execute(
+        "SELECT id, to_agent FROM messages WHERE id = ? AND source = 'channel' AND channel = ?", (message_id or "", channel),
+    )
+    row = await cursor.fetchone()
+    if not row:
+        return None
+    return row["id"].removesuffix(f"-{row['to_agent']}") if row["to_agent"] else row["id"]
+
+
+async def _link_channel_reply(db, req, post_id: str, reply_message_id: str) -> None:
+    """Close the replying member's own part of a channel request. Every member holds its own copy and its own run."""
+    own_copy = f"{post_id}-{req.from_agent}"
+    await _mark_answered_message_read(db, own_copy, req.from_agent)
+    await _link_reply_message_to_dispatch_run(
+        db, from_agent=req.from_agent, resolved_in_reply_to=own_copy, reply_message_id=reply_message_id,
+        reply_type=req.type, reply_body=req.body,
+    )
 
 
 async def _link_unthreaded_reply_to_recent_dispatch_run(
