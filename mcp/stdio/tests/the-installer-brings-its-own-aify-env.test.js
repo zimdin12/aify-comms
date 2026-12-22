@@ -35,6 +35,7 @@ test("a host without a record gets the pinned aify-env through a temporary folde
   same(out.npm[0].node, process.execPath);
   same(out.installs[0].node, process.execPath);
   assert.ok(out.npm[0].args.includes("--install-links"), "npm links a folder it is given unless it is told to copy it");
+  assert.ok(out.npm[0].args.includes("--omit=optional"), "the temporary copy would build what the real folder builds again");
   assert.deepEqual(out.questions.map((step) => step.args[0]), ["--supports-stack-install-v1", "--supports-skills-handoff-v1"]);
   assert.deepEqual(out.installs[0].args, ["--connect", "aify-comms=http://comms.test:8800", "--client", "claude", "--installer", `aify-comms=${installerOf(on)}`,
     "--no-prompt", "--secret-stdin", "aify-comms.credentialRef"]);

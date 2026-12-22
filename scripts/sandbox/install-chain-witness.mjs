@@ -4,7 +4,7 @@
 //
 //   node scripts/sandbox/install-chain-witness.mjs --env-ref <aify-env sha> --wrapper-ref <aify-wrapper sha> --out <dir>
 //
-// Needs: this checkout clean and its HEAD pushed (the served spec names HEAD as the artifact's git revision, and
+// Needs: the aify-env ref pushed, this checkout clean and its HEAD pushed (the served spec names HEAD as the artifact's git revision, and
 // the chain clones it from GitHub); AIFY_ENV_REPO and AIFY_WRAPPER_REPO checkouts holding the two refs.
 //
 // OWNERSHIP: a run owns only the names it creates (s2w-<run>-*), records each as it is made, removes only those, and
@@ -16,8 +16,9 @@
 // installed. The rows after an entry (key-from-store, no-key-in-argv, keyed-continuation, path-not-selection) read the
 // state that entry left on the same host, and no-early-store's host is prepared on purpose (aify-env installed, an
 // OLD key stored) before its entry runs. So is old-npm-install's (an aify-env in npm's global folder).
-//   missing-key       no key supplied or stored: exit non-zero naming aify-comms.credentialRef; no registry, no launcher
-//   unapproved        the artifact tuple is not approved: refused naming its --approve digest; nothing connected
+//   unapproved        an artifact is not approved: refused naming its --approve digest; nothing connected
+//   missing-key       every artifact approved, no key supplied or stored: exit non-zero naming aify-comms.credentialRef;
+//                     no registry, no launcher
 //   render-after      cold host, aify-env's entry run from another directory with a RELATIVE key file (C6): acquires,
 //                     connects, renders; claude absent, so exit non-zero naming `claude: pending (CLI absent)`; the
 //                     launcher's fingerprint is current (aify-wrapper-check), so it was rendered after connect
@@ -124,7 +125,9 @@ const results = [];
 function row(id, ok, detail) { results.push({ id, ok, detail }); log(`row ${id}: ${ok ? "PASS" : "FAIL"} -- ${detail}`); }
 const exists = (container, file) => sh(container, `test -e ${file}`).status === 0;
 const ENV_ENTRY = "AIFY_INSTALL_WRAPPER_SOURCE=/src/aify-wrapper bash /src/aify-env/install.sh --connect aify-comms=http://comms:8800 --client claude --no-prompt";
-const COMMS_ENTRY = "AIFY_INSTALL_ENV_SOURCE=/src/aify-env AIFY_INSTALL_WRAPPER_SOURCE=/src/aify-wrapper bash install.sh --client claude http://comms:8800 2>&1 </dev/null";
+// aify-env by commit from GitHub, the kind of source the pin names. A host's own /src/aify-env runs only as ENV_ENTRY.
+const COMMS_ENTRY = `AIFY_INSTALL_ENV_SOURCE=github:zimdin12/aify-env#${ENV_REF} AIFY_INSTALL_WRAPPER_SOURCE=/src/aify-wrapper bash install.sh --client claude http://comms:8800 2>&1 </dev/null`;
+const digestIn = (out) => /'?--approve'? '?([0-9a-f]{64})/.exec(out)?.[1];
 
 let ok = false;
 try {
@@ -146,20 +149,24 @@ try {
   log(`served artifact revision ${revision}`);
   if (revision !== head) throw new Error(`the fixture serves revision ${revision}, not HEAD ${head}`);
 
-  // Refusals, on one host: no key, then an unapproved tuple.
+  // Refusals, on one host: each artifact unapproved in turn, then no key.
   const a = host("a");
-  const missing = sh(a, `${ENV_ENTRY} 2>&1`);
-  save("missing-key.txt", missing.out);
-  row("missing-key", missing.status !== 0 && /missing aify-comms\.credentialRef/.test(missing.out) && !exists(a, "~/.aify/services.json") && !exists(a, "~/.local/bin/claude-aify"),
-    `exit ${missing.status}; registry ${exists(a, "~/.aify/services.json") ? "written" : "absent"}; launcher ${exists(a, "~/.local/bin/claude-aify") ? "written" : "absent"}`);
-  const unapproved = sh(a, `${ENV_ENTRY} --secret aify-comms.credentialRef=/tmp/key 2>&1`);
-  save("unapproved.txt", unapproved.out);
-  const digest = /--approve ([0-9a-f]{64})/.exec(unapproved.out)?.[1];
-  row("unapproved", unapproved.status !== 0 && Boolean(digest) && !exists(a, "~/.aify/services.json"), `exit ${unapproved.status}; digest ${digest ?? "none"}`);
+  const digests = [];
+  let refusal = sh(a, `${ENV_ENTRY} 2>&1`);
+  save("unapproved.txt", refusal.out);
+  row("unapproved", refusal.status !== 0 && Boolean(digestIn(refusal.out)) && !exists(a, "~/.aify/services.json"), `exit ${refusal.status}; digest ${digestIn(refusal.out) ?? "none"}`);
+  for (let digest = digestIn(refusal.out); digest && !digests.includes(digest); digest = digestIn(refusal.out)) {
+    digests.push(digest);
+    refusal = sh(a, `${ENV_ENTRY} ${digests.map((d) => `--approve ${d}`).join(" ")} 2>&1`);
+  }
+  save("missing-key.txt", refusal.out);
+  row("missing-key", refusal.status !== 0 && /missing aify-comms\.credentialRef/.test(refusal.out) && !exists(a, "~/.aify/services.json") && !exists(a, "~/.local/bin/claude-aify"),
+    `exit ${refusal.status} after ${digests.length} approvals; registry ${exists(a, "~/.aify/services.json") ? "written" : "absent"}; launcher ${exists(a, "~/.local/bin/claude-aify") ? "written" : "absent"}`);
+  const approvals = digests.map((digest) => `--approve ${digest}`).join(" "), APPROVED = `AIFY_API_KEY=$(cat /tmp/key) AIFY_INSTALL_APPROVE="${digests.join(" ")}"`;
 
   // Cold positive through aify-env's entry, from /tmp with a RELATIVE key file.
   const c = host("c");
-  const full = sh(c, `cd /tmp && ${ENV_ENTRY} --secret aify-comms.credentialRef=key --approve ${digest} 2>&1`);
+  const full = sh(c, `cd /tmp && ${ENV_ENTRY} --secret aify-comms.credentialRef=key ${approvals} 2>&1`);
   save("render-after.txt", full.out);
   const check = sh(c, "aify-wrapper-check --json");
   save("render-after-check.json", check.out);
@@ -174,7 +181,7 @@ try {
   // Cold keyed positive through comms' own installer.
   const b = host("b");
   stubs(b, ["claude", "codex"]);
-  const entry = sh(b, `cd /src/aify-comms && AIFY_API_KEY=$(cat /tmp/key) AIFY_INSTALL_APPROVE=${digest} ${COMMS_ENTRY}`);
+  const entry = sh(b, `cd /src/aify-comms && ${APPROVED} ${COMMS_ENTRY}`);
   save("no-recursion.txt", entry.out);
   const entered = (entry.out.match(/chain: entered/g) ?? []).length;
   const before = /registry before assets: ([0-9a-f]{64})/.exec(entry.out)?.[1], after = /registry after assets: ([0-9a-f]{64})/.exec(entry.out)?.[1];
@@ -185,7 +192,7 @@ try {
   const nodeless = sh(b, `export PATH="$HOME/.local/bin:/usr/bin:/bin"; command -v node || echo no-node; aify-wrapper-check --json`);
   save("node-switch.txt", nodeless.out);
   row("node-switch", nodeless.out.startsWith("no-node\n") && /"current": *\[/.test(nodeless.out), `exit ${nodeless.status}; ${nodeless.out.split("\n")[0]}`);
-  const again = sh(b, `cd /src/aify-comms && AIFY_API_KEY=$(cat /tmp/key) AIFY_INSTALL_APPROVE=${digest} ${COMMS_ENTRY}`);
+  const again = sh(b, `cd /src/aify-comms && ${APPROVED} ${COMMS_ENTRY}`);
   save("second-run.txt", again.out);
   row("second-run", /Bringing aify-env/.test(entry.out) && !/Bringing aify-env/.test(again.out) && again.status === 0, `exit ${again.status}; first run brought it ${/Bringing aify-env/.test(entry.out)}, second ${/Bringing aify-env/.test(again.out)}`);
   const children = sh(b, "cat /tmp/claude.log /tmp/claude.env 2>/dev/null").out;
@@ -212,13 +219,13 @@ try {
   const refused = sh(e, `cd /src/aify-comms && AIFY_API_KEY=$(cat /tmp/key) ${COMMS_ENTRY}`);
   save("no-early-store.txt", refused.out);
   const now = sh(e, `cat ~/.aify/credentials/${ref}`).out.replace(/\n$/, ""); // the store writes the value and one newline
-  row("no-early-store", refused.status !== 0 && /--approve [0-9a-f]{64}/.test(refused.out) && now === OLD,
+  row("no-early-store", refused.status !== 0 && Boolean(digestIn(refused.out)) && now === OLD,
     `exit ${refused.status}; stored key under ${ref}: ${now === OLD ? "still OLD" : now === KEY ? "REPLACED by the new key" : "unreadable or other"}`);
 
   const o = host("old", { commandsOnPath: false });
   stubs(o, ["claude"]);
   must("npm's aify-env", sh(o, "npm install -g --install-links --no-audit --no-fund /src/aify-env >/dev/null 2>&1 && command -v aify-env"));
-  const upgraded = sh(o, `cd /src/aify-comms && AIFY_API_KEY=$(cat /tmp/key) AIFY_INSTALL_APPROVE=${digest} ${COMMS_ENTRY}`);
+  const upgraded = sh(o, `cd /src/aify-comms && ${APPROVED} ${COMMS_ENTRY}`);
   save("old-npm-install.txt", upgraded.out);
   row("old-npm-install", upgraded.status === 79 && /npm uninstall -g aify-env aify-wrapper/.test(upgraded.out) && exists(o, "~/.local/share/aify/stack.json"), `exit ${upgraded.status}`);
   ok = results.every((r) => r.ok);
