@@ -55,6 +55,11 @@ export function buildSessionResumeFrame({ id, sessionId }) {
   return { jsonrpc: "2.0", id, method: "session.resume", params: { session_id: String(sessionId || ""), cols: 80 } };
 }
 
+/** Whether hermes refused because this connection has not opened the conversation: since 1.0.7 only one that has may send. */
+export function isSessionNotOpenedError(error) {
+  return error?.data?.reason === "permission_denied" || error?.message === "permission_denied";
+}
+
 /**
  * Whether hermes said that it has no such conversation. An agent loses its conversation on this answer, so it is exactly
  * the two refusals hermes gives for that: 4007 "session not found" before 1.0.7, the reason `not_found` since. 4007 alone

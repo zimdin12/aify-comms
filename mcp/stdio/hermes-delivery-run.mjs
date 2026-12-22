@@ -11,11 +11,13 @@ import {
 } from "./hermes-env.mjs";
 import {
   buildPromptSubmitFrame,
+  buildSessionResumeFrame,
   buildRenderNoticeFrame,
   buildSessionActiveListFrame,
   buildSessionSteerFrame,
   isGatewaySessionWorking,
   isSessionBusyError,
+  isSessionNotOpenedError,
   pickSessionStatusById,
 } from "./hermes-gateway-protocol.js";
 import {
@@ -246,6 +248,9 @@ export async function deliverRun({
 
     let steered = false;
     let busyForSteer = false;
+    // Since 1.0.7 hermes refuses this steer: it wants the running turn's `execution_generation`. DO NOT ADD IT: hermes then
+    // answers "queued" and drops the text when the turn makes no further tool call (seen on 1.0.7 and 1.0.8), and the
+    // message would count as delivered. Refused, it waits for the end of the turn and is sent then.
     if (run?.steerIfBusy) {
       try {
         const active = await wsClient.request(buildSessionActiveListFrame({ id: id++ }));
@@ -267,7 +272,13 @@ export async function deliverRun({
 
     try {
       if (!steered) {
-        await wsClient.request(buildPromptSubmitFrame({ id: id++, sessionId, text }));
+        const submit = () => wsClient.request(buildPromptSubmitFrame({ id: id++, sessionId, text }));
+        await submit().catch(async (error) => {
+          if (!isSessionNotOpenedError(error)) throw error;
+          // Only when asked for: on an older hermes, opening it here would take the conversation from the TUI.
+          await wsClient.request(buildSessionResumeFrame({ id: id++, sessionId }));
+          await submit();
+        });
       }
     } catch (err) {
       if (isSessionBusyError(err)) {

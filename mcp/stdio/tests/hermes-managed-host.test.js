@@ -376,6 +376,32 @@ test("deliverRun: requeue (TUI never attaches) closes inFlight window {submitted
   assert.equal(inFlight.runId, "", "requeue clears the tracked runId");
 });
 
+test("deliverRun: hermes 1.0.7+ refuses a connection that has not opened the conversation: it is opened, and the message sent once", async () => {
+  const { httpCall, calls } = makeAifyHttp();
+  let opened = false;
+  const accepted = [];
+  const ws = makeFakeWsClient({
+    "session.active_list": ACTIVE_LIST_RESULT,
+    "session.resume": () => { opened = true; return {}; },
+    "prompt.submit": (params) => {
+      if (!opened) throw { code: 4003, message: "permission_denied", data: { reason: "permission_denied" } };
+      accepted.push(params.session_id);
+      return { status: "streaming" };
+    },
+  });
+  await deliverRun({ run: SAMPLE_RUN, agentId: "sc-hermes", httpCall, wsClient: ws, tempDir: MARKER_DIR });
+  assert.deepEqual(accepted, ["live-sid-ab12"]);
+  assert.equal(String(findCall(calls, "PATCH", (e) => e.startsWith("/dispatch/runs/")).body.status), "delivered");
+});
+
+test("deliverRun: a hermes that takes the message is never asked to open the conversation: an older one would take it from the TUI", async () => {
+  const { httpCall } = makeAifyHttp();
+  const ws = makeFakeWsClient({ "session.active_list": ACTIVE_LIST_RESULT, "prompt.submit": { status: "streaming" } });
+  await deliverRun({ run: SAMPLE_RUN, agentId: "sc-hermes", httpCall, wsClient: ws, tempDir: MARKER_DIR });
+  assert.ok(ws.sent.some((f) => f.method === "prompt.submit"), "positive control: it was sent");
+  assert.ok(!ws.sent.some((f) => f.method === "session.resume"));
+});
+
 test("deliverRun: busy 4009 requeues without session.steer or false delivered", async () => {
   const { httpCall, calls } = makeAifyHttp();
   const busy = Object.assign(new Error("session busy"), { code: 4009 });

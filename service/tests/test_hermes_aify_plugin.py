@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import subprocess
 import sys
 import tempfile
 import types
@@ -202,6 +203,17 @@ class HermesAifyPluginTests(unittest.TestCase):
                     os.environ.pop(key, None)
                 else:
                     os.environ[key] = value
+
+    def test_a_patched_module_still_runs_with_python_dash_m(self) -> None:
+        """hermes 1.0.7 starts its shared gateway as `python -m hermes_cli.main`, in our environment."""
+        with tempfile.TemporaryDirectory() as tmp:
+            package = Path(tmp) / "hermes_cli"
+            package.mkdir()
+            (package / "__init__.py").write_text("", encoding="utf-8")
+            (package / "main.py").write_text("print('ran as', __name__)\n", encoding="utf-8")
+            env = {**os.environ, "AIFY_HERMES_PLUGIN": "1", "PYTHONPATH": os.pathsep.join([str(PLUGIN_ROOT), tmp])}
+            done = subprocess.run([sys.executable, "-m", "hermes_cli.main"], env=env, capture_output=True, text=True)
+        self.assertEqual((done.returncode, done.stdout.strip()), (0, "ran as __main__"), done.stderr)
 
     def test_active_session_file_patch_preserves_wrapper_file(self) -> None:
         from aify_hermes_plugin.patches import patch_hermes_cli_main

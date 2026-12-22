@@ -9,6 +9,7 @@ import {
   buildSessionActiveListFrame,
   buildSessionResumeFrame,
   isSessionGoneError,
+  isSessionNotOpenedError,
   pickSessionRowById,
   rowRealId,
   rowResumeKey,
@@ -201,4 +202,9 @@ test("buildSessionResumeFrame: opens one conversation by its id", () => {
 test("rowRealId: the live id in any of its spellings, and none without a row", () => {
   for (const row of [{ id: "a", session_key: "k" }, { session_id: "a" }, { sessionId: " a " }]) assert.equal(rowRealId(row), "a");
   for (const row of [null, {}, { session_key: "k" }]) assert.equal(rowRealId(row), "");
+});
+
+test("isSessionNotOpenedError: only hermes 1.0.7+ refusing a connection that has not opened the conversation", () => {
+  for (const refused of [{ message: "permission_denied" }, { code: 4003, message: "refused", data: { reason: "permission_denied" } }]) assert.equal(isSessionNotOpenedError(refused), true);
+  for (const other of [{ code: 4009, message: "session busy" }, { message: "not_found" }, new Error("closed"), null]) assert.equal(isSessionNotOpenedError(other), false);
 });

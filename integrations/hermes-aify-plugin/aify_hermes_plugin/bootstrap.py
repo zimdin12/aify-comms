@@ -57,6 +57,11 @@ class _PatchLoader(importlib.abc.Loader):
         self.fullname = fullname
         self.loader = loader
 
+    def __getattr__(self, name: str):  # type: ignore[no-untyped-def]
+        # What this wrapper does not change is the real loader's: `python -m hermes_cli.main`, which hermes starts its
+        # shared gateway with, asks the loader for `get_code`.
+        return getattr(self.loader, name)
+
     def create_module(self, spec):  # type: ignore[no-untyped-def]
         create_module = getattr(self.loader, "create_module", None)
         if create_module is None:
