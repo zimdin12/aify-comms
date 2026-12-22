@@ -30,6 +30,14 @@ Comms still runs in Docker. It no longer exposes the generic container manager, 
 container proxy. A legacy `containers` block in `service.json` is ignored; no configuration migration
 is required. `make clean` removes containers and orphans but keeps volumes, including the database.
 
+## 2026-12-22: whoever asks for a restart or removal hears how it ended
+
+A restart or removal is queued, and its host may still refuse it. The tools answered "queued" and nobody was told the rest, so a restart refused after a model pick looked like one that had worked.
+
+`POST /agent-lifecycle-requests/{id}/answer` waits up to 10 s for the commit that settles the request; it never polls and holds no database connection while it waits. `comms_restart` and `comms_remove_agent` print its `text` on both transports. An agent acting on itself is answered at once, because the restart ends the session that would be waiting. A request still open is recorded in `askers`, and each asker gets one message if it ends refused or failed. Success sends nothing.
+
+`service/api_core/lifecycle_answers.py` holds the one wording. The code stays behind it, and receipts carry it as `explanation`, which the dashboard shows. The revision check that refuses these restarts stays: the service prepares a launch from its own copy of the definition, so without the check an agent would restart on the old model and say nothing.
+
 ## 2026-11-14: both UIs use one lifecycle admission owner
 
 The owner split in [the approved roles](docs/audit-2026-11/ROLES.md) supersedes any older "pure comms service" or "dashboard must not control the fleet" wording. The comms UI and aify-dashboard may both offer intentional fleet controls through comms' existing request endpoints. Comms owns request admission and durable receipts; aify-env owns execution and agent status. Neither UI submits lifecycle actions to discover available capabilities.

@@ -9,13 +9,14 @@ from fastapi import HTTPException
 from service.api_core.operator_authz import LifecycleProof, lifecycle_actor
 from service.api_core.definition_snapshot import fence_refusal, is_counter
 from service.api_core import definition_requests as definitions
+from service.api_core.lifecycle_answers import explanation, tell_askers, tell_later
 from service.api_core.lifecycle_claim_capabilities import record_claim, supports_automatic_start
 from service.api_core.lifecycle_launch import settle_unstarted
 from service.api_core.restart_continuations import capture_interrupted_claim, settle_restart_result
 from service.api_core.restart_claim_notice import settle_interrupted_claim
 from service.api_core.agent_remove import remove_agent
 from service.lifecycle_models import (
-    ACTION_ADDED_IN, ACTIONS, AUTOMATIC_START_INTENT, LAUNCHING_ACTIONS, OPEN_SQL, TERMINAL,
+    ACTION_ADDED_IN, ACTIONS, AUTOMATIC_START_INTENT, LAUNCHING_ACTIONS, OPEN_SQL, OPEN_STATUSES, TERMINAL,
     UNDECLARED_HOST_ACTIONS,
 )
 
@@ -34,7 +35,13 @@ def lifecycle_record(row):
     }.items()} | {'freshContext': bool(row['fresh_context'])}
     if row['start_intent']:
         record['startIntent'] = row['start_intent']
-    return record
+    return explained(record)
+
+
+def explained(record):
+    """The receipt, with a plain `explanation` where its outcome is a code that needs one."""
+    said = explanation(record['status'], record['outcome'])
+    return record | {'explanation': said} if said else record
 
 
 async def lifecycle_request_by_id(db, request_id):
@@ -69,7 +76,15 @@ async def lifecycle_spawn_history(db, *, latest_launches=False):
         FROM ({candidates}) WHERE seq = 1
         ORDER BY created_at DESC, id DESC
     ''', actions)).fetchall()
-    return [dict(row) for row in rows]
+    return [explained(dict(row)) for row in rows]
+
+
+async def open_request_owes_an_answer(db, request_id, asker):
+    """(receipt, whether `asker` will be told how it ends). A request settled meanwhile answers as settled. The
+    caller holds the write transaction, so it cannot settle between the reading and the promise."""
+    record = await lifecycle_request_by_id(db, request_id)
+    owed = bool(record and record['status'] in OPEN_STATUSES and await tell_later(db, record, asker))
+    return record, owed
 
 
 async def admit_lifecycle(db, agent_id, body, proof, now, *, brief=''):
@@ -175,6 +190,7 @@ async def claim_lifecycle_requests(db, environment, bridge_id, machine_id, now, 
         if why:
             if row['status']=='pending':
                 await db.execute("UPDATE agent_lifecycle_requests SET status='refused',outcome=?,finished_at=? WHERE id=?", (why,now,row['id']))
+                await tell_askers(db, await lifecycle_request_by_id(db, row['id']), row['askers'])
             continue
         await db.execute("UPDATE agent_lifecycle_requests SET status='claimed',claimed_at=CASE WHEN claimed_at='' THEN ? ELSE claimed_at END WHERE id=?", (now,row['id']))
         if row['status'] == 'pending' and row['action'] == 'restart':
@@ -213,7 +229,9 @@ async def report_lifecycle_result(db, environment, request_id, body, now):
     if row['action'] == 'restart':
         await settle_restart_result(db, request_id, now)
         await settle_interrupted_claim(db, request_id, environment['id'], now)
-    return await lifecycle_request_by_id(db, request_id)
+    settled = await lifecycle_request_by_id(db, request_id)
+    await tell_askers(db, settled, row['askers'])
+    return settled
 
 
 async def finish_lifecycle_removal(db, request):

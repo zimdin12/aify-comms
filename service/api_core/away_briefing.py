@@ -22,14 +22,10 @@ from __future__ import annotations
 
 import logging
 import time
-import uuid
 from typing import Optional
 
-from service.api_core.channel_delivery import _apply_channel_routing_to_claude_runs
-from service.api_core.dispatch_run_state import _finalize_dispatch_runs
-from service.api_core.dispatch_runs import _create_dispatch_runs
 from service.api_core.message_view import SERVICE_SENDER
-from service.api_core.send_preflight import _preflight_live_send_recipients
+from service.api_core.service_notice import send_service_notice
 from service.api_core.settings import DEFAULT_SETTINGS, _load_settings
 from service.clock import iso_to_epoch
 from service.db import get_db
@@ -137,31 +133,6 @@ async def gather(db, agent_id: str, last_seen: str, away: float) -> AwayBriefing
                         [(row[0], row[1]) for row in unread], [(row[0], row[1]) for row in channels])
 
 
-async def _send(db, briefing: AwayBriefing) -> Optional[str]:
-    launchable, not_started = await _preflight_live_send_recipients(
-        db, [briefing.agent_id], allow_steer=True, allow_queue_busy=True,
-    )
-    ts = int(time.time() * 1000)
-    message_id = f"{ts}-{uuid.uuid4().hex[:8]}"
-    await db.execute(
-        "INSERT INTO messages (id, from_agent, to_agent, source, type, subject, body, priority,"
-        " dispatch_requested, in_reply_to, timestamp) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
-        (message_id, SENDER, briefing.agent_id, "direct", "info", briefing.subject, briefing.body(),
-         "normal", 1 if launchable else 0, None, ts),
-    )
-    if launchable:
-        runs = await _create_dispatch_runs(
-            db, [recipient for recipient, _ in launchable],
-            from_agent=SENDER, message_type="info", subject=briefing.subject, body=briefing.body(),
-            priority="normal", in_reply_to=None, dispatch_mode="start_if_possible",
-            execution_mode="managed", requested_runtime=None, message_id=message_id,
-            steer=False, require_reply=False,
-        )
-        await _apply_channel_routing_to_claude_runs(db, runs, await _load_settings(db))
-        await _finalize_dispatch_runs(db, runs, launchable, not_started)
-    return message_id
-
-
 async def brief_returning_agent(agent_id: str, previous_last_seen: str) -> Optional[str]:
     """Send `agent_id` its briefing if it has been away long enough and missed something.
 
@@ -179,7 +150,7 @@ async def brief_returning_agent(agent_id: str, previous_last_seen: str) -> Optio
             briefing = await gather(db, agent_id, previous_last_seen, away)
             if not briefing.has_news:
                 return None
-            message_id = await _send(db, briefing)
+            message_id = await send_service_notice(db, briefing.agent_id, briefing.subject, briefing.body())
             await db.commit()
             return message_id
         finally:

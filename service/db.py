@@ -447,6 +447,7 @@ DEFINITION_REQUEST_MIGRATIONS = {
 LIFECYCLE_REQUEST_MIGRATIONS = {
     "brief": "ALTER TABLE agent_lifecycle_requests ADD COLUMN brief TEXT NOT NULL DEFAULT ''",
     "start_intent": "ALTER TABLE agent_lifecycle_requests ADD COLUMN start_intent TEXT NOT NULL DEFAULT ''",
+    "askers": "ALTER TABLE agent_lifecycle_requests ADD COLUMN askers TEXT NOT NULL DEFAULT '[]'",
 }
 
 

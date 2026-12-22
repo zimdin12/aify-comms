@@ -27,13 +27,27 @@ registerLifecycleTools({ tool: (name, _d, _s, handler) => tools.set(name, handle
 const text = (result) => result.content.map((row) => row.text).join("\n");
 const queued = (action) => ({ ok: true, queued: true, action, request: { id: `legacy-${action}`, status: "pending" } });
 
+// The answer route is not served in these two, as on a service from before it: the receipt is what is left to say.
+const receiptOnly = (action) => (path) => path.endsWith("/answer") ? {} : queued(action);
+
 test("a queued removal names its request and keeps the agent tracked", async () => {
   state.REMOTE_AGENT_STATE.set("defined-agent", { marker: "kept" });
-  reply = () => queued("delete");
+  reply = receiptOnly("delete");
   const said = text(await tools.get("comms_remove_agent")({ agentId: "defined-agent" }));
   assert.match(said, /queued as lifecycle request legacy-delete \[pending\]/);
   assert.doesNotMatch(said, /Removed agent/);
   assert.deepEqual(state.REMOTE_AGENT_STATE.get("defined-agent"), { marker: "kept" });
+});
+
+test("a removal its host finished is forgotten, and one it refused is an error that keeps the agent tracked", async () => {
+  for (const [status, text_, kept] of [["done", "Removal of \"gone\" is done.", false], ["refused", "Removal of \"gone\" was refused. Why.", true]]) {
+    state.REMOTE_AGENT_STATE.set("gone", { marker: status });
+    reply = (path) => path.endsWith("/answer") ? { request: { status }, text: text_ } : queued("delete");
+    const result = await tools.get("comms_remove_agent")({ agentId: "gone" });
+    assert.equal(text(result), text_);
+    assert.equal(result.isError === true, status === "refused");
+    assert.equal(state.REMOTE_AGENT_STATE.has("gone"), kept);
+  }
 });
 
 test("control: an undefined agent's removal is still done at once and forgotten", async () => {
@@ -48,6 +62,7 @@ test("restart and reset target the agent without asking for session history", as
     const calls = [];
     reply = (path, method, body) => {
       calls.push([method, path]);
+      if (path.endsWith("/answer")) return {};
       if (method === "POST") assert.deepEqual(body, { action: freshContext ? "recreate" : "restart", from_agent: "agent" });
       if (method === "GET" && path === "/agents/defined-agent") return { agent: { sessionMode: "managed" } };
       assert.equal(path, "/agents/defined-agent/control", "restart must not infer a target from session history");
@@ -57,7 +72,8 @@ test("restart and reset target the agent without asking for session history", as
     assert.match(said, /queued as lifecycle request legacy-restart \[pending\]/);
     assert.match(said, /GET \/api\/v1\/agent-lifecycle-requests\/legacy-restart/);
     assert.doesNotMatch(said, /restarted|reset with a fresh context|worker is stopped/);
-    assert.deepEqual(calls, [["GET", "/agents/defined-agent"], ["POST", "/agents/defined-agent/control"]]);
+    assert.deepEqual(calls, [["GET", "/agents/defined-agent"], ["POST", "/agents/defined-agent/control"],
+      ["POST", "/agent-lifecycle-requests/legacy-restart/answer"]]);
   }
 });
 

@@ -588,6 +588,8 @@ CREATE TABLE IF NOT EXISTS agent_lifecycle_requests (
     requested_by TEXT NOT NULL,
     fresh_context INTEGER NOT NULL DEFAULT 0,
     start_intent TEXT NOT NULL DEFAULT '',
+    -- Agents answered "still open": each is owed one message if the request ends refused or failed. JSON ids.
+    askers TEXT NOT NULL DEFAULT '[]',
     intent TEXT NOT NULL,
     -- D8: a spawn's first message, {"subject","body","priority"} as JSON, delivered once its worker attaches; '' for none.
     brief TEXT NOT NULL DEFAULT '',

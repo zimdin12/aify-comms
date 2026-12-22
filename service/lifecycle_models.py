@@ -39,6 +39,11 @@ class LifecycleSubmit(BaseModel):
     startIntent: Any = None
 
 
+class LifecycleAnswerRequest(BaseModel):
+    """Who wants to know how a request ended: the agent that asked for it, or '' for none."""
+    asker: str = ''
+
+
 class LifecycleClaim(BaseModel):
     bridgeId: Any = None
     machineId: Any = None

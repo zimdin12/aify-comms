@@ -41,3 +41,10 @@ test("A LIST THAT CANNOT BE READ IS NAMED, and the other is still shown", async 
   assert.match(none, /None asked\./);
   assert.doesNotMatch(none, /Could not read/);
 });
+
+test("a refused request is shown in the service's plain words, and by its code from a service without them", () => {
+  const refused = { status: "refused", outcome: "revision-moved" };
+  const html = requestsSection(requestRows([life("restart", "t", { ...refused, explanation: "Its definition changed. Send it again. (code: revision-moved)" })]));
+  assert.match(html, /Its definition changed\. Send it again\. \(code: revision-moved\)/);
+  assert.match(requestsSection(requestRows([life("restart", "t", refused)])), /<dd>revision-moved<\/dd>/);
+});

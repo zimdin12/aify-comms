@@ -6,10 +6,12 @@ export function latestLaunchFailures(requests) {
   const seen = new Set();
   const failures = new Map();
   for (const request of requests) {
-    const { agentId, action, status, outcome } = request || {};
+    const { agentId, action, status, outcome, explanation } = request || {};
     if (!agentId || (action !== 'start' && action !== 'restart') || seen.has(agentId)) continue;
     seen.add(agentId);
-    if (status === 'failed' && typeof outcome === 'string' && outcome.trim()) failures.set(agentId, outcome);
+    // A refused START stays off the row: a message asks for one too, and a hold refuses it as intended.
+    if (status === 'refused' && action === 'restart') failures.set(agentId, `Restart refused. ${explanation || outcome}`);
+    if (status === 'failed' && typeof outcome === 'string' && outcome.trim()) failures.set(agentId, explanation || outcome);
   }
   return failures;
 }

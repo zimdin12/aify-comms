@@ -20,7 +20,7 @@ export function requestRows(lifecycle = [], definition = []) {
     ...lifecycle.map((r) => ({
       kind: 'lifecycle',
       what: `${ACTION_WORDS[r.action] || r.action}${r.freshContext ? ' (fresh context)' : ''}`,
-      status: r.status, outcome: r.outcome || '', by: r.requestedBy || '', at: r.createdAt || '',
+      status: r.status, outcome: r.explanation || r.outcome || '', by: r.requestedBy || '', at: r.createdAt || '',
     })),
     ...definition.map((r) => ({
       kind: 'definition',

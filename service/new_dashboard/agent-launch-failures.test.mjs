@@ -37,6 +37,14 @@ test('a stop, an unrelated exit and an older failure do not add a launch label',
   assert.doesNotMatch(row([{ ...failure, status: 'refused' }]), /launcher exited/);
 });
 
+test('a refused restart shows its plain sentence, until a newer restart works', () => {
+  const refused = { agentId: 'coder', action: 'restart', status: 'refused', outcome: 'revision-moved',
+    explanation: 'Its definition changed. Send it again. (code: revision-moved)' };
+  assert.match(row([refused]), /Restart refused\. Its definition changed\. Send it again\. \(code: revision-moved\)/);
+  assert.match(row([{ ...refused, explanation: undefined }]), /Restart refused\. revision-moved/, 'an older service');
+  assert.doesNotMatch(row([{ ...refused, status: 'done' }, refused]), /Restart refused/);
+});
+
 // `api()` reads `response.text()`, so the stub offers that and nothing else.
 const answering = (body) => async () => ({ ok: true, status: 200, text: async () => JSON.stringify(body) });
 

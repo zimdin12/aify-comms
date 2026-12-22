@@ -14,7 +14,7 @@ from mcp.server.fastmcp import Context
 from pydantic import Field
 
 from service.sse.api_client import call
-from service.sse.caller import caller_id
+from service.sse.caller import caller_id, caller_or_none
 from service.sse.registration import register_tools
 from service.sse.rendering import tool_error
 from service.sse.send_tools import SAFE_NAME
@@ -29,13 +29,25 @@ def _queued_text(answer: dict, what: str) -> str:
             f"its host carries it out. Read GET /api/v1/agent-lifecycle-requests/{request['id']} before acting on it.")
 
 
-async def comms_remove_agent(agentId: str = Field(description="Agent ID to remove")):
+async def _queued_result(answer: dict, what: str, asker: str | None):
+    """How it ended, in the service's words: it waits up to 10 s for the host, and an agent acting on itself is
+    answered at once. A service that cannot answer leaves the receipt, which is still true."""
+    try:
+        ended = await call("POST", f"/agent-lifecycle-requests/{quote(answer['request']['id'], safe='')}/answer",
+                           {"asker": asker or ""})
+    except Exception:  # noqa: BLE001
+        ended = {}
+    text = ended.get("text") or _queued_text(answer, what)
+    return tool_error(text) if (ended.get("request") or {}).get("status") in ("refused", "failed") else text
+
+
+async def comms_remove_agent(ctx: Context, agentId: str = Field(description="Agent ID to remove")):
     """DESTRUCTIVE. Retires an agent identity for good: the ID stops being addressable and a live session under it is orphaned. Its message history survives; re-creating the ID later makes a fresh identity, not a restore. To restart a stuck agent use comms_restart; to pause one, stop it in dashboard Sessions."""
     if not SAFE_NAME.match(agentId):
         return tool_error(f'Invalid agent ID: must be 1-128 alphanumeric chars, dots, hyphens, underscores. Got: "{agentId}"')
     r = await call("DELETE", f"/agents/{quote(agentId, safe='')}")
     if _queued(r):
-        return _queued_text(r, f'Removal of "{agentId}"')
+        return await _queued_result(r, f'Removal of "{agentId}"', caller_or_none(ctx))
     if r.get("ok"):
         return (f'Removed agent "{agentId}". If it had a managed worker, its host stops that within about half a minute '
                 "-- confirm with comms_agents or the environment's own process list if you need it gone before acting on that.")
@@ -79,7 +91,7 @@ async def comms_restart(
     except Exception as error:  # noqa: BLE001
         return tool_error(str(error) or "Failed to restart agent.")
     if _queued(r) and r["request"]["id"].strip():
-        return _queued_text(r, f'Restart of "{target_id}"')
+        return await _queued_result(r, f'Restart of "{target_id}"', caller_or_none(ctx))
     return tool_error(f'Restart of "{target_id}" was not accepted: {r.get("error") or "no lifecycle request receipt"}.')
 
 

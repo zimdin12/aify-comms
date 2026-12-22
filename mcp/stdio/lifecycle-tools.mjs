@@ -36,6 +36,18 @@ function queuedText(answer, what) {
   return `${what} is queued as lifecycle request ${answer.request.id} [${answer.request.status}]; aify-env on `
     + `its host carries it out. Read GET /api/v1/agent-lifecycle-requests/${answer.request.id} before acting on it.`;
 }
+// HOW IT ENDED, in the service's words: it waits up to 10 s for the host, and an agent acting on itself is answered at
+// once. A service that cannot answer leaves the receipt, which is still true.
+async function queuedResult(answer, what) {
+  let ended = null;
+  try {
+    ended = await httpCall("POST", `/agent-lifecycle-requests/${encodeURIComponent(answer.request.id)}/answer`,
+      { asker: process.env.AIFY_AGENT_ID || "" });
+  } catch { /* The queued text below. */ }
+  const status = ended?.request?.status;
+  const content = [{ type: "text", text: ended?.text || queuedText(answer, what) }];
+  return { done: status === "done", result: status === "refused" || status === "failed" ? { content, isError: true } : { content } };
+}
 const isQueued = (answer) => answer?.queued === true && typeof answer.request?.id === "string";
 
 // Registers the four lifecycle tools on an MCP server. A function rather than a module-scope side
@@ -58,7 +70,11 @@ export function registerLifecycleTools(server, z) {
       try { validateName(agentId, "agent ID"); } catch (e) { return { content: [{ type: "text", text: e.message }], isError: true }; }
 
       const r = await httpCall("DELETE", `/agents/${encodeURIComponent(agentId)}`);
-      if (isQueued(r)) return { content: [{ type: "text", text: queuedText(r, `Removal of "${agentId}"`) }] };
+      if (isQueued(r)) {
+        const { done, result } = await queuedResult(r, `Removal of "${agentId}"`);
+        if (done) forgetRemoteAgent(agentId);
+        return result;
+      }
       forgetRemoteAgent(agentId);
       return {
         content: [{
@@ -139,7 +155,7 @@ export function registerLifecycleTools(server, z) {
           action,
           from_agent: process.env.AIFY_AGENT_ID || "agent",
         });
-        if (isQueued(r) && r.request.id.trim()) return { content: [{ type: "text", text: queuedText(r, `Restart of "${id}"`) }] };
+        if (isQueued(r) && r.request.id.trim()) return (await queuedResult(r, `Restart of "${id}"`)).result;
         return {
           content: [{ type: "text", text: `Restart of "${id}" was not accepted: ${r?.error || "no lifecycle request receipt"}.` }],
           isError: true,

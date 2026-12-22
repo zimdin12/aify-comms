@@ -4,18 +4,23 @@ from typing import Literal
 from fastapi import HTTPException, Request
 from service import longpoll
 from service.api_core import agent_lifecycle_requests as core
+from service.api_core.lifecycle_answers import answer_text
 from service.api_core.claim_emptiness import request_list_is_empty
 from service.api_core.operator_authz import require_lifecycle
 from service.api_core.routing import domain_router
 from service.clock import now
 from service.db import get_db
 from service.lifecycle_models import (
-    LifecycleSubmit, LifecycleClaim, LifecycleClaimRequest, LifecycleResult, LifecycleAttachment,
+    OPEN_STATUSES, LifecycleAnswerRequest, LifecycleSubmit, LifecycleClaim, LifecycleClaimRequest, LifecycleResult,
+    LifecycleAttachment,
 )
 from service.api_core import lifecycle_launch
 from service.routers.definition_requests import _environment, _proven_host
 
 router = domain_router()
+
+#: How long an asker waits for its request to settle, before it is told the request is still open.
+ANSWER_WAIT_MS = 10_000
 
 
 @router.post('/agents/{agent_id}/lifecycle-requests')
@@ -60,6 +65,34 @@ async def read_lifecycle(request_id: str):
         return {'ok': True, 'request': found}
     finally:
         await db.close()
+
+
+@router.post('/agent-lifecycle-requests/{request_id}/answer')
+async def answer_lifecycle(request_id: str, asked_by: LifecycleAnswerRequest, request: Request):
+    """How a request ended, waiting up to ANSWER_WAIT_MS for its host. Still open after that, a later refusal or
+    failure is sent to the asker as one message. An agent asking about itself never waits for its own end."""
+    asker = asked_by.asker.strip()
+
+    async def attempt():
+        return await read_lifecycle(request_id)
+
+    held = await attempt()
+    itself = held['request']['agentId'] == asker
+    if not itself:
+        # WOKEN BY THE COMMIT that settles it, as a host's claim is; the connection is closed while it waits.
+        held = await longpoll.longpoll(ANSWER_WAIT_MS, attempt, lambda found: found['request']['status'] in OPEN_STATUSES,
+                                       scope='lifecycle-request', fallback_s=longpoll.MAX_WAIT_S, request=request)
+    record, will_tell = held['request'], False
+    if record['status'] in OPEN_STATUSES:
+        db = await get_db()
+        try:
+            await db.execute('BEGIN IMMEDIATE')
+            record, will_tell = await core.open_request_owes_an_answer(db, request_id, asker)
+            await db.commit()
+        finally:
+            await db.close()
+    return {'ok': True, 'request': record, 'willTell': will_tell,
+            'text': answer_text(record, will_tell=will_tell, itself=itself)}
 
 
 @router.post('/environments/{environment_id:path}/lifecycle-requests/claim')
