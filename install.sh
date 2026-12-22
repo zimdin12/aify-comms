@@ -1004,14 +1004,14 @@ shell_quote() {
 
 
 hook_command_for_node_script() {
-  local node_script="$1"
-  # No PowerShell wrapper on Windows: Claude and Codex run hooks through Git Bash, and a PowerShell start cost ~0.85 s
+  local node_script="$1" node_word="${2:-node}" # Codex keeps `node`: its hook shell was PowerShell in 0.171.0 on Windows
+  # No PowerShell wrapper on Windows: Claude runs hooks through Git Bash, and a PowerShell start cost ~0.85 s
   # on every tool call (measured 2026-10-13: 929-943 ms against 85-105 ms for bash and node).
   if command -v env >/dev/null 2>&1 && env --help 2>/dev/null | grep -q -- ' -C'; then
-    printf 'env -C "$HOME" node %s' "$(shell_quote "$node_script")"
+    printf 'env -C "$HOME" %s %s' "$node_word" "$(shell_quote "$node_script")"
     return
   fi
-  printf 'sh -lc %s _ %s' "$(shell_quote 'cd "$HOME" 2>/dev/null || cd /; exec node "$1"')" "$(shell_quote "$node_script")"
+  printf 'sh -lc %s _ %s' "$(shell_quote 'cd "$HOME" 2>/dev/null || cd /; exec '"$node_word"' "$1"')" "$(shell_quote "$node_script")"
 }
 
 install_windows_cmd_shim() {
@@ -1682,7 +1682,7 @@ install_claude_hook() {
 
   node_settings_file="$(path_for_node "$settings_file")"
   node_notify_script="$(path_for_node "$AIFY_BRIDGE_DIR/notify-check.js")"
-  hook_command="$(hook_command_for_node_script "$node_notify_script")"
+  hook_command="$(hook_command_for_node_script "$node_notify_script" '"${AIFY_NODE:-node}"')"
 
   MSYS_NO_PATHCONV=1 node -e "
     const fs = require('fs');

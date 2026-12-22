@@ -27,9 +27,10 @@ _LAUNCH_NAMES = ("AIFY_LAUNCH_SERVICE", "AIFY_LAUNCH_ENDPOINT", "AIFY_LAUNCH_MCP
 
 
 def _run(args: list[str], *, env=None) -> subprocess.CompletedProcess:
-    node = shutil.which("node")
+    # The launcher names the Node aify-env's install keeps for itself; the one on PATH is the user's.
+    node = os.environ.get("AIFY_NODE") or shutil.which("node")
     if not node:
-        raise RuntimeError("node is not on PATH")
+        raise RuntimeError("no Node: AIFY_NODE is not set and node is not on PATH")
     return subprocess.run([node, str(CLI), *args], capture_output=True, text=True, encoding="utf-8",
                           timeout=TIMEOUT_S, env=env)
 

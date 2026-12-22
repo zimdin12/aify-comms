@@ -28,3 +28,12 @@ test("the pinned aify-env answers yes to every question the installer asks", () 
   for (const question of questions) assert.equal(asks(question), 0, `the pinned aify-env does not answer yes to ${question}: move the pin`);
   assert.notEqual(asks("--supports-something-nobody-built"), 0, "CONTROL: a question it does not know is not a yes");
 });
+
+test("this checkout and its pinned aify-env pin the same aify-wrapper", () => {
+  // The installer renders the channel plugin from this checkout's Wrapper, and the launchers come from Env's. A launcher
+  // of another Wrapper can refuse the plugin's text, and then Claude asks about a development channel at every start.
+  const pin = (file, read) => read(JSON.parse(fs.readFileSync(path.join(file, "package.json"), "utf8")));
+  const ours = pin(STDIO, (pkg) => pkg.dependencies["aify-wrapper"]);
+  assert.match(ours, /#[0-9a-f]{40}$/, "CONTROL: the pin was not found");
+  assert.equal(pin(ENV, (pkg) => pkg.aifyWrapper), ours, "move the aify-env pin to one that pins this Wrapper, and only then this pin");
+});
