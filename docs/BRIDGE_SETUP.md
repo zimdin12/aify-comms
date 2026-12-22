@@ -35,7 +35,8 @@ aify-env
 
 A guided install (`install.sh --client <runtime> <url>`, without `--standalone`) installs aify-env if
 it is missing and stores the service key, so it needs no clone. Clone and install aify-env after a
-guided install only to move to a chosen checkout: that links the global `aify-env` to the clone.
+guided install only to choose its version yourself. That installs copies; `./install.sh --link` makes
+the commands run the clone.
 
 Then `aify-env doctor` (its `terminal` row says whether this host can open a terminal), and the
 **Environments** page. Leave aify-env running while you use the dashboard; stopping it stops the

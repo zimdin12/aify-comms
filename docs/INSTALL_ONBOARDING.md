@@ -33,6 +33,59 @@ owning repositories and verify each selected component. The legacy-upgrade fixtu
 configuration. It substitutes runtime CLIs and package/network operations. It does not exercise the
 full guided chain or qualify a real host.
 
+## A new PC: the order for all four repositories
+
+This is for one PC that runs the service, the agents and the dashboard. Without aify-dashboard, leave out
+steps 2, 5 and 6. On a PC that only runs agents, leave out step 3 and use the service host's address in step 4.
+Commands are for bash, which is Git Bash on Windows.
+
+1. **Install the prerequisites:** git, Docker with Compose v2, Node.js 22 (from 22.20), 24 (from 24.11) or 26
+   (from 26.13), and the coding agents you use (`claude`, `codex`, `hermes`), each started once and logged in.
+   On Linux also `python3`, `make` and a C++ compiler: `sudo apt install python3 build-essential`, or
+   `sudo dnf install python3 make gcc-c++`. Put `~/.local/bin` on PATH.
+2. **Log in to GitHub.** aify-dashboard is a private repository; the other three are public. Install the GitHub
+   CLI, run `gh auth login`, and let it set up Git. Go on when this prints a commit:
+
+   ```bash
+   git ls-remote https://github.com/zimdin12/aify-dashboard.git HEAD
+   ```
+3. **Start the aify-comms service.**
+
+   ```bash
+   git clone https://github.com/zimdin12/aify-comms && cd aify-comms
+   ./setup.sh
+   bash scripts/stamp.sh && docker compose up -d --build
+   curl http://localhost:8800/health    # "status":"healthy"
+   ```
+4. **Connect each coding agent,** from the same folder, once per client:
+
+   ```bash
+   bash install.sh --client claude http://localhost:8800    # then codex, hermes
+   ```
+
+   This also installs aify-env and aify-wrapper, so neither needs a clone. It asks before it uses an artifact
+   that is not approved yet. Exit code 79 means that only the printed PATH step is left. Read the client's own
+   guide first: [Claude](../install.claude.md), [Codex](../install.codex.md), [Hermes](../install.hermes.md).
+5. **Install aify-dashboard,** in a folder beside aify-comms. It needs aify-env installed, not running.
+
+   ```bash
+   git clone https://github.com/zimdin12/aify-dashboard && cd aify-dashboard
+   npm run bootstrap -- --dry-run    # prints the steps, runs nothing
+   npm run bootstrap
+   ```
+
+   Its [install guide](https://github.com/zimdin12/aify-dashboard/blob/main/docs/INSTALL.md) explains a step that stops.
+6. **Run step 4 again for each client.** A launcher learns the registered services when it is installed, so
+   without this Claude and Codex sessions don't get the dashboard's tools.
+7. **Start aify-env** in the folder that contains all your workspaces, and leave it running:
+
+   ```bash
+   cd /path/to/workspaces && aify-env
+   ```
+8. **Check it.** `aify-comms doctor` and `aify-env doctor` name what is missing. Then open
+   `http://localhost:8801` and create the first agent under **Environments**, **Spawn Session**. aify-dashboard
+   is at `http://localhost:9700`; it asks for the `API_KEY` in its `.env`.
+
 ## Upgrading a host from before 0.6
 
 A host installed before the three-repo split (v0.5.x) upgrades through the guided chain. This is an
@@ -113,8 +166,7 @@ logged-in agent doing work, and hermes on Linux.
    different processes, PATH and configuration. On Git Bash, use shell paths for shell tools and
    `C:/...` paths for native Node/Python/PowerShell when MSYS argument conversion is disabled.
    Convert a native path with `cygpath -u` before inserting it into Bash's colon-delimited PATH.
-   Check `node --version` there. The separate aify-dashboard package requires Node 24.15 or later
-   where it is built or run; Env does not check that requirement.
+   Check `node --version` there. The separate aify-dashboard package requires Node 22.20 or later.
 
    The guided install brings the stack's own copy of Node, its packages and its commands in `~/.local/bin`, so a Node
    version switch does not take them away. It never writes to npm's global folder. What it installed is in
@@ -190,9 +242,9 @@ lookup means the latest version is unknown. Do not invent an update verdict.
   missing skills but warns that it cannot record the placement. Re-running standalone does not
   upgrade existing skill trees.
 - **Environment tier:** a guided client install installs aify-env if it is missing and stores the
-  service key. Run aify-env's own installer only after a `--standalone` client install, or to move
-  to a chosen checkout: it links the global `aify-env` to that checkout, so later guided installs
-  run it. Then follow the reviewed [aify-env checkout](https://github.com/zimdin12/aify-env)
+  service key. Run aify-env's own installer only after a `--standalone` client install, or to choose
+  its version yourself. It installs copies; only `--link` makes the commands run the checkout.
+  Follow the reviewed [aify-env checkout](https://github.com/zimdin12/aify-env)
   README and `install.sh`. Register the selected service through the comms client installer first,
   so env can check its registered-service credentials. In the aify-env checkout:
 

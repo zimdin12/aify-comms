@@ -67,9 +67,13 @@ plan-only workflows. Each repository owns its own installer; nothing silently in
 **Prerequisites.**
 
 - Service host: git, and Docker with Compose v2 (`docker compose`).
-- Agent host: git, bash (Git Bash on native Windows), Node.js and npm (`install.sh` stops without
-  them), network access for npm, and the runtime you install for (`claude`, `codex` or `hermes`) on
-  PATH. Hermes needs Node 22 or newer; see [install.hermes.md](install.hermes.md).
+- Agent host: git, bash (Git Bash on native Windows), npm and Node.js 22 (from 22.20), 24 (from 24.11)
+  or 26 (from 26.13), network access for npm, and the runtime you install for (`claude`, `codex` or
+  `hermes`) on PATH. Linux also needs `python3`, `make` and a C++ compiler. Hermes needs more; see
+  [install.hermes.md](install.hermes.md).
+
+**A new PC that gets the whole stack** (aify-comms, aify-env, aify-wrapper and aify-dashboard): follow
+[the order for all four repositories](docs/INSTALL_ONBOARDING.md#a-new-pc-the-order-for-all-four-repositories).
 
 By hand:
 
@@ -106,14 +110,14 @@ exists, press **Start agent** in the top bar or Ctrl+K and search for it: Enter 
 managed agent, opens a live one's console, or says why not.
 
 **Order: service, then `install.sh --client` on each agent host, then start `aify-env`.** The client
-install writes this service into `~/.aify/services.json`, and aify-env reads that registry once, when
-it starts: an aify-env started before the entry existed claims no spawns until it is restarted, and
-restarting it stops its managed agents. `install.sh` asks for the service URL when run in a terminal
+install writes this service into `~/.aify/services.json`, where aify-env finds it. A running aify-env
+picks up a new entry by itself, except under Herdr: there it works with a copy made when it started, and
+needs a restart, which stops its managed agents. `install.sh` asks for the service URL when run in a terminal
 and otherwise uses `http://127.0.0.1:8800`. The guided client install also installs aify-env if it is
 missing and stores the service key. After a `--standalone` install, run aify-env's own `install.sh`,
 which asks for the service key it is missing, rather than `npm install -g`, which cannot check the
-service credential. Running a clone's `install.sh` links the global `aify-env` to that clone, so later
-guided installs run it.
+service credential. It installs copies, so the clone may be deleted afterwards; only `./install.sh --link`
+makes the commands run the clone.
 
 **Starting or restarting aify-env is a deliberate action.** A second instance supersedes the first,
 and the one it replaces stops its managed agents. Ask a running host with `aify-env doctor` instead of

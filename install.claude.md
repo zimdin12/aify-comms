@@ -43,9 +43,9 @@ Restart Claude Code afterwards: a running session keeps the MCP servers it loade
 
 Managed agents are started by [aify-env](https://github.com/zimdin12/aify-env), a separate repo. The
 guided install above installs it if it is missing and stores this host's service key. After a
-`--standalone` install, or to move to a chosen aify-env checkout, clone it and run its `./install.sh`
+`--standalone` install, or to choose the aify-env version yourself, clone it and run its `./install.sh`
 (it asks for the service key this host is missing; `npm install -g` installs the command and cannot
-notice one). That links the global `aify-env` to the clone, so later guided installs run the clone.
+notice one). It installs copies; only `./install.sh --link` makes the commands run the clone.
 Start it in the directory that holds your workspaces:
 
 ```bash
@@ -172,8 +172,8 @@ The launchers claim their Herdr pane, so an agent started in a Herdr pane comes 
 after a reboot. It only acts when `HERDR_ENV` is set, can never fail a launch, and logs to
 `~/.aify/herdr/claim.log`. Nothing restores until the plugin is linked once with
 `aify-herdr-pane install`. That command, `herdr-aify` and `aify-wrapper-check` come from
-[aify-wrapper](https://github.com/zimdin12/aify-wrapper). A guided install puts them on PATH: Env
-installs aify-wrapper globally at its pinned revision. A `--standalone` install does not. Design and
+[aify-wrapper](https://github.com/zimdin12/aify-wrapper). A guided install brings the aify-wrapper that
+Env is pinned to and puts its commands in `~/.local/bin`. A `--standalone` install does not. Design and
 limits: its `HERDR.md`.
 
 ## Troubleshooting

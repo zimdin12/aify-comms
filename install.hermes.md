@@ -64,9 +64,9 @@ API key out of the command.
 
 Managed agents are started by [aify-env](https://github.com/zimdin12/aify-env), a separate repo. The
 guided install above installs it if it is missing and stores this host's service key. After a
-`--standalone` install, or to move to a chosen aify-env checkout, clone it and run its `./install.sh`
+`--standalone` install, or to choose the aify-env version yourself, clone it and run its `./install.sh`
 (it asks for the service key this host is missing; `npm install -g` installs the command and cannot
-notice one). That links the global `aify-env` to the clone, so later guided installs run the clone.
+notice one). It installs copies; only `./install.sh --link` makes the commands run the clone.
 Start it in the directory that holds your workspaces:
 
 ```bash
