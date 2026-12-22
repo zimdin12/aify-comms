@@ -127,7 +127,8 @@ const exists = (container, file) => sh(container, `test -e ${file}`).status === 
 const ENV_ENTRY = "AIFY_INSTALL_WRAPPER_SOURCE=/src/aify-wrapper bash /src/aify-env/install.sh --connect aify-comms=http://comms:8800 --client claude --no-prompt";
 // aify-env by commit from GitHub, the kind of source the pin names. A host's own /src/aify-env runs only as ENV_ENTRY.
 const COMMS_ENTRY = `AIFY_INSTALL_ENV_SOURCE=github:zimdin12/aify-env#${ENV_REF} AIFY_INSTALL_WRAPPER_SOURCE=/src/aify-wrapper bash install.sh --client claude http://comms:8800 2>&1 </dev/null`;
-const digestIn = (out) => /'?--approve'? '?([0-9a-f]{64})/.exec(out)?.[1];
+// The last one: a refusal repeats the approvals it was given and ends with the one that is missing.
+const digestIn = (out) => [...out.matchAll(/'?--approve'? '?([0-9a-f]{64})/g)].at(-1)?.[1];
 
 let ok = false;
 try {
