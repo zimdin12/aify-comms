@@ -100,6 +100,21 @@ test("both Hermes consumers ask the factory for a live key rather than passing a
   }
 });
 
+test("a host whose service has no key is told so once, not that something failed", () => {
+  const said = (entry) => {
+    const diagnostics = [];
+    const resolve = destinationKeyResolver(endpoint, { env: {}, homeDir: tmpdir(),
+      readFile: () => JSON.stringify({ services: { "aify-comms": { endpoint, ...entry } } }),
+      onDiagnostic: message => diagnostics.push(message) });
+    assert.deepEqual([resolve(endpoint), resolve(endpoint)], ["", ""]);
+    assert.equal(diagnostics.length, 1);
+    return diagnostics[0];
+  };
+  assert.match(said({}), /no stored key .* only if the service sets API_KEY/);
+  assert.match(said({ endpoint: undefined }), /unavailable: service_not_registered/, "a damaged entry is a failure");
+  assert.match(said({ credentialRef: "../elsewhere" }), /unavailable: credential_ref_invalid/, "a bad reference is a failure");
+});
+
 test("an empty resolver retries custody and decoding without printing raw details", t => {
   const diagnostics = [];
   const homeDir = mkdtempSync(path.join(tmpdir(), 'comms-recovery-owner-'));

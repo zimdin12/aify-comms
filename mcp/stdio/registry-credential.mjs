@@ -56,7 +56,10 @@ export function keyForEndpoint({
   let entry;
   try { entry = registryEntryFor(readFile(registryPath), serviceName); }
   catch { return nothing("registry_unreadable"); }
-  if (!entry.ref || credentialRefProblem(entry.ref)) return nothing("credential_ref_missing_or_invalid");
+  if (!entry.endpoint) return nothing("service_not_registered");
+  // How an install without an API key looks, so the caller does not report it as a failure.
+  if (!entry.ref) return nothing("no_stored_key");
+  if (credentialRefProblem(entry.ref)) return nothing("credential_ref_invalid");
 
   const registered = transportBase(entry.endpoint);
   const result = resolveServiceKeySync({ endpoint: registered, credentialRef: entry.ref },

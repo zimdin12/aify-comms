@@ -148,7 +148,9 @@ export function destinationKeyResolver(serverUrl, {
       store = keyForEndpoint({ env, readFile, join: joinPath, homeDir, endpoint: serverUrl, ...rest,
         onRefusal: (reason) => {
           if (serverUrl && reason !== lastReason) {
-            onDiagnostic(`[aify-comms] credential unavailable: ${reason}; will re-resolve`);
+            onDiagnostic(reason === "no_stored_key"
+              ? "[aify-comms] this host has no stored key for the service; it needs one only if the service sets API_KEY"
+              : `[aify-comms] credential unavailable: ${reason}; will re-resolve`);
           }
           lastReason = reason;
         },
