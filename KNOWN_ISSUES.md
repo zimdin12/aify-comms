@@ -150,8 +150,9 @@ Seen on 2026-12-22 on Linux with Hermes 1.0.8, an agent started by hand and a st
 and the agent starts. Then two things stop it:
 
 - **A message is refused.** Comms claims it and sends it to Hermes, which answers `permission_denied`: a connection has
-  to resume the session before it may send to it. The run ends as failed, the sender gets a `[FAILED]` message with only
-  that word, and it does not mean that the sender lacks a right.
+  to resume the session before it may send to it. The run ends as failed with only that word, which does not mean that
+  the sender lacks a right. A sender who is owed a reply gets it as a `[FAILED]` message. For any other message only the
+  run shows it, and the message counts as read by the agent.
 - **The agent has no comms tools.** Hermes runs the turns of all agents of one Hermes profile in one shared process. That
   process does not have `AIFY_AGENT_ID`, which the tools' entry in Hermes' config needs, so Hermes does not connect it.
 
