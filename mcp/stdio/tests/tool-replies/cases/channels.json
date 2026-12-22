@@ -772,5 +772,235 @@
     ],
     "text": "Sent to #review. Dispatch: agent-b (run_6) queued, not yet claimed. This ack reports what was CREATED, not what was delivered -- confirm with comms_run_status(...) before reporting delivery.",
     "isError": false
+  },
+  {
+    "name": "answer a channel request: a response unless another type is given",
+    "tool": "comms_channel_send",
+    "callerArgs": [
+      "from"
+    ],
+    "args": {
+      "channel": "review",
+      "from": "agent-a",
+      "body": "two findings",
+      "inReplyTo": " m1 "
+    },
+    "routes": {
+      "POST /channels/review/send": {
+        "body": {
+          "ok": true,
+          "members": [
+            "agent-a",
+            "agent-b"
+          ]
+        }
+      }
+    },
+    "requests": [
+      {
+        "method": "POST",
+        "path": "/channels/review/send",
+        "body": {
+          "from_agent": "agent-a",
+          "channel": "review",
+          "body": "two findings",
+          "type": "response",
+          "priority": "normal",
+          "trigger": true,
+          "steer": true,
+          "queueIfBusy": false,
+          "inReplyTo": "m1"
+        }
+      }
+    ],
+    "text": "Sent to #review (2 members).",
+    "isError": false
+  },
+  {
+    "name": "a progress note on a channel request keeps its own type",
+    "tool": "comms_channel_send",
+    "callerArgs": [
+      "from"
+    ],
+    "args": {
+      "channel": "review",
+      "from": "agent-a",
+      "body": "looking at it",
+      "type": "info",
+      "inReplyTo": "m1"
+    },
+    "routes": {
+      "POST /channels/review/send": {
+        "body": {
+          "ok": true,
+          "members": [
+            "agent-a",
+            "agent-b"
+          ]
+        }
+      }
+    },
+    "requests": [
+      {
+        "method": "POST",
+        "path": "/channels/review/send",
+        "body": {
+          "from_agent": "agent-a",
+          "channel": "review",
+          "body": "looking at it",
+          "type": "info",
+          "priority": "normal",
+          "trigger": true,
+          "steer": true,
+          "queueIfBusy": false,
+          "inReplyTo": "m1"
+        }
+      }
+    ],
+    "text": "Sent to #review (2 members).",
+    "isError": false
+  },
+  {
+    "name": "a blank inReplyTo is an ordinary post",
+    "tool": "comms_channel_send",
+    "callerArgs": [
+      "from"
+    ],
+    "args": {
+      "channel": "review",
+      "from": "agent-a",
+      "body": "ready",
+      "inReplyTo": " "
+    },
+    "routes": {
+      "POST /channels/review/send": {
+        "body": {
+          "ok": true,
+          "members": [
+            "agent-a",
+            "agent-b"
+          ]
+        }
+      }
+    },
+    "requests": [
+      {
+        "method": "POST",
+        "path": "/channels/review/send",
+        "body": {
+          "from_agent": "agent-a",
+          "channel": "review",
+          "body": "ready",
+          "type": "info",
+          "priority": "normal",
+          "trigger": true,
+          "steer": true,
+          "queueIfBusy": false
+        }
+      }
+    ],
+    "text": "Sent to #review (2 members).",
+    "isError": false
+  },
+  {
+    "name": "an inReplyTo the channel does not hold is said",
+    "tool": "comms_channel_send",
+    "callerArgs": [
+      "from"
+    ],
+    "args": {
+      "channel": "review",
+      "from": "agent-a",
+      "body": "two findings",
+      "inReplyTo": "m9"
+    },
+    "routes": {
+      "POST /channels/review/send": {
+        "body": {
+          "ok": true,
+          "members": [
+            "agent-a",
+            "agent-b"
+          ],
+          "warnings": [
+            "inReplyTo \"m9\" is not a message on #review; the post was sent unthreaded and closes nothing."
+          ]
+        }
+      }
+    },
+    "requests": [
+      {
+        "method": "POST",
+        "path": "/channels/review/send",
+        "body": {
+          "from_agent": "agent-a",
+          "channel": "review",
+          "body": "two findings",
+          "type": "response",
+          "priority": "normal",
+          "trigger": true,
+          "steer": true,
+          "queueIfBusy": false,
+          "inReplyTo": "m9"
+        }
+      }
+    ],
+    "text": "Sent to #review (2 members).\nWarning: inReplyTo \"m9\" is not a message on #review; the post was sent unthreaded and closes nothing.",
+    "isError": false
+  },
+  {
+    "name": "a waiting member's reason is said once, beside a warning about the reply",
+    "tool": "comms_channel_send",
+    "callerArgs": [
+      "from"
+    ],
+    "args": {
+      "channel": "review",
+      "from": "agent-a",
+      "body": "two findings",
+      "inReplyTo": "m9"
+    },
+    "routes": {
+      "POST /channels/review/send": {
+        "body": {
+          "ok": true,
+          "members": [
+            "agent-a",
+            "agent-b"
+          ],
+          "dispatchRuns": [
+            {
+              "targetAgentId": "agent-b",
+              "runId": "run-1",
+              "status": "queued",
+              "waitingReason": "its environment is not connected"
+            }
+          ],
+          "warnings": [
+            "inReplyTo \"m9\" is not a message on #review; the post was sent unthreaded and closes nothing.",
+            "its environment is not connected"
+          ]
+        }
+      }
+    },
+    "requests": [
+      {
+        "method": "POST",
+        "path": "/channels/review/send",
+        "body": {
+          "from_agent": "agent-a",
+          "channel": "review",
+          "body": "two findings",
+          "type": "response",
+          "priority": "normal",
+          "trigger": true,
+          "steer": true,
+          "queueIfBusy": false,
+          "inReplyTo": "m9"
+        }
+      }
+    ],
+    "text": "Sent to #review. Dispatch: agent-b (run-1) queued, not yet claimed (its environment is not connected). This ack reports what was CREATED, not what was delivered -- confirm with comms_run_status(...) before reporting delivery.\nWarning: inReplyTo \"m9\" is not a message on #review; the post was sent unthreaded and closes nothing.",
+    "isError": false
   }
 ]

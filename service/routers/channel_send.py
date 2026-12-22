@@ -35,6 +35,7 @@ from service.api_core.dispatch_run_state import _finalize_dispatch_runs
 from service.api_core.dispatch_runs import _create_dispatch_runs
 from service.api_core.refusal_counts import count_unwoken
 from service.api_core.reply_expectation import _message_type_expects_reply
+from service.api_core.reply_linking import _channel_post_named_by, _link_channel_reply
 from service.api_core.routing import domain_router
 from service.api_core.send_preflight import _preflight_live_send_recipients
 from service.api_core.status_refresh import _get_recipient_info
@@ -105,6 +106,11 @@ async def send_channel_message(name: str, req: ChannelMessage, request: Request)
         ts = int(time.time() * 1000)
         subject = f"#{name}: {req.body[:80]}"
         should_trigger = False if req.silent else req.trigger is not False
+        warnings = []
+        reply_to = str(req.inReplyTo or "").strip()
+        answered_post = await _channel_post_named_by(db, name, reply_to) if reply_to else None
+        if reply_to and not answered_post:
+            warnings.append(f'inReplyTo "{reply_to}" is not a message on #{name}; the post was sent unthreaded and closes nothing.')
 
         mem_c = await db.execute("SELECT agent_id, notify FROM channel_members WHERE channel_name = ?", (name,))
         levels = {r['agent_id']: r['notify'] for r in await mem_c.fetchall()}
@@ -156,20 +162,21 @@ async def send_channel_message(name: str, req: ChannelMessage, request: Request)
 
         # Channel message (canonical)
         await db.execute(
-            "INSERT INTO messages (id, from_agent, channel, source, type, subject, body, priority, dispatch_requested, timestamp) VALUES (?,?,?,?,?,?,?,?,?,?)",
-            (msg_id, req.from_agent, name, "channel", req.type, subject, req.body, req.priority or "normal", 1 if should_trigger else 0, ts)
+            "INSERT INTO messages (id, from_agent, channel, source, type, subject, body, priority, dispatch_requested, in_reply_to, timestamp) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+            (msg_id, req.from_agent, name, "channel", req.type, subject, req.body, req.priority or "normal", 1 if should_trigger else 0, answered_post, ts)
         )
 
         requested = set(selected)
         for member, recipient_msg_id in inbox_message_ids.items():
             await db.execute(
-                "INSERT INTO messages (id, from_agent, to_agent, channel, source, type, subject, body, priority, dispatch_requested, timestamp) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+                "INSERT INTO messages (id, from_agent, to_agent, channel, source, type, subject, body, priority, dispatch_requested, in_reply_to, timestamp) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
                 (recipient_msg_id, req.from_agent, member, name, 'channel', req.type, subject,
-                 req.body, req.priority or 'normal', int(member in requested), ts),
+                 req.body, req.priority or 'normal', int(member in requested), answered_post, ts),
             )
+        if answered_post:
+            await _link_channel_reply(db, req, answered_post, msg_id)
 
         dispatch_runs = []
-        warnings = []
         if launchable_recipients:
             dispatch_runs = await _create_dispatch_runs(
                 db,
@@ -179,7 +186,7 @@ async def send_channel_message(name: str, req: ChannelMessage, request: Request)
                 subject=subject,
                 body=req.body,
                 priority=req.priority or "normal",
-                in_reply_to=None,
+                in_reply_to=answered_post,
                 dispatch_mode="start_if_possible",
                 execution_mode="managed",
                 requested_runtime=None,
@@ -192,7 +199,7 @@ async def send_channel_message(name: str, req: ChannelMessage, request: Request)
             dispatch_runs = await _finalize_dispatch_runs(db, dispatch_runs, launchable_recipients, not_started)
             await _coldstart_cold_channel_members(db, req, launchable_recipients)
             from service.api_core.lifecycle_claim_capabilities import mark_waiting_runs
-            warnings = await mark_waiting_runs(db, dispatch_runs)
+            warnings += await mark_waiting_runs(db, dispatch_runs)
 
         recipient_info = {}
         for recipient_id in recipients:
