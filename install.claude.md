@@ -20,19 +20,20 @@ bash install.sh --client claude http://<service-host>:8800
 - Running it again is how you update. `install.sh --help` lists the flags.
 
 The guided chain asks before using an artifact tuple that is not already approved. Review the shown source and
-revision before consenting. An unattended run refuses instead of approving for you, at the first unapproved
-artifact, and the service has two (`comms-bridge` and `comms-skills`). After reviewing each printed digest, rerun
-with `AIFY_INSTALL_APPROVE='<printed-digest>' bash install.sh --client claude http://<service-host>:8800`. Repeat
-until no refusal remains, separating several digests with spaces. This approves those exact tuples only; keep the
-API key out of the command.
+revision before consenting. An unattended run refuses instead of approving for you. That one refusal names every
+artifact to approve, with its source and digest, and ends with the command that approves them all and installs.
+After reviewing them, run that command, or
+`AIFY_INSTALL_APPROVE='<digest> <digest>' bash install.sh --client claude http://<service-host>:8800` with the same
+digests. This approves those exact tuples only; keep the API key out of the command.
 
 ### Channel policy on Linux and WSL
 
 If an existing managed policy admits the aify channel, no policy preparation is needed. If the
-managed policy is absent on Linux or WSL, a non-root guided install asks to run a policy-only
-`sudo` command to create `/etc/claude-code/managed-settings.json`. Check the command before
-consenting. Declining stops the chain with exit 78. With no terminal, give the printed command to
-the operator, then rerun the installer as the original user after the policy is in place.
+managed policy is absent on Linux or WSL, a guided install run as root creates
+`/etc/claude-code/managed-settings.json` itself and says so. For any other user it asks to run a policy-only
+`sudo` command that creates the file. Check the command before consenting. Declining stops the chain with exit 78.
+With no terminal, the refusal prints that command too: give it to the operator, then rerun the installer as the
+original user after the policy is in place.
 `AIFY_INSTALL_APPROVE` does not approve this separate action. If an existing admin policy refuses
 the channel, ask its owner to admit it; the installer will not replace it. Do not run the full
 installer under `sudo` to get past this step.

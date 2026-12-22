@@ -55,11 +55,11 @@ from an ordinary terminal: from an Administrator one it can relaunch a gateway e
 cleanup can stop it.
 
 The guided chain asks before using an artifact tuple that is not already approved. Review the shown source and
-revision before consenting. An unattended run refuses instead of approving for you, at the first unapproved
-artifact, and the service has two (`comms-bridge` and `comms-skills`). After reviewing each printed digest, rerun
-with `AIFY_INSTALL_APPROVE='<printed-digest>' bash install.sh --client hermes http://<service-host>:8800`. Repeat
-until no refusal remains, separating several digests with spaces. This approves those exact tuples only; keep the
-API key out of the command.
+revision before consenting. An unattended run refuses instead of approving for you. That one refusal names every
+artifact to approve, with its source and digest, and ends with the command that approves them all and installs.
+After reviewing them, run that command, or
+`AIFY_INSTALL_APPROVE='<digest> <digest>' bash install.sh --client hermes http://<service-host>:8800` with the same
+digests. This approves those exact tuples only; keep the API key out of the command.
 
 ## Run agents on this host
 

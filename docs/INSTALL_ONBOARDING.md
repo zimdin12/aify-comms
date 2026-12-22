@@ -138,12 +138,12 @@ for its exact versions and gaps.
    a `host-gateway` mapping.
 
    Use a real terminal to review each artifact approval and the separate [Claude channel policy
-   step](../install.claude.md#channel-policy-on-linux-and-wsl). Without a terminal, an unapproved
-   artifact stops the run. It stops at the first one, and the service has two (`comms-bridge` and
-   `comms-skills`), so repeat until no refusal remains. `AIFY_INSTALL_APPROVE='<digest> <digest>'`
-   takes several reviewed digests separated by spaces. It covers only those artifacts, not the
-   policy step. If the policy file is absent on Linux or WSL, an unattended run stops and prints
-   the policy-only command for the operator to review and run before retrying as the original user.
+   step](../install.claude.md#channel-policy-on-linux-and-wsl). Without a terminal, unapproved
+   artifacts stop the run. Its one refusal names them all and ends with the command that approves them
+   and installs. `AIFY_INSTALL_APPROVE='<digest> <digest>'` does the same for the reviewed digests,
+   separated by spaces. It covers only those artifacts, not the policy step. If the policy file is
+   absent on Linux or WSL, a run as root writes it. For any other user the refusal also prints the
+   policy-only command for the operator to review and run before retrying as the original user.
 6. **Start Env and import the managed definitions before relaunching agents.** After checking the
    installed launchers and skills, have the operator start the selected Env from the intended
    workspace root. On Linux and WSL use `herdr-aify env` from a real terminal if panes were selected;
