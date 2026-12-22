@@ -27,5 +27,8 @@
     "aify-wrapper": "github:zimdin12/aify-wrapper#2cbd7c1b20b909ae6c95a9c2c8d3b4f767db368e",
     "node-pty": "^1.1.0",
     "ws": "^8.18.3"
+  },
+  "allowScripts": {
+    "node-pty": true
   }
 }
