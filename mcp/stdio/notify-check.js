@@ -5,6 +5,9 @@
  * It surfaces new messages to the agent WITHOUT consuming them: the inbox is read with peek, and the
  * ids already shown are remembered so each message is surfaced once. What it prints, and why, is in
  * notify-notice.mjs.
+ *
+ * CLAUDE CODE RUNS IT IN THE BACKGROUND (`async` in install.sh), so no tool call waits for it. Its notice is in the
+ * request after the next tool call, or in the next turn. It can outlive Claude Code (`HARNESS` below).
  */
 
 import fs from "fs";
@@ -26,9 +29,6 @@ loadSettingsEnv();
 // The explicit hook endpoint wins; AIFY_COMMS_URL still covers older launchers.
 const SERVER_URL = process.argv[2] || commsBridgeEndpoint(process.env, ownedLaunch) || process.env.AIFY_COMMS_URL || "";
 if (!SERVER_URL) process.exit(0);
-// The same resolution every other bridge component uses: an exported key first, then the credential
-// the service registry names for THIS endpoint (and only this one).
-const API_KEY = destinationKeyResolver(SERVER_URL)(SERVER_URL);
 const tmpDir = process.env.TEMP || process.env.TMP || "/tmp";
 
 // If THIS server was unreachable in the last minute, skip. Keyed by server, so one service being
@@ -129,6 +129,9 @@ const SEEN_FILE = path.join(tmpDir, `aify-notify-seen-${agentId}.json`);
 // The session the notices are for: Claude Code names it in the hook payload; elsewhere the harness
 // process stands in for it, which a relaunch replaces too.
 const SESSION = String(hookPayload?.session_id || process.ppid || "");
+// The Claude Code process this check belongs to; a resumed session has the same SESSION and another process. Empty
+// elsewhere, where the check is waited for and cannot end after its harness.
+const HARNESS = String(process.env.CLAUDE_PID || "");
 function readStored() {
   try {
     return JSON.parse(fs.readFileSync(SEEN_FILE, "utf-8"));
@@ -137,6 +140,10 @@ function readStored() {
   }
 }
 
+// The same resolution every other bridge component uses: an exported key first, then the credential the service
+// registry names for THIS endpoint (and only this one). ONLY A CHECK THAT ASKS THE SERVICE GETS HERE: on Windows a
+// stored key costs two icacls runs, and most tool calls end at an exit above.
+const API_KEY = destinationKeyResolver(SERVER_URL)(SERVER_URL);
 const headers = { Accept: "application/json" };
 if (API_KEY) headers["X-API-Key"] = API_KEY;
 const queuedChannel = channelSessionOptsIn(process.env);
@@ -153,7 +160,7 @@ async function fetchPage(offset) {
 }
 
 const stored = readStored();
-const seenIds = seenForSession(stored, SESSION);
+const seenIds = seenForSession(stored, SESSION, HARNESS);
 const cueMark = cueMarkForSession(stored, SESSION);
 let collected;
 try {
@@ -192,5 +199,6 @@ if (fresh.length || cue.due) {
 // Kept even when nothing was printed: a queued count that fell must be the one a later rise is measured from.
 if (fresh.length || cue.mark.queued !== cueMark.queued || cue.mark.namedSince !== cueMark.namedSince) {
   if (!stillOwned()) process.exit(0);
-  try { fs.writeFileSync(SEEN_FILE, JSON.stringify(seenRecord(SESSION, rememberSeen(seenIds, fresh), cue.mark))); } catch {}
+  const last = fresh.length ? { harness: HARNESS, ids: fresh.map((m) => m.id) } : stored?.last;
+  try { fs.writeFileSync(SEEN_FILE, JSON.stringify(seenRecord(SESSION, rememberSeen(seenIds, fresh), cue.mark, last))); } catch {}
 }

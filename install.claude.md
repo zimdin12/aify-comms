@@ -141,7 +141,8 @@ many start at once, leaving the channel server unregistered and messages undeliv
   in a session without `AIFY_AGENT_ID`. `Stop` does not read the transcript.
 - Optional legacy unread-message hook (`notify-check.js`): add a new one with
   `bash install.sh --standalone --client claude http://<service-host>:8800 --with-hook`.
-  It reports unread messages without marking them read. In a `claude-aify` session it names, without the body, a
+  It reports unread messages without marking them read. It runs in the background: a notice reaches the agent after
+  its next tool call, or in its next turn. In a `claude-aify` session it names, without the body, a
   message whose queued run the channel will deliver. An existing readable, recognized hook is
   refreshed automatically on later installs, including the plain chain. It is separate from the
   channel plugin and the turn hooks above.

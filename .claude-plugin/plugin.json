@@ -34,7 +34,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"${CLAUDE_PLUGIN_ROOT}/mcp/stdio/notify-check.js\""
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/mcp/stdio/notify-check.js\"",
+            "async": true
           }
         ]
       }

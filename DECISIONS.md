@@ -1386,6 +1386,8 @@ an indicator to compensate for it.
 
 **Why every tool, not `Bash`.** The matcher was once `Bash`, so an agent working only through Edit/Read/Write never checked its inbox. The rate limit bounds the cost of firing on every tool.
 
+**In the background on Claude (2026-12-22, #110).** The entry is `async`, so no tool call waits for the check. Waited for, it cost every tool call the time to start a shell, `env`, Node and, for the key, `icacls` twice; on a busy Windows PC it passed its 3 s limit, and Claude Code stopped it and dropped the notice. The price: a notice is in the request after the next tool call, and one that is not ready by the turn's last request comes with the next turn. A check can end after its Claude Code has quit, so the seen record names the process its last notice was for, and a resumed session is shown that notice again. Codex keeps the entry it waits for.
+
 **Consequence.** An agent without the hook, or one that runs no tools, learns of unread messages only from `comms_inbox`; agents should still check it at natural points (start of a task, between major steps).
 
 ## The service key is opt-in, and the operator key is not a substitute for it (2026-08-18, revised 2026-08-30)

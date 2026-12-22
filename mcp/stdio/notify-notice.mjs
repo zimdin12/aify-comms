@@ -87,10 +87,18 @@ export async function collectUnseen(fetchPage, seenIds, limit = NOTICE_LIMIT) {
   return { fresh: fresh.slice(0, limit), total, queued, unreadTotal };
 }
 
-/** The ids already shown to THIS session; a record from another session, or none, is an empty set. */
-export function seenForSession(stored, session) {
+/**
+ * The ids already shown to THIS session; a record from another session, or none, is an empty set.
+ *
+ * THE LAST NOTICE COUNTS ONLY FOR THE HARNESS PROCESS IT WAS PRINTED FOR. A check in the background can end after that
+ * process has quit, or after its last request, and then nobody read the notice. The resumed session is shown it
+ * again: a message named twice across a restart is better than one never named.
+ */
+export function seenForSession(stored, session, harness = "") {
   if (!stored || typeof stored !== "object" || Array.isArray(stored)) return [];
-  return stored.session === session && Array.isArray(stored.ids) ? stored.ids : [];
+  if (stored.session !== session || !Array.isArray(stored.ids)) return [];
+  const unproven = Array.isArray(stored.last?.ids) && stored.last.harness !== harness ? stored.last.ids : [];
+  return stored.ids.filter((id) => !unproven.includes(id));
 }
 
 /**
@@ -109,8 +117,9 @@ export function cueMarkForSession(stored, session) {
   return { namedSince, queued: Number.isInteger(own.queued) ? own.queued : 0 };
 }
 
-export function seenRecord(session, ids, mark = { namedSince: null, queued: 0 }) {
-  return { session, ids, namedSince: mark.namedSince, queued: mark.queued };
+/** `last` is the newest notice that carried message bodies: `{ harness, ids }`. */
+export function seenRecord(session, ids, mark = { namedSince: null, queued: 0 }, last = undefined) {
+  return { session, ids, namedSince: mark.namedSince, queued: mark.queued, last };
 }
 
 const runKey = (entry) => [String(entry.requestedAt || ""), String(entry.runId || "")];

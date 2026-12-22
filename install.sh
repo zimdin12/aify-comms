@@ -1709,19 +1709,17 @@ install_claude_hook() {
     settings.hooks.PostToolUse = settings.hooks.PostToolUse.filter(
       h => !JSON.stringify(h).includes('notify-check')
     );
-    // matcher .* fires on every tool call so notify-check.js heartbeat
-    // refreshes turn_busy during stretches of file-only work (Edit/Read/
-    // Write/Grep). Previous matcher 'Bash' only fired on Bash calls,
-    // which let turn_busy stale out (120s window) when claude spent a
-    // long stretch reading/editing without shell invocations — operator
-    // saw status flip to online mid-task. notify-check.js has its own
-    // 10s rate limit so heartbeat volume is bounded.
+    // Every tool, not Bash alone: an agent that only reads and edits hears of
+    // its messages too (DECISIONS.md). notify-check.js has its own 10 s limit.
+    // async: no tool call waits for the check, and a slow one still delivers its
+    // notice. Waited for, it was cancelled after 3 s and its notice lost (#110).
     settings.hooks.PostToolUse.push({
       matcher: '.*',
       hooks: [{
         type: 'command',
         command,
-        timeout: 3
+        timeout: 3,
+        async: true
       }]
     });
     fs.writeFileSync(settingsPath, JSON.stringify(settings, null, 2) + '\n');
