@@ -41,6 +41,7 @@ from service.api_core.terminal_controls_io import (
     _terminal_control_to_dict,
 )
 from service.terminal_write_queue import TERMINAL_OUTPUT_WRITES
+from service.api_core.typed_message_runs import settle_typed_runs
 from service.api_core.ws import _get_ws
 from service.clock import now as _now
 from service.db import get_db
@@ -125,6 +126,8 @@ async def update_terminal_control(control_id: str, req: TerminalControlUpdate, r
             """,
             (status, now, req.error or "", control_id),
         )
+        # Before the terminal's own status below, so a message that was not typed fails for that reason.
+        typed = await settle_typed_runs(db) if control["action"] == "input" else 0
         # Persist the PTY root pid reported by the owning bridge (start-control
         # attach). Stored so Dashboard Stop/Restart can kill-by-pid even if the
         # owning bridge later dies and the PTY is orphaned. Only set on a real
@@ -191,6 +194,8 @@ async def update_terminal_control(control_id: str, req: TerminalControlUpdate, r
             json.dumps({"controlId": control_id, "action": control["action"], "error": req.error or ""}),
         )
         await db.commit()
+        if typed:
+            longpoll.notify("dispatch")  # a run waiting behind this one
         if settle_again:
             # Its host reported the agent ready again before this refusal arrived: that readiness is not lost.
             await deferred_compaction.settle(db, settle_again)

@@ -10,7 +10,7 @@ from service.secret_redaction import redact_secrets
 from service.api_core.managed_pty_for_dispatch import _ensure_managed_pty_for_dispatch
 from service.api_core.definition_start import count_refused_start, start_refusal
 from service.api_core.operator_authz import refuse_an_unproven_operator_claim
-from service.api_core.terminal_text import _ANSI_RE, _CTRL_RE
+from service.terminal_diagnostics import _ANSI_RE, _CTRL_RE
 import asyncio
 import logging
 import time

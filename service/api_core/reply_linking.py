@@ -181,14 +181,7 @@ async def _link_unthreaded_reply_to_recent_dispatch_run(
           AND status IN ('delivered', 'claimed', 'running', 'completed', 'failed', 'cancelled')
           AND requested_at >= ?
           AND requested_at <= ?
-          AND (
-            require_reply = 1
-            OR (
-              dispatch_mode = 'terminal'
-              AND runtime = 'claude-code'
-              AND status IN ('claimed', 'running')
-            )
-          )
+          AND require_reply = 1
         ORDER BY requested_at DESC
         LIMIT 1
         """,

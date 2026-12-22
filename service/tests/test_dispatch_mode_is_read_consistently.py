@@ -115,7 +115,7 @@ class DispatchModeReadConsistencyTests(unittest.TestCase):
             source = path.read_text(encoding="utf-8")
             normalising += source.count('["dispatch_mode"] or "").strip().lower()')
         self.assertGreaterEqual(
-            normalising, 6, f"only {normalising} normalising reads found; the column is barely read",
+            normalising, 3, f"only {normalising} normalising reads found; the column is barely read",
         )
 
     def test_the_write_path_normalises_once(self):

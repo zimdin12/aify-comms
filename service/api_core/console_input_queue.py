@@ -17,8 +17,6 @@ other was silent.
 """
 from __future__ import annotations
 
-from service.api_core.vocabulary import RUNTIMES_THAT_TRACK_A_TURN
-
 import json
 import re
 import time
@@ -66,54 +64,12 @@ async def _record_terminal_delivery_contract(
     run_id = f"run_{int(time.time() * 1000)}_{uuid.uuid4().hex[:8]}"
     requested_at = _now()
     normalized_runtime = _normalize_runtime(runtime or "")
-    existing_active_turn = None
-    if normalized_runtime in RUNTIMES_THAT_TRACK_A_TURN:
-        active_cursor = await db.execute(
-            """
-            SELECT id
-            FROM dispatch_runs
-            WHERE target_agent = ?
-              AND dispatch_mode = 'terminal'
-              AND execution_mode = 'managed'
-              AND runtime = ?
-              AND status IN ('claimed', 'running')
-            ORDER BY COALESCE(started_at, claimed_at, requested_at) ASC
-            LIMIT 1
-            """,
-            (recipient_id, normalized_runtime),
-        )
-        existing_active_turn = await active_cursor.fetchone()
-    if existing_active_turn:
-        parent_run_id = str(existing_active_turn["id"] or "").strip()
-        await _append_dispatch_event(
-            db,
-            parent_run_id,
-            "terminal_delivered",
-            f"Additional dashboard input delivered into terminal {terminal_id} with control {control_id}",
-        )
-        await _append_dispatch_event(
-            db,
-            parent_run_id,
-            "terminal_coalesced",
-            f"Coalesced message {source_message_id or 'unknown'} into active terminal-backed turn",
-        )
-        if source_message_id:
-            await db.execute(
-                "INSERT OR IGNORE INTO read_receipts (message_id, agent_id, read_at) VALUES (?,?,?)",
-                (source_message_id, recipient_id, requested_at),
-            )
-        await _invalidate_agent_live_state(db, recipient_id)
-        return parent_run_id
-
-    tracks_active_turn = normalized_runtime in RUNTIMES_THAT_TRACK_A_TURN
-    status = "running" if tracks_active_turn else "delivered"
-
     # THE SAME STORAGE-BOUNDARY RULE `_create_dispatch_runs` applies, and this writer did not.
     #
     # The invariant the claim-time parser relies on is "no stored dispatch body carries a structural
     # marker unless the service wrote it". That is a property of the COLUMN, so it is only true if
     # every writer of the column holds it. Three writers take a sender's body; one of them
-    # neutralised it. This row is inserted with `status='running'` and a non-empty `message_id`, which
+    # neutralised it. This row becomes `delivered` with a non-empty `message_id`, which
     # is precisely the selection `POST /contracts/hygiene/repair-read-receipts` iterates — so a body
     # opening with the buffer header would have had its forged `MessageId:` lines read back and turned
     # into read receipts for this agent against messages it never saw.
@@ -122,8 +78,9 @@ async def _record_terminal_delivery_contract(
         """
         INSERT INTO dispatch_runs (
             id, message_id, from_agent, target_agent, dispatch_mode, execution_mode, requested_runtime, runtime,
-            message_type, subject, body, priority, in_reply_to, status, require_reply, requested_at, started_at
-        ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+            message_type, subject, body, priority, in_reply_to, status, require_reply, requested_at, started_at,
+            typed_control_id
+        ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
         """,
         (
             run_id,
@@ -139,30 +96,19 @@ async def _record_terminal_delivery_contract(
             stored_body,
             priority,
             in_reply_to,
-            status,
+            "running",  # until typed_message_runs.py settles it; a `claimed` run without a bridge is requeued
             1 if require_reply else 0,
             requested_at,
-            requested_at if tracks_active_turn else None,
+            requested_at,
+            control_id,
         ),
     )
     await _append_dispatch_event(
         db,
         run_id,
-        "terminal_delivered",
-        f"Delivered into terminal {terminal_id} with control {control_id}",
+        "terminal_queued",
+        f"Queued for typing into terminal {terminal_id} with control {control_id}",
     )
-    if tracks_active_turn:
-        await _append_dispatch_event(
-            db,
-            run_id,
-            "running",
-            "Awaiting explicit reply from terminal-backed turn",
-        )
-    if source_message_id:
-        await db.execute(
-            "INSERT OR IGNORE INTO read_receipts (message_id, agent_id, read_at) VALUES (?,?,?)",
-            (source_message_id, recipient_id, requested_at),
-        )
     await _invalidate_agent_live_state(db, recipient_id)
     return run_id
 

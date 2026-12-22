@@ -37,12 +37,8 @@ mean is somewhat higher and unknown above that point.
 WHAT THIS FILE DOES NOT DO IS FIX THAT, and the reason is worth recording so the next person does not
 spend an afternoon rediscovering it. The obvious remedy -- write the durable tail less often and let
 the live screen serve reads in between -- is not a tuning change. EIGHT modules touched
-`terminal_sessions.output` directly when this was written, seven of them reading it, and two of those
-decide what a run is doing: `api_core/terminal_run_hold.py` (the legacy status derivation's read until
-0.9.9 S3b) and `reconcilers/terminal_runs.py` parse the stored tail for idle-prompt hints. Making that
-column stale
-by a second makes the input that decides whether an agent is idle stale by a second, which is the
-flapping this repo spent months removing.
+`terminal_sessions.output` directly when this was written, seven of them reading it. The two that decided
+what a run was doing from it are gone (issue #31); the others still show or explain it.
 
 SO WHAT IS GATED HERE IS THE CALL COUNT, which is the part a future edit can silently make worse. The
 natural way to add a field to a write path is to add a query for it.

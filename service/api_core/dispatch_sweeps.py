@@ -45,7 +45,6 @@ from service.api_core.reply_contract import (
 )
 from service.api_core.serialization import _row_require_reply
 from service.api_core.settings import _load_settings
-from service.api_core.terminal_run_hold import terminal_run_hold
 from service.api_core.ws import _get_ws
 
 
@@ -242,36 +241,14 @@ async def _run_contract_reminders_once(
             skipped.append({"runId": row["id"], "reason": reason})
             continue
 
-        terminal_blocked_without_live_backing = False
-        agent_row = None  # this iteration's row for the target, if the terminal check reads one
-        if (
-            str(row["dispatch_mode"] or "").strip().lower() == "terminal"
-            and str(row["status"] or "").strip().lower() in {"claimed", "running"}
-        ):
-            agent_row = await (await db.execute("SELECT * FROM agents WHERE id = ?", (row["target_agent"],))).fetchone()
-            hold = await terminal_run_hold(db, agent_row) if agent_row else None
-            if hold and hold.awaiting_input:
-                reason = "target is blocked awaiting operator input"
-                skipped.append({"runId": row["id"], "targetAgentId": row["target_agent"], "reason": reason})
-                await _append_dispatch_event(db, row["id"], "reply_reminder_skipped", reason)
-                continue
-            terminal_blocked_without_live_backing = bool(hold and hold.no_backing)
-
         # OPERATOR DECISION R3 (DECISIONS 2026-10-21, adopted): after the 0.9.8 switch a reply-overdue reminder waits
         # while aify-env says the agent is busy with anything, or comms cannot read whether it is; it is sent once the
         # agent is known idle. comms keeps no turn timer and no run attribution: aify-env's turns carry no run id, so
         # "busy on other work" is no longer a question comms can answer. A claimed or running run of comms' own still
-        # pauses it, as today, except a terminal run with no live backing left, which can no longer occupy the agent:
-        # the legacy no-backing judgment only withdraws that occupancy, and never overrides busy or unknown (SW5
-        # review R4).
+        # pauses it, as today.
         active_state = await _get_dispatch_state_for_agent(db, row["target_agent"])
-        if agent_row is None:
-            agent_row = await (await db.execute("SELECT * FROM agents WHERE id = ?", (row["target_agent"],))).fetchone()
-        # Only when this run IS the run occupying the agent: another run still running keeps it occupied, as the
-        # legacy cascade judged the active run itself (review of 19ebba5a).
-        withdrawn = terminal_blocked_without_live_backing and (active_state.get("activeRun") or {}).get("runId") == row["id"]
-        occupied = bool(active_state.get("hasActiveRun")) and not withdrawn
-        view = switched_view.eligibility_view(agent_row, run_occupied=occupied)
+        agent_row = await (await db.execute("SELECT * FROM agents WHERE id = ?", (row["target_agent"],))).fetchone()
+        view = switched_view.eligibility_view(agent_row, run_occupied=bool(active_state.get("hasActiveRun")))
         reminder_skipped = operational_view.reminder_paused(view)
         if reminder_skipped:
             reason = ("target's state is unknown (aify-env has not reported it); reminder will be retried when the "

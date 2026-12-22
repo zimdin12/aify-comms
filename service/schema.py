@@ -131,6 +131,8 @@ CREATE TABLE IF NOT EXISTS dispatch_runs (
     claim_bridge_id TEXT DEFAULT '',
     claim_terminal_id TEXT NOT NULL DEFAULT '',
     restart_claim_request_id TEXT NOT NULL DEFAULT '',
+    -- The terminal input control that types this message, for dispatch_mode 'terminal' (typed_message_runs.py).
+    typed_control_id TEXT NOT NULL DEFAULT '',
     summary TEXT DEFAULT '',
     error_text TEXT DEFAULT '',
     result_message_id TEXT DEFAULT '',

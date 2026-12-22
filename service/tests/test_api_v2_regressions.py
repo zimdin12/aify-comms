@@ -111,7 +111,7 @@ class ApiV2RegressionTests(FastApiTestCase):
     # default (operator design) is channel routing — managed claude flows
     # through claude-channel.js notifications. Opt this whole suite into the
     # legacy via-console mode so the historical contracts (consoleDeliveries,
-    # terminal-control inputs, idle-prompt closes, etc.) still apply.
+    # terminal-control inputs, etc.) still apply.
     # Individual tests for the new channel-route default set this back to
     # False explicitly.
     #
@@ -1802,29 +1802,6 @@ class ApiV2RegressionTests(FastApiTestCase):
                 "channel-sidecar", now, now, "", None,
             ),
         )
-
-    def test_pi_idle_prompt_hint_detects_omp_input_box(self):
-        # Pi (omp) idle prompt detector. Used by _close_idle_pi_terminal_run_without_reply
-        # to close PTY-delivered managed-pi runs whose interactive omp
-        # returned to the input box without emitting a structured reply.
-        # v0.5.3: owner is the terminal-runs reconciler, which is also what production calls.
-        from service.reconcilers.terminal_runs import _terminal_pi_idle_prompt_hint
-        idle_buffer = (
-            "Some prior conversation\n"
-            "more output\n"
-            "╭── π  > ⬢ GPT-5.5 · high > \U0001f4c1 C:\\tmp > ◫ 49.1%/272K ⟲ > $6.53 ▶──╮\n"
-            "╰─                                                                       ─╯\n"
-        )
-        self.assertTrue(_terminal_pi_idle_prompt_hint(idle_buffer), "must detect idle omp prompt")
-        # Streaming-thinking marker AFTER the box → not idle.
-        thinking = idle_buffer + "\n  thinking...\n"
-        self.assertFalse(
-            _terminal_pi_idle_prompt_hint(thinking),
-            "must NOT mark idle when a thinking marker appears after the box",
-        )
-        # Without the box at the tail → not idle.
-        no_box = "just some regular pi log output\nlast line\n"
-        self.assertFalse(_terminal_pi_idle_prompt_hint(no_box))
 
     def test_startup_reconcile_clears_stale_managed_pty_for_resident_agents(self):
         # Service-start event: when a container restarts, in-flight
@@ -3724,11 +3701,13 @@ class ApiV2RegressionTests(FastApiTestCase):
                 self.assertEqual(contract["dispatch_mode"], "terminal")
                 self.assertEqual(contract["execution_mode"], "managed")
                 self.assertEqual(contract["require_reply"], 1)
-                receipt = self._fetchone(
-                    "SELECT message_id FROM read_receipts WHERE message_id = ? AND agent_id = ?",
-                    (payload["messageId"], agent_id),
-                )
-                self.assertIsNotNone(receipt)
+                receipt = ("SELECT message_id FROM read_receipts WHERE message_id = ? AND agent_id = ?",
+                           (payload["messageId"], agent_id))
+                self.assertIsNone(self._fetchone(*receipt), "nothing is typed yet")
+                self._report_typed(delivery)
+                self.assertEqual(self._fetchone("SELECT status FROM dispatch_runs WHERE id = ?", (contract["id"],))["status"],
+                                 "delivered")
+                self.assertIsNotNone(self._fetchone(*receipt))
 
                 reply = self._send_message(
                     from_agent=agent_id, to="dashboard", type="response", subject="Re: console chat",
@@ -3985,129 +3964,6 @@ class ApiV2RegressionTests(FastApiTestCase):
         )
         self.assertIsNone(orphan_channel)
 
-    def test_a_finished_claude_screen_that_asks_nothing_is_not_awaiting_input(self):
-        """The bottom-of-screen footer and a bare "your call" are not questions.
-
-        Merged from two route-level tests that could not fail for this reason: the status path
-        pre-gates on prompt markers and neither screen carries one, so a detector that began reading
-        these screens as questions left both green. Their other assertion, that the agent still read
-        `working`, only held because the idle-close quiet window kept the run open, which the
-        idle-close test in this class owns. Asserted on the detector, where a regression shows.
-        """
-        from service.api_core.terminal_text import _terminal_awaiting_input_hint
-
-        footer = "⏵⏵ bypass permissions on (shift+tab to cycle) · ← for agents"
-        screens = {
-            "footer alone": f"Done. Pushed branch.\n✻ Worked for 56s\n{footer}",
-            "done narration saying your call": f"Done. Your call was right; verified and pushed.\n{footer}",
-        }
-        for label, screen in screens.items():
-            with self.subTest(screen=label):
-                self.assertEqual(_terminal_awaiting_input_hint(screen), "")
-
-
-    def _seed_idle_claude_terminal_run(self):
-        """A managed claude terminal-mode run whose console has returned to an idle prompt.
-
-        Extracted so the R9-M3 regression below drives the same scenario rather than a similar one.
-        Returns (run_id, terminal_id); the caller decides how to age the row.
-        """
-        self._create_running_session(
-            terminal=True,
-            runtime="claude-code",
-            terminal_runtimes=["claude-code"],
-            session_handle="claude-session-1",
-        )
-        self._stamp_live_channel_sidecar()  # status-F1: live managed claude has a sidecar
-
-        dispatched = self._dispatch(
-            from_agent="dashboard",
-            to="console-agent",
-            type="request",
-            subject="state",
-            body="what is the current state",
-            mode="start_if_possible",
-            createMessage=True,
-        )
-        run_id = dispatched["consoleDeliveries"][0]["contractRunId"]
-        terminal_id = dispatched["consoleDeliveries"][0]["terminalId"]
-        output = self.client.post(
-            f"/api/v1/terminals/{terminal_id}/output",
-            json={
-                "bridgeId": "bridge-current",
-                "status": "attached",
-                "output": (
-                    "Current state: verified and waiting for the next lane.\n"
-                    "No blockers.\n"
-                    "✻ Worked for 42s\n"
-                    "⏵⏵ bypass permissions on (shift+tab to cycle) · ← for agents"
-                ),
-            },
-        )
-        self.assertEqual(output.status_code, 200, output.text)
-        asyncio.run(terminal_write_queue.flush_terminal_output_writes_for_tests())
-        self._execute(
-            "UPDATE dispatch_runs SET requested_at = ?, claimed_at = ?, started_at = ? WHERE id = ?",
-            ("2000-01-01T00:00:00Z", "2000-01-01T00:00:00Z", "2000-01-01T00:00:00Z", run_id),
-        )
-        return run_id, terminal_id
-
-    def test_idle_claude_prompt_closes_terminal_run_without_explicit_reply(self):
-        run_id, terminal_id = self._seed_idle_claude_terminal_run()
-        # QUIET MEANS THE TAIL STOPPED MOVING, and since R9-M3 the field that says so is `output_at`.
-        # Backdating `updated_at` alone said "no host has reported for twenty seconds", which is a
-        # different claim -- and the one a liveness frame refutes every control pass.
-        self._execute(
-            "UPDATE terminal_sessions SET updated_at = ?, output_at = ? WHERE id = ?",
-            ("2000-01-01T00:00:20Z", "2000-01-01T00:00:20Z", terminal_id),
-        )
-
-        listed = self.client.get("/api/v1/agents")
-        self.assertEqual(listed.status_code, 200, listed.text)
-
-        run = self._fetchone("SELECT status, summary, result_message_id, finished_at FROM dispatch_runs WHERE id = ?", (run_id,))
-        self.assertEqual(run["status"], "completed")
-        self.assertEqual(run["result_message_id"], "")
-        self.assertIn("returned to an idle prompt", run["summary"])
-        self.assertTrue(run["finished_at"])
-        agent = listed.json()["agents"]["console-agent"]
-        self.assertEqual(agent["status"], "online")
-        self.assertFalse(agent["dispatchState"]["hasActiveRun"])
-
-    def test_A_LIVENESS_FRAME_DOES_NOT_RESET_THE_IDLE_CLOSE_CLOCK(self):
-        """R9-M3, external review 2026-09-06.
-
-        The idle-close gate waits for twenty seconds of quiet and used to read `updated_at`. That
-        field means "a host reported this terminal", and `_record_host_reported_alive` bumps it on
-        every contentless liveness frame -- aify-env posts one per handled terminal per control pass,
-        at most 25s apart. So control traffic alone kept resetting a clock that was supposed to be
-        measuring the absence of OUTPUT, and terminal-mode runs to claude sat `running` for extra
-        sweeps or, under steady control traffic, indefinitely.
-
-        This drives the real route: go quiet, then send the empty frame aify-env sends.
-        """
-        run_id, terminal_id = self._seed_idle_claude_terminal_run()
-        self._execute(
-            "UPDATE terminal_sessions SET updated_at = ?, output_at = ? WHERE id = ?",
-            ("2000-01-01T00:00:20Z", "2000-01-01T00:00:20Z", terminal_id),
-        )
-
-        # The liveness frame: no bytes, no status. It refreshes `updated_at` and must not touch the
-        # tail's own clock.
-        beat = self.client.post(
-            f"/api/v1/terminals/{terminal_id}/output",
-            json={"output": "", "bridgeId": "bridge-live"},
-        )
-        self.assertEqual(beat.status_code, 200, beat.text)
-
-        listed = self.client.get("/api/v1/agents")
-        self.assertEqual(listed.status_code, 200, listed.text)
-        run = self._fetchone("SELECT status FROM dispatch_runs WHERE id = ?", (run_id,))
-        self.assertEqual(
-            run["status"], "completed",
-            "a contentless liveness frame reset the idle-close clock, so the run stayed open even though the terminal had produced nothing for twenty seconds",
-        )
-
     def test_a_claude_terminal_turn_stays_open_until_its_screen_is_idle_and_quiet(self):
         """Each case holds exactly one idle-close gate shut and opens the others.
 
@@ -4225,85 +4081,64 @@ class ApiV2RegressionTests(FastApiTestCase):
         agent = self.client.get("/api/v1/agents/console-agent").json()["agent"]
         self.assertFalse(agent["dispatchState"]["hasActiveRun"])
 
-    def test_unthreaded_completion_info_links_active_claude_terminal_run(self):
-        self._create_running_session(
-            terminal=True,
-            runtime="claude-code",
-            terminal_runtimes=["claude-code"],
-            session_handle="claude-session-1",
-        )
+    def _type_a_message(self, **payload):
+        sent = self._send_message(**{"from_agent": "dashboard", "to": "console-agent", "subject": "typed", "body": "typed",
+                                     "trigger": True, **payload})
+        return sent["consoleDeliveries"][0]
 
-        dispatched = self._dispatch(
-            from_agent="dashboard",
-            to="console-agent",
-            type="info",
-            subject="push current commits up",
-            body="push current commits up",
-            mode="start_if_possible",
-            createMessage=True,
-        )
-        run_id = dispatched["consoleDeliveries"][0]["contractRunId"]
+    def _report_typed(self, delivery, status="completed", **report):
+        answer = self.client.patch(f"/api/v1/terminals/controls/{delivery['controlId']}", json={"status": status, **report})
+        self.assertEqual(answer.status_code, 200, answer.text)
 
-        completion = self._send_message(
-            from_agent="console-agent",
-            to="dashboard",
-            type="info",
-            subject="Pushed: feature/dashboard-console-mode",
-            body="Done. Pushed feature/dashboard-console-mode to origin; working tree clean.",
-            trigger=False,
-        )
+    def _typed_run(self, delivery):
+        return dict(self._fetchone(
+            "SELECT r.status, r.error_text, r.finished_at IS NOT NULL AS finished, x.message_id IS NOT NULL AS read "
+            "FROM dispatch_runs r LEFT JOIN read_receipts x ON x.message_id = r.message_id AND x.agent_id = r.target_agent "
+            "WHERE r.id = ?", (delivery["contractRunId"],)))
 
-        run = self._fetchone("SELECT status, result_message_id, finished_at FROM dispatch_runs WHERE id = ?", (run_id,))
-        self.assertEqual(run["status"], "completed")
-        self.assertEqual(run["result_message_id"], completion["messageId"])
-        self.assertTrue(run["finished_at"])
+    def test_a_typed_message_settles_by_what_its_host_reports(self):
+        """Issue #31: the channel's rule. It is delivered only once the keys are written, and never when they were not."""
+        self._create_running_session(terminal=True, runtime="claude-code", terminal_runtimes=["claude-code"],
+                                     session_handle="claude-session-1")
+        settled = {
+            "written, reply owed": ("request", "completed", {}, ("delivered", 0, 1)),
+            "written, none owed": ("info", "completed", {}, ("completed", 1, 1)),
+            "not written, reply owed": ("request", "failed", {"error": "the pty is gone"}, ("failed", 1, 0)),
+            "not written, none owed": ("info", "failed", {"error": "the pty is gone"}, ("failed", 1, 0)),
+            "refused": ("request", "refused", {"error": "not now"}, ("failed", 1, 0)),
+        }
+        for case, (kind, status, report, (expected, finished, read)) in settled.items():
+            with self.subTest(case):
+                delivery = self._type_a_message(type=kind)
+                waiting = self._typed_run(delivery)
+                self.assertEqual((waiting["status"], waiting["finished"], waiting["read"]), ("running", 0, 0))
+                self._report_typed(delivery, status, **report)
+                run = self._typed_run(delivery)
+                self.assertEqual((run["status"], run["finished"], run["read"]), (expected, finished, read))
+                self.assertIn(report.get("error", ""), run["error_text"])
 
-    def test_managed_claude_followup_input_reuses_active_terminal_turn_contract(self):
-        self._create_running_session(
-            terminal=True,
-            runtime="claude-code",
-            terminal_runtimes=["claude-code"],
-            session_handle="claude-session-1",
-        )
+    def test_each_typed_message_has_its_own_run_and_an_idle_screen_settles_none(self):
+        self._create_running_session(terminal=True, runtime="claude-code", terminal_runtimes=["claude-code"],
+                                     session_handle="claude-session-1")
+        first, second = self._type_a_message(type="info"), self._type_a_message(type="request")
+        self.assertNotEqual(first["contractRunId"], second["contractRunId"])
+        self._execute("UPDATE terminal_sessions SET status = 'attached', output = ?, output_at = '2026-01-01T00:00:00Z' "
+                      "WHERE id = ?", ("done\n❯ \n  bypass permissions on\n", first["terminalId"]))
+        self.assertEqual(self.client.get("/api/v1/agents").status_code, 200)
+        self.assertEqual([self._typed_run(d)["status"] for d in (first, second)], ["running", "running"])
+        self._report_typed(second)
+        self.assertEqual([self._typed_run(d)["status"] for d in (first, second)], ["running", "delivered"])
 
-        first = self._send_message(
-            from_agent="dashboard",
-            to="console-agent",
-            type="info",
-            subject="hello",
-            body="hello",
-            trigger=True,
-        )
-        first_run_id = first["consoleDeliveries"][0]["contractRunId"]
-        second = self._send_message(
-            from_agent="dashboard",
-            to="console-agent",
-            type="info",
-            subject="state",
-            body="what is the current state",
-            trigger=True,
-        )
-
-        self.assertEqual(second["consoleDeliveries"][0]["contractRunId"], first_run_id)
-        runs = self._fetchall(
-            "SELECT id, status, subject FROM dispatch_runs WHERE target_agent = ? ORDER BY requested_at, id",
-            ("console-agent",),
-        )
-        self.assertEqual(len(runs), 1)
-        self.assertEqual(runs[0]["id"], first_run_id)
-        self.assertEqual(runs[0]["status"], "running")
-
-        events = self._fetchall(
-            "SELECT event_type, body FROM dispatch_events WHERE run_id = ? ORDER BY id",
-            (first_run_id,),
-        )
-        self.assertIn("terminal_coalesced", [row["event_type"] for row in events])
-        self.assertTrue(any(second["messageId"] in row["body"] for row in events))
-        receipt = self._fetchone(
-            "SELECT message_id FROM read_receipts WHERE message_id = ? AND agent_id = ?",
-            (second["messageId"], "console-agent"),
-        )
-        self.assertEqual(receipt["message_id"], second["messageId"])
+    def test_the_sweep_settles_what_no_host_report_does(self):
+        """A control the service itself failed, and a run an older service left running without its control."""
+        self._create_running_session(terminal=True, runtime="claude-code", terminal_runtimes=["claude-code"],
+                                     session_handle="claude-session-1")
+        failed, older, waiting = (self._type_a_message(type="request") for _ in range(3))
+        self._execute("UPDATE terminal_controls SET status = 'failed', error = 'terminal is not active' WHERE id = ?",
+                      (failed["controlId"],))
+        self._execute("UPDATE dispatch_runs SET typed_control_id = '' WHERE id = ?", (older["contractRunId"],))
+        self.assertEqual(asyncio.run(service_main._run_dispatch_reconcile_once())["typed_runs_settled"], 2)
+        self.assertEqual([self._typed_run(d)["status"] for d in (failed, older, waiting)], ["failed", "delivered", "running"])
 
     def test_stale_unowned_claude_terminal_run_is_repaired(self):
         self._create_running_session(
@@ -9116,45 +8951,6 @@ class ApiV2RegressionTests(FastApiTestCase):
         event = self._fetchone("SELECT event_type FROM dispatch_events WHERE run_id = ? AND event_type = 'reply_reminder'", (run_id,))
         self.assertIsNone(event)
 
-    def test_periodic_dispatch_reconcile_skips_blocked_terminal_contract_reminders(self):
-        self._create_running_session(
-            terminal=True,
-            runtime="claude-code",
-            terminal_runtimes=["claude-code"],
-            session_handle="claude-session-1",
-        )
-        self.client.put("/api/v1/settings", json={"reply_reminder_minutes": 1, "reply_reminder_repeat_minutes": 1})
-
-        dispatched = self._dispatch(
-            from_agent="dashboard",
-            to="console-agent",
-            type="request",
-            subject="decision",
-            body="what next",
-            mode="start_if_possible",
-            createMessage=True,
-        )
-        run_id = dispatched["consoleDeliveries"][0]["contractRunId"]
-        terminal_id = dispatched["consoleDeliveries"][0]["terminalId"]
-        self.client.post(
-            f"/api/v1/terminals/{terminal_id}/output",
-            json={
-                "bridgeId": "bridge-current",
-                "status": "attached",
-                "output": "Your call — I need a decision:\n1. Continue\n2. Stop\nSay the word and I execute.",
-            },
-        )
-        asyncio.run(terminal_write_queue.flush_terminal_output_writes_for_tests())
-        overdue_at = _iso_from_ms(int((time.time() - 120) * 1000))
-        self._execute("UPDATE dispatch_runs SET requested_at = ? WHERE id = ?", (overdue_at, run_id))
-
-        result = asyncio.run(service_main._run_dispatch_reconcile_once())
-        self.assertEqual(result["reply_reminders"], 0)
-        event = self._fetchone("SELECT body FROM dispatch_events WHERE run_id = ? AND event_type = 'reply_reminder_skipped'", (run_id,))
-        self.assertIsNotNone(event)
-        self.assertIn("operator input", event["body"])
-
-
     def test_terminal_contract_with_lost_backing_still_gets_reminder(self):
         session_id = self._create_running_session(
             terminal=True,
@@ -9174,6 +8970,7 @@ class ApiV2RegressionTests(FastApiTestCase):
             createMessage=True,
         )
         run_id = dispatched["consoleDeliveries"][0]["contractRunId"]
+        self._report_typed(dispatched["consoleDeliveries"][0])
         self._execute(
             "UPDATE agent_sessions SET terminal_id = '', terminal_status = '' WHERE id = ?",
             (session_id,),

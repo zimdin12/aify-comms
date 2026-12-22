@@ -1,7 +1,7 @@
 """The two patterns that make terminal output plain text: every escape family out, layout kept.
 
-`_ANSI_RE` and `_CTRL_RE` have one owner, `service/terminal_diagnostics.py`, and
-`service/api_core/terminal_text.py` imports them. They used to be two copies each, and prose claiming
+`_ANSI_RE` and `_CTRL_RE` have one owner, `service/terminal_diagnostics.py`, whose readers
+import them. They used to be two copies each, and prose claiming
 the diagnostics copy was "broader" was false: measured 2026-08-18 it left DCS, APC, PM and SOS payloads
 intact in the one-line explanation of why a terminal died, which operators and other agents read.
 
@@ -63,7 +63,6 @@ LAYOUT_BYTES = (chr(9), chr(10), chr(13))
 class TerminalTextStrippers(unittest.TestCase):
     def test_terminal_text_uses_the_one_owner(self):
         self.assertIs(terminal_text._ANSI_RE, diagnostics._ANSI_RE)
-        self.assertIs(terminal_text._CTRL_RE, diagnostics._CTRL_RE)
 
     def test_no_escape_survives(self):
         for name, raw in CASES.items():

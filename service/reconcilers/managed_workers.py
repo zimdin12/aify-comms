@@ -42,12 +42,6 @@ from service.api_core.dispatch_state import _get_dispatch_state_for_agent
 from service.clock import now as _now
 from service.clock import iso_to_epoch as _iso_to_epoch
 from service.reconcilers.status_cache import invalidate_agent_live_state as _invalidate_agent_live_state
-# Sibling reconcilers from slice 6 — a direct import, not a shim: both are leaf modules, so this is
-# the extraction's first module-to-module edge that does not touch the router.
-from service.reconcilers.terminal_runs import (
-    _close_idle_claude_terminal_run_without_reply,
-    _close_idle_pi_terminal_run_without_reply,
-)
 from service.api_core.channel_delivery import _CHANNEL_SIDECAR_DELIVERY_RUNTIMES
 from service.api_core.active_run_discard import _discard_unusable_active_run
 from service.api_core.tuning import MANAGED_ORPHAN_GRACE_SECONDS
@@ -72,12 +66,7 @@ logger = logging.getLogger(__name__)
 async def _link_unthreaded_completion_message_for_run(db, row) -> bool:
     if not row:
         return False
-    is_active_claude_terminal_turn = (
-        str((row["dispatch_mode"] if "dispatch_mode" in row.keys() else "") or "").strip().lower() == "terminal"
-        and _normalize_runtime(str((row["runtime"] if "runtime" in row.keys() else "") or "")) == "claude-code"
-        and str((row["status"] if "status" in row.keys() else "") or "").strip().lower() in {"claimed", "running"}
-    )
-    if not bool(int((row["require_reply"] if "require_reply" in row.keys() else 0) or 0)) and not is_active_claude_terminal_turn:
+    if not bool(int((row["require_reply"] if "require_reply" in row.keys() else 0) or 0)):
         return False
     if str((row["result_message_id"] if "result_message_id" in row.keys() else "") or "").strip():
         return False
@@ -422,12 +411,6 @@ async def _repair_unusable_active_runs(db, *, limit: int = 100) -> int:
         if not active or active.get("runId") != row["id"]:
             continue
         if await _link_unthreaded_completion_message_for_run(db, row):
-            repaired += 1
-            continue
-        if await _close_idle_claude_terminal_run_without_reply(db, row):
-            repaired += 1
-            continue
-        if await _close_idle_pi_terminal_run_without_reply(db, row):
             repaired += 1
             continue
         if await _discard_unusable_active_run(db, row["target_agent"], active):

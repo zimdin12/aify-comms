@@ -59,6 +59,7 @@ async def _run_dispatch_reconcile_once() -> dict[str, int]:
     # v0.5 slice 1a: these two moved out of api_v2 into their own module. Imported here in the
     # SAME commit as the move so there is never a tree with mixed old/new sources.
     # v0.5 slice 2: spawn lifecycle moved out of api_v2 in the same commit as this import change.
+    from service.api_core.typed_message_runs import settle_typed_runs
     from service.reconcilers.undeliverable_queued_runs import _reap_undeliverable_queued_runs
     from service.reconcilers.terminal_controls import _reconcile_ended_terminal_controls
     from service.reconcilers.terminal_history import _prune_terminal_history
@@ -305,6 +306,7 @@ async def _run_dispatch_reconcile_once() -> dict[str, int]:
         # Self-heal wedged 'stopping' PTYs + ended-but-not-closed sessions (2026-06-18 audit).
         stuck_rows = await _commit_step(await _reconcile_stuck_terminal_and_session_rows(db))
         ended_terminal_controls_failed = await _commit_step(await _reconcile_ended_terminal_controls(db, limit=500))
+        typed_runs_settled = await _commit_step(await settle_typed_runs(db))  # after the controls that carry them
         # A host's `done` removal whose consequence here never ran: finished from the stored state (P0 C4).
         finished_owed_removals = await _commit_step(await finish_owed_removals(db, limit=50))
         # Prime the status cache on startup. The periodic pass is a recovery backstop;
@@ -361,6 +363,7 @@ async def _run_dispatch_reconcile_once() -> dict[str, int]:
             "stuck_stopping_terminals_closed": stuck_rows.get("stuck_stopping_terminals_closed", 0),
             "ended_sessions_backfilled": stuck_rows.get("ended_sessions_backfilled", 0),
             "ended_terminal_controls_failed": ended_terminal_controls_failed,
+            "typed_runs_settled": typed_runs_settled,
             "finished_owed_removals": finished_owed_removals,
             "dead_sessions_stopped": dead_sessions_stopped,
             "undeliverable_queued_runs_failed": len(reaped_queued),

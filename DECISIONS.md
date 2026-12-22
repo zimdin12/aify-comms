@@ -1060,6 +1060,11 @@ The structural insight that eliminates the old heuristics: the bridge-side gate 
   delivery depends on `--dangerously-load-development-channels` and its first-launch
   acknowledgement, which the service answers (see "The service answers one console dialog, and never
   a resume menu").
+- **A typed message settles by the channel's rule** (2026-12-22, #31). Its run is `running` until the host reports the
+  input control. Keys written, it becomes `delivered` when it owes a reply and `completed` when it does not; keys not
+  written, it becomes `failed` and the message stays unread (`service/api_core/typed_message_runs.py`). Every typed
+  message has its own run. No screen text and no quiet time settles a run: this replaced two closers that waited for
+  an idle prompt and 20 quiet seconds.
 - **Every run-creating path routes managed claude to the channel.** `send_message`, the spawn
   request's running transition and the auto-mirrored handoff all call
   `_apply_channel_routing_to_claude_runs` after `_create_dispatch_runs`; a managed claude run left at

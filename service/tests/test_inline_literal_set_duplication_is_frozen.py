@@ -58,10 +58,7 @@ FROZEN: dict[frozenset[str], int] = {
     # five sites were asking TWO different questions with one spelling. Three meant "can the service
     # launch this?" and now use the contract-derived `LAUNCHABLE_RUNTIMES` (dispatch_start,
     # managed_pty_for_dispatch, undeliverable_queued_runs). Two meant "does a run against this stay
-    # open until the turn ends?" -- console_input_queue names that itself, `tracks_active_turn` --
-    # and now use `RUNTIMES_THAT_TRACK_A_TURN`, declared separately because the runtime contract does
-    # not model turn tracking. The sets are equal TODAY and that is a coincidence, not a definition;
-    # collapsing them back would make one call site silently answer the other's question.
+    # open until the turn ends?", a question a typed message no longer asks (issue #31).
     # The {id, sessionId, session_id} group went 3 -> 0 on 2026-09-25 with the service-side session
     # discovery in runtimes/, which nothing in the service called. Gone rather than zero, as above.
     # api_core/claim_gating.py:181, api_core/terminal_ownership.py:100, reconcilers/sessions.py:97

@@ -190,7 +190,7 @@ SETTINGS: tuple[Setting, ...] = (
     Setting("insert_messages_via_console", False, "bool", _X, "Type messages into the console (legacy)",
             "Delivers by typing into the agent's terminal instead of its message channel. Scrambles "
             "anything typed at the same time; for diagnosing a broken channel only."),
-    Setting("active_run_stale_minutes", 30, "int", _X, "Fail an unowned console-typed turn after",
+    Setting("active_run_stale_minutes", 30, "int", _X, "Fail a run no bridge owns after",
             unit="min", min=5, max=240),
     Setting("active_managed_run_stale_minutes", 5, "int", _X, "Fail a claimed turn whose bridge vanished after",
             unit="min", min=1, max=120),
