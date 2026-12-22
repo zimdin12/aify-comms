@@ -29,6 +29,7 @@ import { httpCall } from "./aify-service-endpoint.mjs";
 import {
   ACTIVE_RUNS, CONSECUTIVE_FAILURES, REMOTE_AGENT_STATE, forgetRemoteAgent,
 } from "./bridge-agent-state.mjs";
+import { lifecycleAnswer } from "./lifecycle-answer.mjs";
 import { validateName } from "./safe-name.mjs";
 
 // A DEFINED agent's restart or removal is queued for its host (D9c): say queued, never done.
@@ -36,18 +37,8 @@ function queuedText(answer, what) {
   return `${what} is queued as lifecycle request ${answer.request.id} [${answer.request.status}]; aify-env on `
     + `its host carries it out. Read GET /api/v1/agent-lifecycle-requests/${answer.request.id} before acting on it.`;
 }
-// HOW IT ENDED, in the service's words: it waits up to 10 s for the host, and an agent acting on itself is answered at
-// once. A service that cannot answer leaves the receipt, which is still true.
-async function queuedResult(answer, what) {
-  let ended = null;
-  try {
-    ended = await httpCall("POST", `/agent-lifecycle-requests/${encodeURIComponent(answer.request.id)}/answer`,
-      { asker: process.env.AIFY_AGENT_ID || "" });
-  } catch { /* The queued text below. */ }
-  const status = ended?.request?.status;
-  const content = [{ type: "text", text: ended?.text || queuedText(answer, what) }];
-  return { done: status === "done", result: status === "refused" || status === "failed" ? { content, isError: true } : { content } };
-}
+const queuedResult = (answer, what) => lifecycleAnswer(answer.request.id,
+  { asker: process.env.AIFY_AGENT_ID, receipt: queuedText(answer, what) });
 const isQueued = (answer) => answer?.queued === true && typeof answer.request?.id === "string";
 
 // Registers the four lifecycle tools on an MCP server. A function rather than a module-scope side

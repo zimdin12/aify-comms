@@ -88,3 +88,17 @@ test("a nonqueued or malformed restart receipt never claims a completed effect",
     assert.doesNotMatch(text(result), /restarted|worker is stopped/);
   }
 });
+
+test("lifecycleAnswer: only a refusal or failure is an error, and a service that cannot answer leaves the receipt", async () => {
+  const { lifecycleAnswer } = await import("../lifecycle-answer.mjs");
+  const asked = [];
+  for (const [status, isError] of [["done", false], ["pending", false], ["claimed", false], ["refused", true], ["failed", true]]) {
+    reply = (path, _method, body) => { asked.push([path, body]); return { request: { status }, text: `it is ${status}` }; };
+    const { done, result } = await lifecycleAnswer("lr/1", { asker: "me", receipt: "queued" });
+    assert.deepEqual([done, text(result), result.isError === true], [status === "done", `it is ${status}`, isError]);
+  }
+  assert.deepEqual(asked[0], ["/agent-lifecycle-requests/lr%2F1/answer", { asker: "me" }]);
+  reply = () => { throw new Error("no such route"); };
+  assert.deepEqual(await lifecycleAnswer("lr-1", { receipt: "queued" }),
+    { done: false, result: { content: [{ type: "text", text: "queued" }] } });
+});

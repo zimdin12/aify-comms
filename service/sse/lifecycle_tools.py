@@ -15,6 +15,7 @@ from pydantic import Field
 
 from service.sse.api_client import call
 from service.sse.caller import caller_id, caller_or_none
+from service.sse.lifecycle_answer import lifecycle_answer
 from service.sse.registration import register_tools
 from service.sse.rendering import tool_error
 from service.sse.send_tools import SAFE_NAME
@@ -30,15 +31,8 @@ def _queued_text(answer: dict, what: str) -> str:
 
 
 async def _queued_result(answer: dict, what: str, asker: str | None):
-    """How it ended, in the service's words: it waits up to 10 s for the host, and an agent acting on itself is
-    answered at once. A service that cannot answer leaves the receipt, which is still true."""
-    try:
-        ended = await call("POST", f"/agent-lifecycle-requests/{quote(answer['request']['id'], safe='')}/answer",
-                           {"asker": asker or ""})
-    except Exception:  # noqa: BLE001
-        ended = {}
-    text = ended.get("text") or _queued_text(answer, what)
-    return tool_error(text) if (ended.get("request") or {}).get("status") in ("refused", "failed") else text
+    text, bad = await lifecycle_answer(answer["request"]["id"], asker=asker, receipt=_queued_text(answer, what))
+    return tool_error(text) if bad else text
 
 
 async def comms_remove_agent(ctx: Context, agentId: str = Field(description="Agent ID to remove")):

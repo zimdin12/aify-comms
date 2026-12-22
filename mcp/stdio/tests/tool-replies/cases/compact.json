@@ -109,7 +109,7 @@
     "isError": false
   },
   {
-    "name": "handoff to a successor, every option, restarted by its host",
+    "name": "handoff to a successor, every option, defined by its host first",
     "tool": "comms_compact",
     "callerArgs": [
       "from"
@@ -151,8 +151,8 @@
       },
       "POST /spawn-requests": {
         "body": {
-          "lifecycleRequest": {
-            "id": "lr_3",
+          "definitionRequest": {
+            "id": "dr_3",
             "status": "pending"
           }
         }
@@ -201,7 +201,431 @@
         }
       }
     ],
-    "text": "Queued handoff compaction for successor \"agent-b2\" from \"agent-b\". Its host restarts it into a fresh conversation. Restart request: lr_3 [pending]. The fresh session is told its previous session and to read its last 3 message(s); the old native session is not reused.",
+    "text": "Queued handoff compaction for successor \"agent-b2\" from \"agent-b\". Spawn request: dr_3 [pending]. The fresh session is told its previous session and to read its last 3 message(s); the old native session is not reused.",
+    "isError": false
+  },
+  {
+    "name": "handoff to the same id, restarted by its host",
+    "tool": "comms_compact",
+    "callerArgs": [
+      "from"
+    ],
+    "args": {
+      "from": "agent-a",
+      "targetAgentId": "agent-b"
+    },
+    "routes": {
+      "GET /agents": {
+        "body": {
+          "agents": {}
+        }
+      },
+      "GET /sessions?agentId=agent-b&limit=100": {
+        "body": {
+          "sessions": [
+            {
+              "id": "s1",
+              "status": "running",
+              "environmentId": "pc-1",
+              "runtime": "claude-code",
+              "workspace": "W:/x"
+            }
+          ]
+        }
+      },
+      "GET /agents/agent-b/compact/handoff-brief?sessionId=s1": {
+        "body": {
+          "text": "Brief.",
+          "recentMessages": 10
+        }
+      },
+      "POST /spawn-requests": {
+        "body": {
+          "lifecycleRequest": {
+            "id": "lr_4",
+            "status": "pending"
+          }
+        }
+      },
+      "POST /agent-lifecycle-requests/lr_4/answer": {
+        "body": {
+          "ok": true,
+          "request": {
+            "id": "lr_4",
+            "status": "done"
+          },
+          "text": "Restart of \"agent-b\" is done."
+        }
+      }
+    },
+    "requests": [
+      {
+        "method": "GET",
+        "path": "/agents",
+        "body": null
+      },
+      {
+        "method": "GET",
+        "path": "/sessions?agentId=agent-b&limit=100",
+        "body": null
+      },
+      {
+        "method": "GET",
+        "path": "/agents/agent-b/compact/handoff-brief?sessionId=s1",
+        "body": null
+      },
+      {
+        "method": "POST",
+        "path": "/spawn-requests",
+        "body": {
+          "createdBy": "agent-a",
+          "environmentId": "pc-1",
+          "agentId": "agent-b",
+          "role": "coder",
+          "name": "agent-b",
+          "runtime": "claude-code",
+          "workspace": "W:/x",
+          "initialMessage": "Brief.",
+          "subject": "Handoff compact from agent-b",
+          "priority": "normal",
+          "mode": "managed-warm",
+          "resumePolicy": "fresh_context",
+          "metadata": {
+            "compactMode": "handoff",
+            "compactedFromAgentId": "agent-b",
+            "compactedFromSessionId": "s1",
+            "compactedBy": "agent-a",
+            "recentMessagesToRead": 10,
+            "sameAgentId": true
+          }
+        }
+      },
+      {
+        "method": "POST",
+        "path": "/agent-lifecycle-requests/lr_4/answer",
+        "body": {
+          "asker": "agent-a"
+        }
+      }
+    ],
+    "text": "Restart of \"agent-b\" is done. The fresh session is told its previous session and to read its last 10 message(s); the old native session is not reused.",
+    "isError": false
+  },
+  {
+    "name": "handoff to the same id, refused by its host",
+    "tool": "comms_compact",
+    "callerArgs": [
+      "from"
+    ],
+    "args": {
+      "from": "agent-a",
+      "targetAgentId": "agent-b"
+    },
+    "routes": {
+      "GET /agents": {
+        "body": {
+          "agents": {}
+        }
+      },
+      "GET /sessions?agentId=agent-b&limit=100": {
+        "body": {
+          "sessions": [
+            {
+              "id": "s1",
+              "status": "running",
+              "environmentId": "pc-1",
+              "runtime": "claude-code",
+              "workspace": "W:/x"
+            }
+          ]
+        }
+      },
+      "GET /agents/agent-b/compact/handoff-brief?sessionId=s1": {
+        "body": {
+          "text": "Brief.",
+          "recentMessages": 10
+        }
+      },
+      "POST /spawn-requests": {
+        "body": {
+          "lifecycleRequest": {
+            "id": "lr_5",
+            "status": "pending"
+          }
+        }
+      },
+      "POST /agent-lifecycle-requests/lr_5/answer": {
+        "body": {
+          "ok": true,
+          "request": {
+            "id": "lr_5",
+            "status": "refused"
+          },
+          "text": "Restart of \"agent-b\" was refused. The reason and what to do. (code: revision-moved)"
+        }
+      }
+    },
+    "requests": [
+      {
+        "method": "GET",
+        "path": "/agents",
+        "body": null
+      },
+      {
+        "method": "GET",
+        "path": "/sessions?agentId=agent-b&limit=100",
+        "body": null
+      },
+      {
+        "method": "GET",
+        "path": "/agents/agent-b/compact/handoff-brief?sessionId=s1",
+        "body": null
+      },
+      {
+        "method": "POST",
+        "path": "/spawn-requests",
+        "body": {
+          "createdBy": "agent-a",
+          "environmentId": "pc-1",
+          "agentId": "agent-b",
+          "role": "coder",
+          "name": "agent-b",
+          "runtime": "claude-code",
+          "workspace": "W:/x",
+          "initialMessage": "Brief.",
+          "subject": "Handoff compact from agent-b",
+          "priority": "normal",
+          "mode": "managed-warm",
+          "resumePolicy": "fresh_context",
+          "metadata": {
+            "compactMode": "handoff",
+            "compactedFromAgentId": "agent-b",
+            "compactedFromSessionId": "s1",
+            "compactedBy": "agent-a",
+            "recentMessagesToRead": 10,
+            "sameAgentId": true
+          }
+        }
+      },
+      {
+        "method": "POST",
+        "path": "/agent-lifecycle-requests/lr_5/answer",
+        "body": {
+          "asker": "agent-a"
+        }
+      }
+    ],
+    "text": "Restart of \"agent-b\" was refused. The reason and what to do. (code: revision-moved)",
+    "isError": true
+  },
+  {
+    "name": "handoff of itself, answered while it is still open",
+    "tool": "comms_compact",
+    "callerArgs": [
+      "from"
+    ],
+    "args": {
+      "from": "agent-a",
+      "targetAgentId": "agent-a"
+    },
+    "routes": {
+      "GET /agents": {
+        "body": {
+          "agents": {}
+        }
+      },
+      "GET /sessions?agentId=agent-a&limit=100": {
+        "body": {
+          "sessions": [
+            {
+              "id": "s1",
+              "status": "running",
+              "environmentId": "pc-1",
+              "runtime": "claude-code",
+              "workspace": "W:/x"
+            }
+          ]
+        }
+      },
+      "GET /agents/agent-a/compact/handoff-brief?sessionId=s1": {
+        "body": {
+          "text": "Brief.",
+          "recentMessages": 10
+        }
+      },
+      "POST /spawn-requests": {
+        "body": {
+          "lifecycleRequest": {
+            "id": "lr_6",
+            "status": "pending"
+          }
+        }
+      },
+      "POST /agent-lifecycle-requests/lr_6/answer": {
+        "body": {
+          "ok": true,
+          "request": {
+            "id": "lr_6",
+            "status": "pending"
+          },
+          "text": "Restart of \"agent-a\" is queued as request lr_6."
+        }
+      }
+    },
+    "requests": [
+      {
+        "method": "GET",
+        "path": "/agents",
+        "body": null
+      },
+      {
+        "method": "GET",
+        "path": "/sessions?agentId=agent-a&limit=100",
+        "body": null
+      },
+      {
+        "method": "GET",
+        "path": "/agents/agent-a/compact/handoff-brief?sessionId=s1",
+        "body": null
+      },
+      {
+        "method": "POST",
+        "path": "/spawn-requests",
+        "body": {
+          "createdBy": "agent-a",
+          "environmentId": "pc-1",
+          "agentId": "agent-a",
+          "role": "coder",
+          "name": "agent-a",
+          "runtime": "claude-code",
+          "workspace": "W:/x",
+          "initialMessage": "Brief.",
+          "subject": "Handoff compact from agent-a",
+          "priority": "normal",
+          "mode": "managed-warm",
+          "resumePolicy": "fresh_context",
+          "metadata": {
+            "compactMode": "handoff",
+            "compactedFromAgentId": "agent-a",
+            "compactedFromSessionId": "s1",
+            "compactedBy": "agent-a",
+            "recentMessagesToRead": 10,
+            "sameAgentId": true
+          }
+        }
+      },
+      {
+        "method": "POST",
+        "path": "/agent-lifecycle-requests/lr_6/answer",
+        "body": {
+          "asker": "agent-a"
+        }
+      }
+    ],
+    "text": "Restart of \"agent-a\" is queued as request lr_6. The fresh session is told its previous session and to read its last 10 message(s); the old native session is not reused.",
+    "isError": false
+  },
+  {
+    "name": "handoff to the same id, on a service that cannot say how it ended",
+    "tool": "comms_compact",
+    "callerArgs": [
+      "from"
+    ],
+    "args": {
+      "from": "agent-a",
+      "targetAgentId": "agent-b"
+    },
+    "routes": {
+      "GET /agents": {
+        "body": {
+          "agents": {}
+        }
+      },
+      "GET /sessions?agentId=agent-b&limit=100": {
+        "body": {
+          "sessions": [
+            {
+              "id": "s1",
+              "status": "running",
+              "environmentId": "pc-1",
+              "runtime": "claude-code",
+              "workspace": "W:/x"
+            }
+          ]
+        }
+      },
+      "GET /agents/agent-b/compact/handoff-brief?sessionId=s1": {
+        "body": {
+          "text": "Brief.",
+          "recentMessages": 10
+        }
+      },
+      "POST /spawn-requests": {
+        "body": {
+          "lifecycleRequest": {
+            "id": "lr_7",
+            "status": "pending"
+          }
+        }
+      },
+      "POST /agent-lifecycle-requests/lr_7/answer": {
+        "status": 404,
+        "body": {
+          "detail": "Not Found"
+        }
+      }
+    },
+    "requests": [
+      {
+        "method": "GET",
+        "path": "/agents",
+        "body": null
+      },
+      {
+        "method": "GET",
+        "path": "/sessions?agentId=agent-b&limit=100",
+        "body": null
+      },
+      {
+        "method": "GET",
+        "path": "/agents/agent-b/compact/handoff-brief?sessionId=s1",
+        "body": null
+      },
+      {
+        "method": "POST",
+        "path": "/spawn-requests",
+        "body": {
+          "createdBy": "agent-a",
+          "environmentId": "pc-1",
+          "agentId": "agent-b",
+          "role": "coder",
+          "name": "agent-b",
+          "runtime": "claude-code",
+          "workspace": "W:/x",
+          "initialMessage": "Brief.",
+          "subject": "Handoff compact from agent-b",
+          "priority": "normal",
+          "mode": "managed-warm",
+          "resumePolicy": "fresh_context",
+          "metadata": {
+            "compactMode": "handoff",
+            "compactedFromAgentId": "agent-b",
+            "compactedFromSessionId": "s1",
+            "compactedBy": "agent-a",
+            "recentMessagesToRead": 10,
+            "sameAgentId": true
+          }
+        }
+      },
+      {
+        "method": "POST",
+        "path": "/agent-lifecycle-requests/lr_7/answer",
+        "body": {
+          "asker": "agent-a"
+        }
+      }
+    ],
+    "text": "Queued handoff compaction for same agent ID \"agent-b\" from \"agent-b\". Its host restarts it into a fresh conversation. Restart request: lr_7 [pending]. The fresh session is told its previous session and to read its last 10 message(s); the old native session is not reused.",
     "isError": false
   },
   {

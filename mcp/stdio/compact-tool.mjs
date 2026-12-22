@@ -24,6 +24,7 @@
 
 import { httpCall } from "./aify-service-endpoint.mjs";
 import { AIFY_AGENT_ID } from "./launch-identity.mjs";
+import { lifecycleAnswer } from "./lifecycle-answer.mjs";
 import { normalizeRuntime } from "./runtimes.js";
 import { validateName } from "./safe-name.mjs";
 
@@ -129,14 +130,16 @@ async function compactByHandoff({ from, targetAgentId, newAgentId, role, environ
   const req = r.spawnRequest || r.definitionRequest || r.lifecycleRequest || {};
   const identityText = successorId === targetAgentId ? `same agent ID "${successorId}"` : `successor "${successorId}"`;
   const queuedAs = r.lifecycleRequest ? "Its host restarts it into a fresh conversation. Restart request" : "Spawn request";
-  return {
-    content: [{
-      type: "text",
-      text:
-        `Queued handoff compaction for ${identityText} from "${targetAgentId}". ${queuedAs}: ${req.id || "unknown"} [${req.status || "queued"}]. ` +
-        `The fresh session is told its previous session and to read its last ${brief.recentMessages} message(s); the old native session is not reused.`,
-    }],
-  };
+  const receipt = `Queued handoff compaction for ${identityText} from "${targetAgentId}". ${queuedAs}: ${req.id || "unknown"} [${req.status || "queued"}].`;
+  const { result } = r.lifecycleRequest?.id
+    ? await lifecycleAnswer(r.lifecycleRequest.id, { asker: AIFY_AGENT_ID || from, receipt })
+    : { result: { content: [{ type: "text", text: receipt }] } };
+  if (result.isError) return result; // No fresh session: the restart did not happen.
+  return { content: [{
+    type: "text",
+    text: `${result.content[0].text} The fresh session is told its previous session and to read its last ` +
+      `${brief.recentMessages} message(s); the old native session is not reused.`,
+  }] };
 }
 
 /** The tool's handler: every parameter named here, then handed to the mode that reads it. */

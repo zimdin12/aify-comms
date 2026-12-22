@@ -85,6 +85,21 @@ class ASameIdHandoffRestartsFresh(FastApiTestCase):
         self.assertEqual(self.sql("SELECT from_agent, to_agent, body FROM messages"),
                          [{"from_agent": "manager", "to_agent": "coder", "body": "read your last 25 messages"}])
 
+    def test_the_receipt_it_answers_with_is_the_one_that_says_how_it_ended(self):
+        """`comms_compact` asks the answer route about `lifecycleRequest.id`. An agent compacting itself is answered at
+        once, hears of the refusal in one message, and is not handed its brief."""
+        request_id = self.handoff(COMPACT_TOOL).json()["lifecycleRequest"]["id"]
+        ask = lambda: self.client.post(f"/api/v1/agent-lifecycle-requests/{request_id}/answer", json={"asker": "coder"}).json()
+        self.assertTrue(ask()["willTell"])
+        base = f"/api/v1/environments/{A['env']}/lifecycle-requests"
+        self.client.post(f"{base}/claim", json=HOST).raise_for_status()
+        self.client.post(f"{base}/{request_id}/result", json={
+            **HOST, "status": "refused", "outcome": "revision-moved", "resultLifetime": None,
+            "finishedAt": "2026-12-22T01:00:00Z"}).raise_for_status()
+        self.assertEqual(ask()["request"]["status"], "refused")
+        self.assertEqual(self.sql("SELECT to_agent, subject FROM messages"),
+                         [{"to_agent": "coder", "subject": 'Restart of "coder" was refused'}])
+
     def test_a_handoff_asking_for_another_runtime_is_refused_and_nothing_is_queued(self):
         answer = self.handoff(COMPACT_TOOL, runtime="codex")
         self.assertEqual(answer.status_code, 409, answer.text)

@@ -18,6 +18,7 @@ from pydantic import Field
 from service.api_core.runtime import _normalize_runtime
 from service.sse.api_client import call
 from service.sse.caller import caller_id
+from service.sse.lifecycle_answer import lifecycle_answer
 from service.sse.registration import register_tools
 from service.sse.rendering import tool_error
 from service.sse.send_tools import SAFE_NAME, Priority
@@ -97,8 +98,12 @@ async def _handoff(me: str, target: str, h: dict):
     req = r.get("spawnRequest") or r.get("definitionRequest") or r.get("lifecycleRequest") or {}
     who = f'same agent ID "{successor}"' if successor == target else f'successor "{successor}"'
     queued_as = "Its host restarts it into a fresh conversation. Restart request" if r.get("lifecycleRequest") else "Spawn request"
-    return (f'Queued handoff compaction for {who} from "{target}". {queued_as}: {req.get("id") or "unknown"} [{req.get("status") or "queued"}]. '
-            f"The fresh session is told its previous session and to read its last {brief.get('recentMessages')} message(s); the old native session is not reused.")
+    said = f'Queued handoff compaction for {who} from "{target}". {queued_as}: {req.get("id") or "unknown"} [{req.get("status") or "queued"}].'
+    if restart_id := (r.get("lifecycleRequest") or {}).get("id"):
+        said, bad = await lifecycle_answer(restart_id, asker=me, receipt=said)
+        if bad:  # No fresh session: the restart did not happen.
+            return tool_error(said)
+    return (f"{said} The fresh session is told its previous session and to read its last {brief.get('recentMessages')} message(s); the old native session is not reused.")
 
 
 async def comms_compact(
