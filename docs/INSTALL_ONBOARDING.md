@@ -122,7 +122,7 @@ logged-in agent doing work, and hermes on Linux.
    `~/.local/bin` on PATH before installing.
    - **First install, or an aify-env that is too old or has files missing:** the installer brings the aify-env it is
      pinned to through a temporary folder and runs that. The first time this needs `node` and `npm` on PATH, with Node
-     22.20 or later within 22. Later the stack's own Node and npm do it.
+     24.11 or later within 24 (22.20 within 22 and 26.13 within 26 work too). Later the stack's own Node and npm do it.
    - **Some `node` must always be on PATH** to start this installer, also later: it reads `stack.json` with it. Which
      version that is does not matter to the stack.
    - **A linked checkout** of aify-env is never replaced. The installer stops and names the checkout to update.

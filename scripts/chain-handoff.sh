@@ -51,7 +51,7 @@ fi
 
 command -v node >/dev/null 2>&1 || {
   echo "No node was found on PATH, and this installer needs one to start; nothing was installed." >&2
-  echo "  Switch your version manager to any Node, or install Node 22.20 or later within 22, then rerun this." >&2
+  echo "  Switch your version manager to any Node, or install Node 24.11 or later within 24, then rerun this." >&2
   exit 78
 }
 
