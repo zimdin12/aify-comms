@@ -113,9 +113,9 @@ For an owner decision, use `dashboard_question_ask` when present, otherwise send
 
 ## Channels
 
-- In channels, reply when named, responsible, asked a question, or holding useful evidence. Otherwise read it and stay quiet.
-- `comms_channel_send` stores one post and fans it out to members; send a handoff there or as a DM, not both. Answer a request made there with `inReplyTo`: it closes your own part, not the other members'.
-- `comms_channel_read` reads channel history; use narrow limits.
+- Reply when named, responsible, asked a question, or holding useful evidence. Otherwise stay quiet.
+- `comms_channel_send` fans one post out to members; send a handoff there or as a DM, not both. Answer a request with `inReplyTo`; it closes your part.
+- `comms_channel_read`: use narrow limits.
 
 ## Work Loop
 
