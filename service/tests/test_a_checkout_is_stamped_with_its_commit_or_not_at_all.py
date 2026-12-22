@@ -34,7 +34,7 @@ def _git(folder, *args):
 def _stamp(folder, **env):
     clean = {key: value for key, value in os.environ.items() if key not in ("GIT_SHA", "GIT_BRANCH")}
     done = subprocess.run([bash(), (folder / "scripts/stamp.sh").as_posix()], capture_output=True, text=True, env={**clean, **env})
-    file = folder / "service/_build_stamp.json"
+    file = folder / "service" / "_build_stamp.json"
     return done, json.loads(file.read_text(encoding="utf-8")) if file.exists() else None
 
 
@@ -49,7 +49,7 @@ def test_a_shell_that_converts_no_paths_still_stamps_the_commit(folder):
 
 def test_a_checkout_without_a_commit_fails_and_keeps_the_stamp_it_had(folder):
     _git(folder, "init", "-q")
-    (folder / "service/_build_stamp.json").write_text('{"sha": "before"}', encoding="utf-8")
+    (folder / "service" / "_build_stamp.json").write_text('{"sha": "before"}', encoding="utf-8")
     done, stamp = _stamp(folder)
     assert done.returncode != 0
     assert "git names no commit" in done.stderr
