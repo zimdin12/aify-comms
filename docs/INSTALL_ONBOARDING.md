@@ -80,8 +80,8 @@ Commands are for bash, which is Git Bash on Windows.
    ```
 
    Its [install guide](https://github.com/zimdin12/aify-dashboard/blob/main/docs/INSTALL.md) explains a step that stops.
-   Exit code 79 means that the dashboard is installed but the launcher it names was not updated. Fix the cause it
-   prints, then run `npm run register`.
+   Exit code 79 means that the dashboard is installed but the launcher or the Hermes config it names was not updated.
+   Fix the cause it prints, then run `npm run register`.
 
    While a Hermes is running, its config is left alone: bootstrap ends with exit code 1, names `check hermes` and says
    that the change is pending. The next Hermes start that finds none running applies it.
