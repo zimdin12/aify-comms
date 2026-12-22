@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
+import { copyTree } from '../../mcp/stdio/copy-tree.mjs';
 import { StagingManifest } from './manifest.mjs';
 import { StagingDocker } from './docker.mjs';
 import { StagingResources } from './resources.mjs';
@@ -44,7 +45,8 @@ export class StagingSession {
     const capsule = path.join(this.out, 'executed-staging-source');
     const destination = path.join(capsule, 'scripts', 'staging');
     fs.mkdirSync(path.dirname(destination), { recursive: true });
-    fs.cpSync(root, destination, { recursive: true });
+    const deadLinks = copyTree(fileURLToPath(root), destination);
+    if (deadLinks.length) throw new Error(`staging source has dead links: ${deadLinks.join(', ')}`);
     const hash = file => createHash('sha256').update(fs.readFileSync(file)).digest('hex');
     const files = fs.readdirSync(root, { recursive: true, withFileTypes: true }).filter(entry => entry.isFile());
     this.sourceHashes = Object.fromEntries(files.map(entry => {
