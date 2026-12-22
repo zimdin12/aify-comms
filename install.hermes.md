@@ -59,7 +59,8 @@ revision before consenting. An unattended run refuses instead of approving for y
 artifact to approve, with its source and digest, and ends with the command that approves them all and installs.
 After reviewing them, run that command, or
 `AIFY_INSTALL_APPROVE='<digest> <digest>' bash install.sh --client hermes http://<service-host>:8800` with the same
-digests. This approves those exact tuples only; keep the API key out of the command.
+digests. This approves those exact tuples, and only for that run: the next client and an update ask again. Keep the
+API key out of the command.
 
 ## Run agents on this host
 

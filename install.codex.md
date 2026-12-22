@@ -31,8 +31,8 @@ The standalone command above does not enter guided artifact approval. If a separ
 an unapproved artifact, review its shown source, revision and digest before consenting. An unattended run names every
 artifact to approve in one refusal, which ends with the command that approves them all and installs. After reviewing
 them, run that command, or set `AIFY_INSTALL_APPROVE='<digest> <digest>'` with the same digests on the guided
-invocation that refused. This approves those exact tuples only; keep the API key out of the command. A guided
-rerun still does not add the unread-message hook, so use the standalone hook command above when setting up
+invocation that refused. This approves those exact tuples, and only for that run: the next client and an update ask
+again. Keep the API key out of the command. A guided rerun still does not add the unread-message hook, so use the standalone hook command above when setting up
 Codex's notification path.
 
 Restart Codex afterwards: a running session keeps the MCP server it loaded.
