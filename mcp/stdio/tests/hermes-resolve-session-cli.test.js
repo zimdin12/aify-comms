@@ -17,7 +17,7 @@
 //
 // AND THE CLEAR IS CONDITIONAL ON PROOF. The stale marker is cleared only when `session.list` SUCCEEDED
 // and did not contain it. If the DB was unavailable the marker cannot be shown dead, and clearing it is
-// the lost-history bug again — so a query failure keeps it.
+// the lost-history bug again — so the marker is kept, and resumed when nothing else is live.
 //
 // Every seam is already injectable, so this needs no network and no gateway: the module takes its client
 // opener, its marker reader/writer/clearer, its active-file writer, its temp dir and its two streams.
@@ -200,23 +200,32 @@ test("a marker PROVEN gone from the DB is cleared", async () => {
   assert.deepEqual(calls.markerClears, [{ id: AGENT, dir: os.tmpdir() }]);
 });
 
-test("a marker is NOT cleared when the DB could not be consulted", async () => {
-  // The lost-history bug in its subtlest form. `session.list` was unavailable, so the marker cannot be
-  // shown dead — clearing it would abandon a session that is still resumable.
-  const { deps, calls } = harness({ marker: "eph-unknown", active: [], dbThrows: true });
-  const result = await runResolveSessionCli(AGENT, deps);
-  assert.equal(result.resolved, "");
-  assert.deepEqual(calls.markerClears, [], "the marker was cleared without proof it was dead");
-});
+// What the launcher starts the client with, one row per case (aify-wrapper#65). `cleared` is whether the saved id is
+// forgotten, which is right only when a stored list that was READ does not contain it.
+const SAVED = "saved-key";
+const OTHER_LIVE = [row("eph-other", "other-key")];
+for (const [name, gateway, prints, cleared] of [
+  ["gone from the stored list, nothing live", { marker: SAVED }, "", true],
+  ["in the stored list, nothing live", { marker: SAVED, db: [row("eph-1", SAVED)] }, SAVED, false],
+  ["no saved id, nothing live", { marker: "" }, "", false],
+  ["gone from the stored list, another session live", { marker: SAVED, active: OTHER_LIVE }, "other-key", false],
+  ["the stored list cannot be read, nothing live", { marker: SAVED, dbThrows: true }, SAVED, false],
+  // Kept as it was: the live session wins although nothing proves that the saved one is gone.
+  ["the stored list cannot be read, another session live",
+    { marker: SAVED, dbThrows: true, active: OTHER_LIVE }, "other-key", false],
+]) {
+  test(`saved session ${name}: ${prints ? `resumes ${prints}` : "starts fresh"}`, async () => {
+    const { deps, calls } = harness(gateway);
+    const result = await runResolveSessionCli(AGENT, deps);
+    assert.deepEqual(calls.out, [`${prints}\n`]);
+    assert.equal(result.resolved, prints);
+    assert.equal(calls.markerClears.length, cleared ? 1 : 0);
+    assert.deepEqual(calls.activeFiles.map((f) => f.sid), prints ? [prints] : []);
+  });
+}
 
 test("a marker is NOT cleared when the whole QUERY failed", async () => {
   // Different failure, same rule: the marker is kept as the best-known answer AND left on disk.
-  //
-  // The `source !== "marker(query-failed)"` term in that guard turns out to be REDUNDANT, and a mutation
-  // removing it survives: a failed query sets `resolved = marker`, so a non-empty marker never reaches
-  // the clear at all, and an empty one is already blocked by `&& marker` — and `dbConsulted` is false on
-  // that path anyway. Recorded rather than asserted, because no input distinguishes the two forms. The
-  // term is worth keeping: it states the intent at the place a reader will look.
   const { deps, calls } = harness({ marker: "eph-kept", openThrows: true });
   const result = await runResolveSessionCli(AGENT, deps);
   assert.equal(result.resolved, "eph-kept");

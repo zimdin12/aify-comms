@@ -395,7 +395,7 @@ export async function runResolveSessionCli(agentId, deps = {}) {
     try {
       dbResp = await client.request(buildSessionListFrame({ id: rid++ }));
       dbConsulted = true;
-    } catch { dbResp = null; dbConsulted = false; /* DB list unavailable -> fall back to active_list, do NOT clear the marker */ }
+    } catch { dbResp = null; dbConsulted = false; /* DB list unavailable -> a live session, else (c) */ }
     // RESUME resolution (session_key fix, 2026-06-04): the marker / visible-TUI
     // resume id MUST be the DURABLE `session_key`, not the ephemeral runtime sid
     // (`--resume` / session.resume require the durable key; the ephemeral is dead
@@ -420,6 +420,12 @@ export async function runResolveSessionCli(agentId, deps = {}) {
         resolved = recentKey;
         source = "active_list(most-recent)";
       }
+    }
+    // (c) the stored list could not be read and nothing is live: nothing says the saved session is gone, so it is
+    //     resumed, as when the whole query fails. The launcher starts fresh when nothing is printed.
+    if (!resolved && marker && !dbConsulted) {
+      resolved = marker;
+      source = "marker(list-unavailable)";
     }
   } catch (e) {
     err(`[hermes-managed-host] resolve-session: active_list query failed (${e?.message || e}); falling back to marker.\n`);
@@ -447,21 +453,15 @@ export async function runResolveSessionCli(agentId, deps = {}) {
     // send-driven spawn (a spawn that resumed a dead ephemeral id is exactly the
     // 4007 "session not found" loop this fix breaks). Only clear here — never
     // when a resumable id WAS found above. Best-effort; never blocks launch.
-    // (Skip the clear on a query failure, where `marker` was kept as the
-    // best-known fallback rather than resolving to nothing.)
-    //
-    // CRITICAL (session-stability): only clear when we POSITIVELY confirmed the
-    // marker is gone from the DB (`dbConsulted` — session.list succeeded and did
-    // NOT contain it). If session.list was unavailable we CANNOT prove the marker
-    // is dead, so we must NOT clear it — clearing a still-resumable marker is the
-    // very "lost history on restart" bug this fix exists to prevent.
-    if (source !== "marker(query-failed)" && marker && dbConsulted) {
+    // A marker reaches this point only when `session.list` was read and does not contain it: an unread list or a
+    // failed query resolved to the marker above. Clearing one that is not proven dead loses the agent's history.
+    if (marker) {
       // clearSessionMarker takes a BARE dir (not the { tempDir } options shape
       // that read/writeSessionIdMarker use). Pass the dir directly.
       try { clearMarker(id, tempDir); } catch { /* best-effort */ }
       err(`[hermes-managed-host] resolve-session: agent '${id}' marker not in SessionDB (cleared stale marker; will start fresh).\n`);
     } else {
-      err(`[hermes-managed-host] resolve-session: agent '${id}' has no resumable session yet (will start fresh; marker kept${marker ? "" : " (none)"}).\n`);
+      err(`[hermes-managed-host] resolve-session: agent '${id}' has no resumable session yet (will start fresh; no marker).\n`);
     }
   }
   out((resolved || "") + "\n");
