@@ -4,6 +4,9 @@ Connects Hermes Agent to an aify-comms service: the `hermes-aify` launcher, the 
 Hermes plugin, turn hooks and skills. The service must already be running (see
 [README.md](README.md#quick-start), which also lists the prerequisites).
 
+**With Hermes 1.0.8, an agent starts but can't take messages yet, and it doesn't get the comms tools.** The install
+itself works. See [the known issue](KNOWN_ISSUES.md#hermes-108-an-agent-starts-but-cannot-take-messages).
+
 ## Prerequisites beyond the README's
 
 - **Hermes Agent**, with `hermes` on PATH. The guided chain looks for Hermes only on PATH; without it,

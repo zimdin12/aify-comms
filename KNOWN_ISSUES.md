@@ -144,6 +144,19 @@ the agent by hand, then delete its `pending` record from the file. A missing or 
 refuses every lifecycle action. The host still boots, and its log names the file. Resetting it to
 `{"version":1,"records":{},"stops":{}}` forgets every operator stop.
 
+## Hermes 1.0.8: an agent starts but cannot take messages
+
+Seen on 2026-12-22 on Linux with Hermes 1.0.8, an agent started by hand and a stand-in for the model. The install works
+and the agent starts. Then two things stop it:
+
+- **A message is refused.** Comms claims it and sends it to Hermes, which answers `permission_denied`: a connection has
+  to resume the session before it may send to it. The run ends as failed, the sender gets a `[FAILED]` message with only
+  that word, and it does not mean that the sender lacks a right.
+- **The agent has no comms tools.** Hermes runs the turns of all agents of one Hermes profile in one shared process. That
+  process does not have `AIFY_AGENT_ID`, which the tools' entry in Hermes' config needs, so Hermes does not connect it.
+
+Use Claude or Codex agents until this is solved. Other versions of Hermes were not tried for this.
+
 ## A bare model on a hermes spawn can select a different provider (found 2026-10-05)
 
 A hermes spawn with a bare model can switch away from the configured provider. In Hermes

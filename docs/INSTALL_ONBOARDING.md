@@ -70,6 +70,8 @@ Commands are for bash, which is Git Bash on Windows.
    This also installs aify-env and aify-wrapper, so neither needs a clone. It asks before it uses an artifact
    that is not approved yet. Exit code 79 means that only the printed PATH step is left. Read the client's own
    guide first: [Claude](../install.claude.md), [Codex](../install.codex.md), [Hermes](../install.hermes.md).
+   **Use Claude and Codex agents for now.** With Hermes 1.0.8 the install works and an agent starts, but it
+   [can't take messages yet](../KNOWN_ISSUES.md#hermes-108-an-agent-starts-but-cannot-take-messages).
 5. **Install aify-dashboard,** in a folder beside aify-comms. It needs aify-env installed, not running, and it gives
    its tools to the clients that step 4 installed.
 
