@@ -36,7 +36,7 @@ full guided chain or qualify a real host.
 ## A new PC: the order for all four repositories
 
 This is for one PC that runs the service, the agents and the dashboard. Without aify-dashboard, leave out
-steps 2, 5 and 6. On a PC that only runs agents, leave out step 3 and use the service host's address in step 4.
+steps 2 and 5. On a PC that only runs agents, leave out step 3 and use the service host's address in step 4.
 Commands are for bash, which is Git Bash on Windows.
 
 1. **Install the prerequisites:** git, Docker with Compose v2, Node.js 22 (from 22.20), 24 (from 24.11) or 26
@@ -70,7 +70,8 @@ Commands are for bash, which is Git Bash on Windows.
    This also installs aify-env and aify-wrapper, so neither needs a clone. It asks before it uses an artifact
    that is not approved yet. Exit code 79 means that only the printed PATH step is left. Read the client's own
    guide first: [Claude](../install.claude.md), [Codex](../install.codex.md), [Hermes](../install.hermes.md).
-5. **Install aify-dashboard,** in a folder beside aify-comms. It needs aify-env installed, not running.
+5. **Install aify-dashboard,** in a folder beside aify-comms. It needs aify-env installed, not running, and it adds
+   its tools to the Claude and Codex launchers that step 4 installed.
 
    ```bash
    git clone https://github.com/zimdin12/aify-dashboard && cd aify-dashboard
@@ -79,14 +80,14 @@ Commands are for bash, which is Git Bash on Windows.
    ```
 
    Its [install guide](https://github.com/zimdin12/aify-dashboard/blob/main/docs/INSTALL.md) explains a step that stops.
-6. **Run step 4 again, once, with any one client.** It renders all installed launchers again. A launcher learns the
-   registered services only then, so without this Claude and Codex sessions don't get the dashboard's tools.
-7. **Start aify-env** in the folder that contains all your workspaces, and leave it running:
+   Exit code 79 means that the dashboard is installed but the launcher it names was not updated. Fix the cause it
+   prints, then run `npm run register`.
+6. **Start aify-env** in the folder that contains all your workspaces, and leave it running:
 
    ```bash
    cd /path/to/workspaces && aify-env
    ```
-8. **Check it.** `aify-comms doctor` and `aify-env doctor` name what is missing. Then open
+7. **Check it.** `aify-comms doctor` and `aify-env doctor` name what is missing. Then open
    `http://localhost:8801` and create the first agent under **Environments**, **Spawn Session**. aify-dashboard
    is at `http://localhost:9700`; it asks for the `API_KEY` in its `.env`.
 
