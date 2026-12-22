@@ -28,6 +28,8 @@
 //                     key connect published; control: the same call with the registry pointed away is refused
 //   no-recursion      cold host, comms' installer as the entry with the key: entered once, registry unchanged by assets
 //   own-folder        on that host: a stack record, nothing of ours in npm's global folder, no temporary folder left
+//   own-commands      aify-wrapper-check calls none of the stack's own commands an unknown or stale launcher, and neither
+//                     doctor names one; control: the record names herdr-aify, which has a launcher's shape
 //   node-switch       with no node on PATH, as after a version manager's switch, aify-wrapper-check still runs
 //   second-run        the same install again runs the recorded aify-env and brings none
 //   old-npm-install   an aify-env from npm's global folder comes first on PATH: installed, exit 79, the npm step named
@@ -204,6 +206,14 @@ try {
     `exit ${entry.status}; entered ${entered}; registry ${before ?? "?"} -> ${after ?? "?"}`);
   const folders = sh(b, `test -f ~/.local/share/aify/stack.json && echo record; ls "$(npm root -g)"; ls -d /tmp/tmp.* 2>/dev/null; true`).out.trim().split("\n");
   row("own-folder", folders.join(" ") === "record corepack npm", `found: ${folders.join(" ")}`);
+  const stack = JSON.parse(must("record", sh(b, "cat ~/.local/share/aify/stack.json")).out);
+  const judged = JSON.parse(sh(b, "aify-wrapper-check --json 2>/dev/null").out);
+  const misjudged = [...judged.unknown, ...judged.stale].map((launcher) => launcher.name).filter((name) => Object.hasOwn(stack.commands, name));
+  const doctors = Object.fromEntries(["aify-comms", "aify-env"].map((tool) => [tool, sh(b, `${tool} doctor --json 2>&1`)]));
+  for (const [tool, said] of Object.entries(doctors)) save(`${tool}-doctor.txt`, said.out);
+  const naming = Object.entries(doctors).filter(([, said]) => !/"id":/.test(said.out) || /herdr-aify/.test(said.out)).map(([tool]) => tool);
+  row("own-commands", Object.hasOwn(stack.commands, "herdr-aify") && misjudged.length === 0 && naming.length === 0,
+    `misjudged by aify-wrapper-check: ${misjudged.join(", ") || "none"}; doctors naming one or giving no report: ${naming.join(", ") || "none"}`);
   const nodeless = sh(b, `export PATH="$HOME/.local/bin:/usr/bin:/bin"; command -v node || echo no-node; aify-wrapper-check --json`);
   save("node-switch.txt", nodeless.out);
   row("node-switch", nodeless.out.startsWith("no-node\n") && /"current": *\[/.test(nodeless.out), `exit ${nodeless.status}; ${nodeless.out.split("\n")[0]}`);
