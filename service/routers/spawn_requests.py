@@ -44,7 +44,7 @@ from service.api_core.claim_emptiness import spawn_request_is_empty
 from service.api_core.definition_creation import admit_creation, created_agent
 from service.api_core.handoff_restart import continue_as_into_own_id, restart_with_brief, same_id_handoff
 from service.api_core.native_fork import FORK_MODE, fork_target
-from service.api_core.definition_start import StartRefused, start_binding
+from service.api_core.definition_start import UNDEFINED, StartRefused, count_refused_start, start_binding
 from service.api_core.operator_authz import (
     operator_key_from, prove_operator, recorded_operator_actor, refuse_a_reserved_agent_id,
 )
@@ -286,14 +286,15 @@ async def create_spawn_request(req: SpawnRequestCreate, request: Request):
         try:
             defined = await start_binding(db, req.agentId)
         except StartRefused as refused:
-            raise HTTPException(409, str(refused))
+            raise HTTPException(409, count_refused_start(refused, req.agentId))
         if defined:
             raise HTTPException(409, {'code': 'ALREADY_DEFINED', 'message':
                 f'Agent "{req.agentId}" is defined in aify-env on {defined.machine_id}; '
                 f'start it, and its spawn is built from that definition'})
         if await (await db.execute("SELECT 1 FROM agents WHERE id = ?", (req.agentId,))).fetchone():
-            raise HTTPException(409, f'Agent "{req.agentId}" already exists and no host defines it; define it on its '
-                                     f'host (`aify-env agents import --write`), then start it')
+            raise HTTPException(409, count_refused_start(StartRefused(
+                UNDEFINED, f'Agent "{req.agentId}" already exists and no host defines it; define it on its '
+                           f'host (`aify-env agents import --write`), then start it'), req.agentId))
         fork = await fork_target(db, req, normalized_runtime) if native else None
         environment_id = fork['environmentId'] if fork else req.environmentId
         env_cursor = await db.execute("SELECT * FROM environments WHERE id = ?", (environment_id,))

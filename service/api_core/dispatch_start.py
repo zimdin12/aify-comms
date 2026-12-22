@@ -21,6 +21,8 @@ from service.api_core.channel_delivery import _has_live_worker_for, live_managed
 from service.api_core.definition_start import (
     CHANGED_WHILE_STARTING,
     StartRefused,
+    UNDEFINED,
+    count_refused_start,
     undefined_refusal,
     automatic_resume_handle,
     spawn_request_guard,
@@ -100,7 +102,7 @@ async def _coldstart_spawn_request_for_dispatch(
     try:
         binding = await start_binding(db, agent_id)
     except StartRefused as refused:
-        return _coldstart_refusal(warnings, str(refused))
+        return _coldstart_refusal(warnings, count_refused_start(refused, agent_id))
     # STOP IS DURABLE (D9): only an explicit start brings an operator-stopped agent back. Its host refuses
     # such a start too; asking here keeps the send from queueing a spawn that can only fail.
     if binding is not None:
@@ -136,7 +138,8 @@ async def _coldstart_spawn_request_for_dispatch(
     elif twin := await twin_refusal(db, _agent_row):
         return _coldstart_refusal(warnings, twin)
     if binding is None:
-        return _coldstart_refusal(warnings, undefined_refusal(agent_id))
+        return _coldstart_refusal(
+            warnings, count_refused_start(StartRefused(UNDEFINED, undefined_refusal(agent_id)), agent_id))
     # A LIVE WORKER IS NOT STARTED AGAIN (2026-10-27). Its host refuses a second worker beside a live one, and
     # settling that refused spawn ended the live session's row: developer's bridge stopped reporting while
     # its terminal and session stayed live. The same answer, given here, creates and ends nothing.

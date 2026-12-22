@@ -56,6 +56,7 @@ import { checkSessionHandles } from "./session-handle-check.mjs";
 import { checkService } from "./service-check.mjs";
 import { portFate } from "./port-fate.mjs";
 import { checkExternalKeys } from "./external-keys-check.mjs";
+import { checkRefusals } from "./refusals-check.mjs";
 import { installedBridgeFilesVerdict } from "./doctor-bridge-files.mjs";
 import { installedSkillsVerdict } from "./doctor-skills-check.mjs";
 // Spawn CLAIMING is its own subject and its own module -- `comms_envs` asks the same question and
@@ -468,6 +469,7 @@ await checkApiExposure({
 });
 // KEYS ISSUED TO OTHER MACHINES that restrict nothing: set with no API_KEY, or refused as malformed.
 await checkExternalKeys({ get, add });
+await checkRefusals({ get, add });
 checkNativeBridge();
 /**
  * The evidence `client-api-key` needs, gathered by MAKING THE REQUESTS.

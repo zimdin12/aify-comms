@@ -33,6 +33,7 @@ from service.api_core.operator_authz import operator_is_acting, refuse_an_unprov
 from service.api_core.channel_coldstart import _coldstart_cold_channel_members
 from service.api_core.dispatch_run_state import _finalize_dispatch_runs
 from service.api_core.dispatch_runs import _create_dispatch_runs
+from service.api_core.refusal_counts import count_unwoken
 from service.api_core.reply_expectation import _message_type_expects_reply
 from service.api_core.routing import domain_router
 from service.api_core.send_preflight import _preflight_live_send_recipients
@@ -205,6 +206,7 @@ async def send_channel_message(name: str, req: ChannelMessage, request: Request)
                 }
 
         await db.commit()
+        count_unwoken(not_started)
         # v0.4 C1/C7 — post-commit, and outside the websocket gate for the same reason as the direct
         # send. `members` was already loaded above, so the operator's membership is answered from
         # authoritative data with no extra query: this is the asymmetry the agreement table records

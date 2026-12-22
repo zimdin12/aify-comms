@@ -11,7 +11,7 @@ from fastapi import HTTPException
 from service.api_core import agent_lifecycle_requests as lifecycle
 from service.api_core import agent_state_mirror as state_mirror
 from service.api_core.report_age import legacy_receipt_age
-from service.api_core.definition_start import StartRefused, start_binding
+from service.api_core.definition_start import StartRefused, count_refused_start, start_binding
 from service.api_core.operator_authz import require_lifecycle
 from service.clock import now
 from service.lifecycle_models import LAUNCHING_ACTIONS, OPEN_SQL
@@ -61,7 +61,7 @@ async def delegate(db, agent_id, action, actor, request, *, fresh_context=False,
         try:
             await start_binding(db, agent_id)
         except StartRefused as refused:
-            raise HTTPException(409, str(refused))
+            raise HTTPException(409, count_refused_start(refused, agent_id))
     machine_id = await owner_of(db, agent_id)
     if machine_id is None:
         # AN UNDEFINED AGENT'S DELETE IS STILL A DELETE: its caller removes it here, so the key that locks a defined

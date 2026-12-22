@@ -19,8 +19,9 @@ import json
 
 from fastapi import HTTPException
 
+from service.api_core.definition_host_gate import require_claimer
 from service.api_core.definition_snapshot import (
-    PushOrder, canonical, fence_refusal, is_counter, push_order, snapshot_problems,
+    PushOrder, canonical, is_counter, push_order, snapshot_problems,
 )
 from service.api_core.operator_authz import is_operator_actor
 from service.api_core.session_mode_switch import follow_definition_to_managed
@@ -115,9 +116,7 @@ async def apply_definition_push(db, environment: dict, body: dict, now: str) -> 
     if problems:
         raise HTTPException(422, "; ".join(problems))
     machine_id = body["machineId"].strip()
-    refusal = fence_refusal(environment, body["bridgeId"], machine_id)
-    if refusal:
-        raise HTTPException(409, f"definition push refused: {refusal}")
+    require_claimer(environment, body["bridgeId"], machine_id, "definition push")
     entries = body.get("entries")
     problems = snapshot_problems(entries, body["snapshotDigest"])
     if problems:

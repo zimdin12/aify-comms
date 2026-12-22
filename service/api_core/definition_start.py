@@ -21,11 +21,27 @@ import json
 from dataclasses import dataclass
 from typing import Any, Optional
 
+from service.api_core.refusal_counts import Path, refusals
 from service.api_core.vocabulary import HARNESS_RUNTIME
 
 
 class StartRefused(Exception):
-    """A defined or withdrawn agent that may not be started now; the message says why and what to do."""
+    """An agent that may not be started now; the message says why and what to do, `reason` which cause it is."""
+
+    def __init__(self, reason: str, message: str):
+        super().__init__(message)
+        self.reason = reason
+
+
+#: The cause of `undefined_refusal` and `undefined_managed_refusal`.
+UNDEFINED = "undefined"
+
+
+def count_refused_start(refused: StartRefused, agent_id: str = "") -> str:
+    """Count a start refused over the agent's definition, and answer its sentence. The caller that refuses calls this
+    once; one that only asks does not. `agent_id` only for a registered agent."""
+    refusals.count(Path.DEFINITION, refused.reason, agent_id)
+    return str(refused)
 
 
 def undefined_refusal(agent_id: str) -> str:
@@ -66,18 +82,18 @@ def binding_for(agent_id: str, definition, agent) -> Optional[StartBinding]:
             return None
         machine = str(json.loads(agent["definition_withdrawn"] or "{}").get("machineId") or "")
         where = f" on {machine}" if machine else ""
-        raise StartRefused(f'Agent "{agent_id}" was withdrawn in aify-env{where}; define it again to start it')
+        raise StartRefused("withdrawn", f'Agent "{agent_id}" was withdrawn in aify-env{where}; define it again to start it')
     machine = definition["machine_id"]
     if definition["host_state"] != "valid":
         problems = ", ".join(json.loads(definition["host_problems"] or "[]")) or "unreadable"
-        raise StartRefused(f'Agent "{agent_id}" has an invalid definition on {machine} ({problems}); '
+        raise StartRefused("invalid", f'Agent "{agent_id}" has an invalid definition on {machine} ({problems}); '
                            f'fix it there to start it')
     if not definition["available"]:
-        raise StartRefused(f'Agent "{agent_id}" is defined on {machine}, which cannot run it: '
+        raise StartRefused("unavailable", f'Agent "{agent_id}" is defined on {machine}, which cannot run it: '
                            f'{definition["unavailable_reason"]}')
     body = json.loads(definition["body"])
     if body["mode"] == "resident":
-        raise StartRefused(f'Agent "{agent_id}" is defined in aify-env on {machine} as resident; '
+        raise StartRefused("resident", f'Agent "{agent_id}" is defined in aify-env on {machine} as resident; '
                            f'start it through its launcher on that host')
     return StartBinding(
         machine_id=machine, store_id=definition["store_id"], incarnation=int(definition["incarnation"]),
@@ -105,12 +121,14 @@ async def automatic_resume_handle(db, agent_id: str, runtime: str, agent) -> str
     return str(prior['session_handle'] or '').strip() if prior else ''
 
 
-async def start_refusal(db, agent_id: str) -> str:
-    """Why `agent_id` may not be started now, or "" when its definition allows it (D8, C6, C7)."""
+async def start_refusal(db, agent_id: str) -> Optional[StartRefused]:
+    """Why `agent_id` may not be started now, or None when its definition allows it (D8, C6, C7)."""
     try:
-        return "" if await start_binding(db, agent_id) is not None else undefined_refusal(agent_id)
+        if await start_binding(db, agent_id) is not None:
+            return None
+        return StartRefused(UNDEFINED, undefined_refusal(agent_id))
     except StartRefused as refused:
-        return str(refused)
+        return refused
 
 
 def spec_columns(binding: StartBinding) -> dict[str, Any]:
@@ -149,7 +167,7 @@ async def insert_spawn_request(db, columns: dict[str, Any], binding: Optional[St
     True when it was inserted. An undefined agent is refused (D8): every caller refuses it first, with its
     own answer, and this keeps a caller that forgets from starting one."""
     if binding is None:
-        raise StartRefused(undefined_refusal(columns["agent_id"]))
+        raise StartRefused(UNDEFINED, undefined_refusal(columns["agent_id"]))
     row = {**columns, **request_columns(binding)}
     guard, guard_params = spawn_request_guard(row["agent_id"], binding)
     names = ", ".join(row)

@@ -99,6 +99,7 @@ Neither reads ok.
 | `session-handles` | one native session handle claimed by more than one agent; reports, never refuses |
 | `api-exposure` | an unauthenticated fleet listing that also returns live gateway tokens |
 | `external-keys` | `EXTERNAL_KEYS` that restrict nothing: no `API_KEY` is set, or the entry is malformed |
+| `refusals` | never red over a count: what the service turned away since it started, per path and reason, 0 included (`refusals-check.mjs`) |
 | `client-api-key` | this host cannot authenticate against the service it points at, probed with the key it actually resolves |
 | `agent-state-publishers` | no aify-env publisher reports fresh, or one says it cannot read its own state; every status word is built from these (`agent-state-publishers-check.mjs`) |
 | `env-bridge` | no environment can claim a spawn now (it asks what `/spawn` asks: a fresh `metadata.bridgeLastSeen`), so dashboard-managed spawns cannot run |

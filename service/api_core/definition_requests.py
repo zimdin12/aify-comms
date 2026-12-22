@@ -22,7 +22,8 @@ from service.api_core.agent_sessions import _agent_tombstone
 from service.api_core.definition_guard import defined_on
 from service.api_core.vocabulary import RUNTIME_HARNESS, SPAWN_STATES
 from service.api_core.definition_schema import AGENT_FIELDS
-from service.api_core.definition_snapshot import fence_refusal, is_counter
+from service.api_core.definition_host_gate import require_claimer
+from service.api_core.definition_snapshot import is_counter
 from service.api_core.operator_authz import OperatorProof
 from service.api_core.serialization import _iso_add_seconds
 
@@ -245,9 +246,7 @@ async def claim(db, environment: Optional[dict], bridge_id: str, machine_id: str
     A claimed request that was never reported is handed out again: the host's apply is idempotent
     (C4 step 2), so a host that crashed between claim and report finishes it on its next claim.
     """
-    refusal = fence_refusal(environment, bridge_id, machine_id)
-    if refusal:
-        raise HTTPException(409, f"definition request claim refused: {refusal}")
+    require_claimer(environment, bridge_id, machine_id, "definition request claim")
     await expire_unclaimed(db, now)
     store = await (await db.execute(
         "SELECT store_id FROM definition_stores WHERE machine_id = ?", (machine_id,))).fetchone()
@@ -286,9 +285,7 @@ async def report(db, environment: Optional[dict], request_id: str, body: dict, n
     nothing, so a lost acknowledgement costs nothing; a different result for a finished request is
     refused. A `done` removal leaves the service's own consequence `pending` in the same write, so it
     is owed until it is settled, whichever report finds it (`settle_removal`)."""
-    refusal = fence_refusal(environment, body.get("bridgeId", ""), body.get("machineId", ""))
-    if refusal:
-        raise HTTPException(409, f"definition request report refused: {refusal}")
+    require_claimer(environment, body.get("bridgeId", ""), body.get("machineId", ""), "definition request report")
     problems = report_problems(body)
     if problems:
         raise HTTPException(422, "; ".join(problems))

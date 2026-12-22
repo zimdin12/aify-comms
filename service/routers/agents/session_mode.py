@@ -12,7 +12,7 @@ from fastapi import HTTPException, Request
 from service.api_core.session_mode_switch import switch_session_mode
 from service.api_core.operator_authz import prove_operator, recorded_operator_actor
 from service.api_core.definition_guard import defined_on
-from service.api_core.definition_start import undefined_managed_refusal
+from service.api_core.definition_start import UNDEFINED, StartRefused, count_refused_start, undefined_managed_refusal
 from service.api_core.definition_requests import queued_for_its_host
 from service.api_core.routing import domain_router
 
@@ -100,7 +100,8 @@ async def switch_agent_session_mode(agent_id: str, req: AgentSessionModeSwitchRe
         # (manager). Refused before anything is written, and 422 rather than 409, because no
         # `force` makes a definition exist. Managed -> resident needs none and is unchanged.
         if new_mode == "managed" and _normalize_session_mode(row["session_mode"] or "resident") != "managed":
-            raise HTTPException(422, undefined_managed_refusal(agent_id))
+            raise HTTPException(422, count_refused_start(
+                StartRefused(UNDEFINED, undefined_managed_refusal(agent_id)), agent_id))
 
         now = _now()
         result = await switch_session_mode(db, agent_id, row, new_mode, requested_by=requested_by,

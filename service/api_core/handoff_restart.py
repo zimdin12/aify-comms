@@ -11,7 +11,7 @@ import json
 
 from fastapi import HTTPException
 
-from service.api_core.definition_start import StartRefused, start_binding
+from service.api_core.definition_start import StartRefused, count_refused_start, start_binding
 from service.api_core.lifecycle_delegation import delegate
 from service.api_core.serialization import _normalize_machine_id
 
@@ -50,7 +50,7 @@ async def restart_with_brief(db, agent_id: str, *, runtime: str, brief: dict | N
     try:
         binding = await start_binding(db, agent_id)
     except StartRefused as refused:
-        raise HTTPException(409, str(refused))
+        raise HTTPException(409, count_refused_start(refused, agent_id))
     if binding is None:
         return None
     if runtime and runtime != binding.runtime:

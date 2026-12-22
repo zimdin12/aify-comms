@@ -18,6 +18,7 @@ from service.api_core.reply_expectation import (
     _message_type_expects_reply,
 )
 from service.api_core.reply_threading import _thread_reply_onto_dispatch_runs
+from service.api_core.refusal_counts import Path, count_unwoken, refusals
 from service.api_core.send_refusal import _refuse_send_to_unstartable_recipients
 from service.api_core.dispatch_hint import unresolved_new_destinations
 from service.api_core.wake_notice import REPLAY_NOTICE, held_notice, wake_failed_notice
@@ -142,6 +143,8 @@ async def send_message(req: MessageSend, request: Request):
         if not is_reply:
             unresolved = await unresolved_new_destinations(db, recipients)
             if unresolved:
+                for _ in unresolved:
+                    refusals.count(Path.SEND, "no-such-agent")
                 return await _refuse_send_to_unstartable_recipients(db, recipients, unresolved, warnings)
 
         launchable_recipients = []
@@ -287,6 +290,7 @@ async def send_message(req: MessageSend, request: Request):
                 }
 
         await db.commit()
+        count_unwoken(not_started)
         # v0.4 C1 — AFTER commit, so a phone can never buzz for a message that rolled back, and the
         # enqueue can never roll one back. Deliberately OUTSIDE the `if ws:` below: the entire point
         # of the mobile alert is to reach the operator when no dashboard is connected, so gating it

@@ -3,6 +3,7 @@ from fastapi import HTTPException, Request, Response
 
 from service.api_core.agent_state_ingest import AgentStateStore, InvalidPublication
 from service.api_core import operational_view, agent_state_mirror as state_mirror
+from service.api_core.refusal_counts import Path, refusals
 from service.api_core.routing import domain_router
 from service import clock
 
@@ -14,9 +15,12 @@ async def publish_agent_state(request: Request):
     try:
         result = await AgentStateStore().apply(await request.body(), applied_at=clock.now())
     except InvalidPublication as error:
+        refusals.count(Path.AGENT_STATE, "invalid")
         raise HTTPException(422, str(error)) from error
     if result.applied:
         return Response(status_code=204)
+    if result.reason != 'duplicate':  # the same report again, already held
+        refusals.count(Path.AGENT_STATE, result.reason)
     return {'applied': False, 'reason': result.reason}
 
 
