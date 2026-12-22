@@ -83,7 +83,9 @@ if [ -z "$KEY" ]; then
   echo "No API key: this host has none set and none was entered." >&2
   echo "  The clients being installed will connect WITHOUT a credential. If the service is running" >&2
   echo "  with API_KEY set, they will be refused." >&2
-  echo "  To set one: re-run with --with-api-key, or put API_KEY in .env and re-run." >&2
+  # Not --with-api-key: that makes a NEW key here, and a service that already has one then refuses it with 401.
+  echo "  If the service has one, put that same key in this folder's .env as API_KEY=<key>, or enter it when" >&2
+  echo "  this installer asks, and re-run." >&2
 fi
 
 printf '%s' "$KEY"

@@ -82,6 +82,10 @@ Commands are for bash, which is Git Bash on Windows.
    Its [install guide](https://github.com/zimdin12/aify-dashboard/blob/main/docs/INSTALL.md) explains a step that stops.
    Exit code 79 means that the dashboard is installed but the launcher it names was not updated. Fix the cause it
    prints, then run `npm run register`.
+
+   If you use Hermes, bootstrap ends with exit code 1 and names `check hermes`: only the client install writes the
+   dashboard into Hermes' own config. Run step 4 for hermes once more, in the aify-comms folder, then
+   `npm run bootstrap` again.
 6. **Start aify-env** in the folder that contains all your workspaces, and leave it running:
 
    ```bash

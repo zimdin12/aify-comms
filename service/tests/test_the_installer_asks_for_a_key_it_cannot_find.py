@@ -237,6 +237,14 @@ class TheInstallerActsOnWhatTheResolverSaysTests(unittest.TestCase):
             "service starts refusing every client that was just installed",
         )
 
+    def test_the_keyless_notice_does_not_advise_making_a_new_key(self):
+        # A host that only connects to a service followed that advice: the new key was in its own .env, and the
+        # service, which had another one, refused it with 401.
+        notice = [line for line in self.DECIDER.read_text(encoding="utf-8").split("No API key: this host", 1)[1].splitlines()
+                  if line.lstrip().startswith("echo")]
+        self.assertTrue(any("API_KEY=" in line for line in notice), "the notice no longer says where the service's key goes")
+        self.assertFalse([line for line in notice if "--with-api-key" in line])
+
     def test_the_generate_path_is_NOT_given_the_keyless_notice(self):
         # CONTROL. `--with-api-key` always produces a key, so printing 'no API key' there would be a
         # lie -- and a notice that fires on both paths is one an operator learns to ignore.
