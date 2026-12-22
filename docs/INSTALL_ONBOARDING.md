@@ -37,14 +37,16 @@ full guided chain or qualify a real host.
 
 This is for one PC that runs the service, the agents and the dashboard. Without aify-dashboard, leave out
 steps 2 and 5. On a PC that only runs agents, leave out step 3 and use the service host's address in step 4.
-Commands are for bash, which is Git Bash on Windows.
+All commands are for bash. On Windows that is a Git Bash window, not PowerShell, cmd or WSL.
 
 1. **Install the prerequisites:** git, Docker with Compose v2, Node.js 22 (from 22.20), 24 (from 24.11) or 26
    (from 26.13), and the coding agents you use (`claude`, `codex`, `hermes`), each started once and logged in.
+   On Windows that means Git for Windows and Docker Desktop. Start Docker Desktop, then open a new Git Bash: an old
+   window doesn't find the new programs.
    On Linux also `python3`, `make` and a C++ compiler: `sudo apt install python3 build-essential`, or
    `sudo dnf install python3 make gcc-c++`. The commands go into `~/.local/bin`. Where a login puts that folder on
    PATH only when it exists, as on Ubuntu, create it now and log in again.
-2. **Log in to GitHub.** aify-dashboard is a private repository; the other three are public. Install the GitHub
+2. **Log in to GitHub.** aify-dashboard is private. Install the GitHub
    CLI, run `gh auth login`, and let it set up Git. Go on when this prints a commit:
 
    ```bash
@@ -67,32 +69,29 @@ Commands are for bash, which is Git Bash on Windows.
    bash install.sh --client claude http://localhost:8800    # then codex, hermes
    ```
 
-   This also installs aify-env and aify-wrapper, so neither needs a clone. It asks before it uses an artifact
-   that is not approved yet. Exit code 79 means that only the printed PATH step is left. Read the client's own
-   guide first: [Claude](../install.claude.md), [Codex](../install.codex.md), [Hermes](../install.hermes.md).
-   **Use Claude and Codex agents for now.** With Hermes 1.0.8 the install works and an agent starts, but it
+   This also installs aify-env and aify-wrapper. It asks before it uses an artifact that is not approved yet. When it
+   stops, do what its last lines say and run it again. Exit code 79 means that only the printed PATH step is left: do
+   it, and go on in a new window. Read the client's own guide first: [Claude](../install.claude.md),
+   [Codex](../install.codex.md), [Hermes](../install.hermes.md). **Use Claude and Codex for now:** a Hermes 1.0.8 agent
    [can't take messages yet](../KNOWN_ISSUES.md#hermes-108-an-agent-starts-but-cannot-take-messages).
-5. **Install aify-dashboard,** in a folder beside aify-comms. It needs aify-env installed, not running, and it gives
-   its tools to the clients that step 4 installed.
+5. **Install aify-dashboard** beside aify-comms. It needs aify-env installed, not running, and gives its tools to the
+   clients from step 4.
 
    ```bash
-   git clone https://github.com/zimdin12/aify-dashboard && cd aify-dashboard
+   cd .. && git clone https://github.com/zimdin12/aify-dashboard && cd aify-dashboard
    npm run bootstrap -- --dry-run    # prints the steps, runs nothing
    npm run bootstrap
    ```
 
-   Its [install guide](https://github.com/zimdin12/aify-dashboard/blob/main/docs/INSTALL.md) explains a step that stops.
-   Exit code 79 means that the dashboard is installed but the launcher or the Hermes config it names was not updated.
-   Fix the cause it prints, then run `npm run register`.
-
-   While a Hermes is running, its config is left alone: bootstrap ends with exit code 1, names `check hermes` and says
-   that the change is pending. The next Hermes start that finds none running applies it.
-6. **Start aify-env** in the folder that contains all your workspaces, and leave it running:
+   When a step stops, fix what it prints and run the last command again. Its
+   [install guide](https://github.com/zimdin12/aify-dashboard/blob/main/docs/INSTALL.md) explains exit code 79 and a
+   change that waits for a running Hermes.
+6. **Start aify-env** in a new window, in the folder that contains all your workspaces, and leave it running:
 
    ```bash
-   cd /path/to/workspaces && aify-env
+   cd ~/projects && aify-env    # Windows, drive D: cd /d/work
    ```
-7. **Check it.** `aify-comms doctor` and `aify-env doctor` name what is missing. Then open
+7. **Check it** in a second window. `aify-comms doctor` and `aify-env doctor` name what is missing. Then open
    `http://localhost:8801` and create the first agent under **Environments**, **Spawn Session**. aify-dashboard
    is at `http://localhost:9700`; it asks for the `API_KEY` in its `.env`.
 
