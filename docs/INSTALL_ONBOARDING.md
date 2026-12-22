@@ -70,8 +70,8 @@ Commands are for bash, which is Git Bash on Windows.
    This also installs aify-env and aify-wrapper, so neither needs a clone. It asks before it uses an artifact
    that is not approved yet. Exit code 79 means that only the printed PATH step is left. Read the client's own
    guide first: [Claude](../install.claude.md), [Codex](../install.codex.md), [Hermes](../install.hermes.md).
-5. **Install aify-dashboard,** in a folder beside aify-comms. It needs aify-env installed, not running, and it adds
-   its tools to the Claude and Codex launchers that step 4 installed.
+5. **Install aify-dashboard,** in a folder beside aify-comms. It needs aify-env installed, not running, and it gives
+   its tools to the clients that step 4 installed.
 
    ```bash
    git clone https://github.com/zimdin12/aify-dashboard && cd aify-dashboard
@@ -83,9 +83,8 @@ Commands are for bash, which is Git Bash on Windows.
    Exit code 79 means that the dashboard is installed but the launcher it names was not updated. Fix the cause it
    prints, then run `npm run register`.
 
-   If you use Hermes, bootstrap ends with exit code 1 and names `check hermes`: only the client install writes the
-   dashboard into Hermes' own config. Run step 4 for hermes once more, in the aify-comms folder, then
-   `npm run bootstrap` again.
+   While a Hermes is running, its config is left alone: bootstrap ends with exit code 1, names `check hermes` and says
+   that the change is pending. The next Hermes start that finds none running applies it.
 6. **Start aify-env** in the folder that contains all your workspaces, and leave it running:
 
    ```bash
