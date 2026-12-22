@@ -4,7 +4,13 @@ import uuid
 from fastapi import HTTPException
 from service.api_core.definition_host_gate import require_claimer
 from service.lifecycle_models import AUTOMATIC_START_INTENT, LAUNCHING_ACTIONS, TERMINAL
-from service.api_core.definition_start import automatic_resume_handle, binding_for, count_refused_start, spec_columns, StartRefused
+from service.api_core.definition_start import (
+    StartRefused,
+    automatic_resume_handle,
+    binding_for,
+    count_refused_start,
+    spec_columns,
+)
 from service.api_core.capabilities import _default_console_argv, _environment_supports_terminal
 from service.api_core.workspace import _workspace_for_environment
 from service.api_core.records import _environment_record_to_dict, herdr_space_of
