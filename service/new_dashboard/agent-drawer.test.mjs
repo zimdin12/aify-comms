@@ -15,6 +15,7 @@ import test from "node:test";
 import { state, emptyInspector } from "./state.mjs";
 import { focusAfterClose, openAgentDrawer, sessionForAgent, syncInspectorToSelection } from "./agent-drawer.mjs";
 import { AGENT_PROCESSES_ID } from "./agent-processes.mjs";
+import { AGENT_REFUSALS_ID } from "./agent-refusals.mjs";
 import { AGENT_RUNS_ID } from "./agent-runs.mjs";
 import { AGENT_SHARING_ID } from "./agent-session-sharing.mjs";
 
@@ -476,6 +477,25 @@ test("AND IT ACTUALLY MAKES THE READ, not merely leaves a slot for it", async ()
     delete globalThis.document;
     if (hadFetch) globalThis.fetch = realFetch; else delete globalThis.fetch;
   }
+});
+
+test("the drawer leaves a place for what was turned away, and fills it from the service (#75)", async () => {
+  const realFetch = globalThis.fetch, asked = [], els = drawerEls();
+  globalThis.fetch = async (url) => {
+    asked.push(String(url));
+    const paths = [{ path: "wake", says: "stored without waking", total: 2, reasons: { offline: 2 }, lastAt: null }];
+    return { ok: true, status: 200, text: async () => JSON.stringify({ since: "2026-12-22T09:12:00Z", paths }) };
+  };
+  try {
+    seed({ agents: [{ id: "coder" }], inspector: {} });
+    els[AGENT_REFUSALS_ID] = { innerHTML: "" };
+    globalThis.document = { getElementById: (id) => els[id] || null };
+    openAgentDrawer("coder");
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    assert.ok(els["inspector-content"].innerHTML.includes(`id="${AGENT_REFUSALS_ID}"`));
+    assert.match(asked.join(), /\/refusals\?agentId=coder$/);
+    assert.match(els[AGENT_REFUSALS_ID].innerHTML, /stored without waking: 2/);
+  } finally { delete globalThis.document; globalThis.fetch = realFetch; }
 });
 
 test("THE DRAWER FILLS THE RUNS PANEL FROM ROWS THE PAGE ALREADY HOLDS", () => {

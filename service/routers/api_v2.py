@@ -22,6 +22,7 @@ from service.api_core.routing import domain_router
 from service.routers.usage import router as _usage_router
 from service.routers.settings import router as _settings_router
 from service.routers.contracts import router as _contracts_router
+from service.routers.refusals import router as _refusals_router
 from service.routers.stats import router as _stats_router
 from service.routers.shared import router as _shared_router
 from service.routers.analytics import router as _analytics_router
@@ -45,6 +46,7 @@ router = domain_router(tags=["api"])
 router.include_router(_usage_router)
 router.include_router(_settings_router)
 router.include_router(_contracts_router)
+router.include_router(_refusals_router)
 router.include_router(_stats_router)
 router.include_router(_shared_router)
 router.include_router(_analytics_router)

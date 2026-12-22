@@ -7,7 +7,8 @@ import json
 import re
 from fastapi import HTTPException
 from service.api_core.operator_authz import LifecycleProof, lifecycle_actor
-from service.api_core.definition_snapshot import fence_refusal, is_counter
+from service.api_core.definition_host_gate import require_claimer
+from service.api_core.definition_snapshot import is_counter
 from service.api_core import definition_requests as definitions
 from service.api_core.lifecycle_answers import explanation, tell_askers, tell_later
 from service.api_core.lifecycle_claim_capabilities import record_claim, supports_automatic_start
@@ -165,9 +166,7 @@ def _automatic_cold_start(intent, action, expected_lifetime):
 
 async def claim_lifecycle_requests(db, environment, bridge_id, machine_id, now, declared_actions=None,
                                    declared_capabilities=None):
-    why = fence_refusal(environment, bridge_id, machine_id)
-    if why:
-        raise HTTPException(409, f'lifecycle claim refused: {why}')
+    require_claimer(environment, bridge_id, machine_id, 'lifecycle claim')
     runs = host_actions(declared_actions)
     runs_automatic = supports_automatic_start(declared_capabilities)
     await record_claim(db, environment, declared_capabilities)
@@ -200,9 +199,7 @@ async def claim_lifecycle_requests(db, environment, bridge_id, machine_id, now, 
 
 
 async def report_lifecycle_result(db, environment, request_id, body, now):
-    why = fence_refusal(environment, body.get('bridgeId',''), body.get('machineId',''))
-    if why:
-        raise HTTPException(409, f'lifecycle report refused: {why}')
+    require_claimer(environment, body.get('bridgeId',''), body.get('machineId',''), 'lifecycle report')
     if body.get('status') not in TERMINAL or not isinstance(body.get('outcome'),str) or not isinstance(body.get('finishedAt'),str) or not body['finishedAt'] or 'resultLifetime' not in body or (body['resultLifetime'] is not None and not isinstance(body['resultLifetime'],str)):
         raise HTTPException(422, 'status, outcome, resultLifetime and finishedAt: explicit terminal result required')
     row = await (await db.execute('SELECT * FROM agent_lifecycle_requests WHERE id=?',(request_id,))).fetchone()

@@ -34,6 +34,7 @@ from service.api_core.compaction import (
 )
 from service.api_core.console_write import queue_console_input, require_console_caller
 from service.api_core.operator_authz import refuse_an_unproven_operator_claim
+from service.api_core.refusal_counts import Path, refusals
 from service.api_core.routing import domain_router
 from service.api_core.status_refresh import _compute_agent_status
 from service.api_core.ws import _get_ws
@@ -77,6 +78,7 @@ async def post_agent_native_compact(agent_id: str, req: AgentNativeCompactReques
         if goes_through_guard(decision, caller=caller, agent_id=agent_id):
             return await _defer(db, agent_id, terminal, native_compact_command(agent_row["runtime"]))
         if not decision.allowed:
+            refusals.count(Path.NATIVE_COMPACT, decision.refused, agent_id)
             return {"ok": False, "refused": decision.refused, "status": status, "message": decision.message}
         control_id = await queue_console_input(
             db, terminal, caller=caller, body=decision.command + "\r", purpose="native-compact",
@@ -119,6 +121,7 @@ async def _defer(db, agent_id: str, terminal, command: str) -> dict:
     request_id, created, refusal = await deferred_compaction.admit_compaction(
         db, agent_id=agent_id, terminal=terminal, command=command)
     if refusal:
+        refusals.count(Path.NATIVE_COMPACT, refusal, agent_id)
         return {"ok": False, "refused": refusal, "message": f"{_DEFER_REFUSALS[refusal]}; nothing was recorded."}
     await deferred_compaction.settle(db, agent_id)
     request = await deferred_compaction.read(db, request_id)

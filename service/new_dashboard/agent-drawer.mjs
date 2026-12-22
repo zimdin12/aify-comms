@@ -28,6 +28,7 @@ import { api } from './api-client.mjs';
 import { herdrSpaceButton, relaunchAttrs, startOffer } from './agent-click-handlers.mjs';
 import { AGENT_MODEL_ID, loadAgentModel, modelRowBeforeAnswer } from './agent-model.mjs';
 import { AGENT_PROCESSES_ID, loadAgentProcesses, processesReadFailed } from './agent-processes.mjs';
+import { AGENT_REFUSALS_ID, loadAgentRefusals } from './agent-refusals.mjs';
 import { AGENT_RUNS_ID, fillAgentRuns } from './agent-runs.mjs';
 import { AGENT_SHARING_ID, fillSessionSharing } from './agent-session-sharing.mjs';
 import { paintAgentDrawer } from './drawer-paint.mjs';
@@ -157,6 +158,10 @@ export function openAgentDrawer(agentId) {
         <div class="agent-drawer-subhead">Recent runs</div>
         <div id="${AGENT_RUNS_ID}"></div>
       </div>
+      <div class="agent-drawer-cli">
+        <div class="agent-drawer-subhead">Turned away</div>
+        <div id="${AGENT_REFUSALS_ID}"><p class="subtle">Reading the counts…</p></div>
+      </div>
       <div class="agent-drawer-actions">${actions}</div>
       <div class="agent-drawer-actions">${dangerActions}</div>
     </div>`;
@@ -178,6 +183,7 @@ export function openAgentDrawer(agentId) {
   if (!refreshing || changed || processesReadFailed(byId(AGENT_PROCESSES_ID))) loadAgentProcesses(id, { api, byId });
   // 0.9.1 3B: the model its session runs, asked of its host on the same terms; a repaint resets the row, so it asks again.
   if (!refreshing || changed) loadAgentModel(id, { api, byId, runsWith: agent.runsWith });
+  if (!refreshing || changed) loadAgentRefusals(id, { api, byId });
   fillAgentRuns(id, { byId });
   fillSessionSharing(id, { byId, agents: state.agents });
 }

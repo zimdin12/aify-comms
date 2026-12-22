@@ -2,9 +2,15 @@
 import json
 import uuid
 from fastapi import HTTPException
-from service.api_core.definition_snapshot import fence_refusal
+from service.api_core.definition_host_gate import require_claimer
 from service.lifecycle_models import AUTOMATIC_START_INTENT, LAUNCHING_ACTIONS, TERMINAL
-from service.api_core.definition_start import automatic_resume_handle, binding_for, spec_columns, StartRefused
+from service.api_core.definition_start import (
+    StartRefused,
+    automatic_resume_handle,
+    binding_for,
+    count_refused_start,
+    spec_columns,
+)
 from service.api_core.capabilities import _default_console_argv, _environment_supports_terminal
 from service.api_core.workspace import _workspace_for_environment
 from service.api_core.records import _environment_record_to_dict, herdr_space_of
@@ -38,9 +44,7 @@ async def _row(db, table, column, value):
 
 
 async def _admitted(db, environment, request_id, body, *, attachment_replay=False):
-    why = fence_refusal(environment, body.get('bridgeId'), body.get('machineId'))
-    if why:
-        raise HTTPException(409, why)
+    require_claimer(environment, body.get('bridgeId'), body.get('machineId'))
     request = await _row(db, 'agent_lifecycle_requests', 'id', request_id)
     if not request:
         raise HTTPException(404, 'no lifecycle request')
@@ -51,12 +55,13 @@ async def _admitted(db, environment, request_id, body, *, attachment_replay=Fals
     expected = (request['machine_id'], request['store_id'], request['expected_incarnation'], request['expected_revision'])
     actual = tuple(definition[k] for k in ('machine_id', 'store_id', 'incarnation', 'revision')) if definition else None
     if request['machine_id'] != body.get('machineId') or expected != actual or not store or store['store_id'] != request['store_id']:
-        raise HTTPException(409, 'lifecycle definition ownership moved')
+        raise HTTPException(409, count_refused_start(
+            StartRefused('moved', 'lifecycle definition ownership moved'), request['agent_id']))
     agent = await _row(db, 'agents', 'id', request['agent_id'])
     try:
         binding = binding_for(request['agent_id'], definition, agent)
     except StartRefused as error:
-        raise HTTPException(409, str(error)) from error
+        raise HTTPException(409, count_refused_start(error, request['agent_id'])) from error
     except (KeyError, ValueError, TypeError) as error:
         raise HTTPException(409, 'definition runtime or native prerequisites are unsupported or unreadable') from error
     return request, binding, dict(agent) if agent else {}

@@ -46,6 +46,7 @@ JsonApiRoute GET /api/v1/favicon.svg name=favicon_svg status=- response_model=- 
 JsonApiRoute GET /api/v1/messages/inbox/{agent_id} name=get_inbox status=- response_model=- tags=api deps=0 in_schema=True
 JsonApiRoute GET /api/v1/messages/recent name=recent_messages status=- response_model=- tags=api deps=0 in_schema=True
 JsonApiRoute GET /api/v1/messages/search name=search_messages status=- response_model=- tags=api deps=0 in_schema=True
+JsonApiRoute GET /api/v1/refusals name=get_refusals status=- response_model=- tags=api deps=0 in_schema=True
 JsonApiRoute GET /api/v1/sessions name=list_sessions status=- response_model=- tags=api deps=0 in_schema=True
 JsonApiRoute GET /api/v1/settings name=get_settings status=- response_model=- tags=api deps=0 in_schema=True
 JsonApiRoute GET /api/v1/settings/schema name=get_settings_schema status=- response_model=- tags=api deps=0 in_schema=True
