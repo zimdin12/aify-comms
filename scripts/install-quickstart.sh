@@ -1,18 +1,22 @@
 #!/usr/bin/env bash
 # Client-specific closing guidance. install.sh reports completion only after its last assets action.
-# One argument preserves the quick-start-only form; the installer also supplies server URL and Windows state.
+# One argument preserves the quick-start-only form; the installer also supplies the server URL. A launcher is named only
+# where it is there: a guided install once claimed a .cmd that nothing had written (#49).
 CLIENT="${1:-}"
 if [ "${2+x}" = x ]; then
   SERVER_URL="$2"
-  WINDOWS="${3:-0}"
+  where_the_launcher_is() {
+    if [ -f "$HOME/.local/bin/$CLIENT-aify" ]; then echo "  (wrapper installed at ~/.local/bin/$CLIENT-aify)"; fi
+    if [ -f "$HOME/.local/bin/$CLIENT-aify.cmd" ]; then
+      echo "  Windows shim installed at %USERPROFILE%\\.local\\bin\\$CLIENT-aify.cmd"
+      echo "  In cmd or PowerShell, open a new window first: one that is open now still has the old PATH."
+    fi
+  }
   if [ "$CLIENT" = "claude" ]; then
     echo "Restart Claude Code for changes to take effect."
     if [ -n "$SERVER_URL" ]; then
       echo "For resident-session wakeups, start Claude with: claude-aify"
-      echo "  (wrapper installed at ~/.local/bin/claude-aify)"
-      if [ "$WINDOWS" = 1 ]; then
-        echo "  Windows shim installed at %USERPROFILE%\\.local\\bin\\claude-aify.cmd"
-      fi
+      where_the_launcher_is
     else
       echo "Local-only install: resident Claude wakeups are disabled because no shared server URL was provided."
       echo "No claude-aify wrapper was installed."
@@ -20,17 +24,11 @@ if [ "${2+x}" = x ]; then
   elif [ "$CLIENT" = "codex" ]; then
     echo "Restart Codex for changes to take effect."
     echo "For live resident wakeups, start Codex with: codex-aify"
-    echo "  (wrapper installed at ~/.local/bin/codex-aify)"
-    if [ "$WINDOWS" = 1 ]; then
-      echo "  Windows shim installed at %USERPROFILE%\\.local\\bin\\codex-aify.cmd"
-    fi
+    where_the_launcher_is
   elif [ "$CLIENT" = "hermes" ]; then
     echo "Restart Hermes Agent for changes to take effect."
     echo "For resident-session wakeups, start Hermes with: hermes-aify"
-    echo "  (wrapper installed at ~/.local/bin/hermes-aify)"
-    if [ "$WINDOWS" = 1 ]; then
-      echo "  Windows shim installed at %USERPROFILE%\\.local\\bin\\hermes-aify.cmd"
-    fi
+    where_the_launcher_is
   fi
   echo ""
 fi

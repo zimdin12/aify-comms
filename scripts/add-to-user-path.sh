@@ -32,7 +32,9 @@ if [ -z "$want" ] || [ -z "$have" ] || [ "$have" != "$want" ]; then
   exit 0
 fi
 
-AIFY_SHIM_DIR="$(cygpath -w "$dir")" powershell.exe -NoProfile -ExecutionPolicy Bypass -Command '
+# READ BACK, because the launchers do not start from cmd or PowerShell without it. An install never fails for it.
+native="$(cygpath -w "$dir")"
+AIFY_SHIM_DIR="$native" powershell.exe -NoProfile -ExecutionPolicy Bypass -Command '
   $dir = $env:AIFY_SHIM_DIR; if ([string]::IsNullOrWhiteSpace($dir)) { exit 1 }
   $current = [Environment]::GetEnvironmentVariable("Path", "User")
   $parts = @()
@@ -42,4 +44,9 @@ AIFY_SHIM_DIR="$(cygpath -w "$dir")" powershell.exe -NoProfile -ExecutionPolicy 
     $updated = if ([string]::IsNullOrWhiteSpace($current)) { $dir } else { $current.TrimEnd(";") + ";" + $dir }
     [Environment]::SetEnvironmentVariable("Path", $updated, "User")
   }
-' >/dev/null 2>&1 || true
+  $now = [Environment]::GetEnvironmentVariable("Path", "User") -split ";"
+  if (-not ($now | Where-Object { $_.Trim().ToLowerInvariant() -eq $normalized })) { exit 1 }
+' >/dev/null 2>&1 || {
+  echo "[install.sh] $native could not be put on your user PATH. In PowerShell, run this once, and then open a new window:"
+  echo "  [Environment]::SetEnvironmentVariable('Path', '${native//\'/\'\'};' + [Environment]::GetEnvironmentVariable('Path', 'User'), 'User')"
+} >&2

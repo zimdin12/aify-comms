@@ -155,8 +155,8 @@ installer rewrites it.
 ## Windows
 
 - Install from Git Bash. The installer writes `.cmd` shims (`claude-aify.cmd`, `aify-comms.cmd`) to
-  `%USERPROFILE%\.local\bin` and adds that directory to your user PATH; open a new PowerShell
-  afterwards. In a window that was already open: `$env:Path += ";$env:USERPROFILE\.local\bin"`, then
+  `%USERPROFILE%\.local\bin` and adds that directory to your user PATH, or prints the command that does; open a
+  new PowerShell afterwards. In a window that was already open: `$env:Path += ";$env:USERPROFILE\.local\bin"`, then
   `aify-comms.cmd doctor`.
 - Register with forward-slash paths (`C:/path/to/project`).
 - The bridge rewrites `http://localhost` to `http://127.0.0.1`: `localhost` can resolve to IPv6

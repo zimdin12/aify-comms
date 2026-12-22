@@ -2027,6 +2027,8 @@ DOCTOR_PATH="$DOCTOR_BIN_DIR/aify-doctor"
 } > "$DOCTOR_PATH"
 chmod +x "$DOCTOR_PATH" 2>/dev/null || true
 install_windows_cmd_shim "aify-doctor" "$DOCTOR_BIN_DIR"
+# In the guided chain aify-wrapper rendered the launcher, without the .cmd that cmd and PowerShell need (aify-wrapper#74).
+if [ "$MODE" = assets-only ] && [ -f "$DOCTOR_BIN_DIR/$CLIENT-aify" ]; then install_windows_cmd_shim "$CLIENT-aify" "$DOCTOR_BIN_DIR"; fi
 if [ "$MODE" = assets-only ] && [ "$CLIENT" = claude ]; then
   node "$(path_for_node "$AIFY_BRIDGE_DIR/node_modules/aify-wrapper/lib/channel-install.mjs")" install --bridge-dir "$(path_for_node "$AIFY_BRIDGE_DIR")" --registry "$(path_for_node "$AIFY_SERVICE_REGISTRY")" --service aify-comms
 fi
@@ -2039,9 +2041,9 @@ bash "$SCRIPT_DIR/scripts/components.sh" --render 2>/dev/null || true
 echo "Verifier: aify-comms doctor    verify this install against the RUNNING system (or aify-doctor)"
 echo "          aify-comms --check   validate the MCP bridge script (starts nothing)"
 echo "  Managed agents are hosted by aify-env. Check with 'aify-env doctor'; start 'aify-env' only if none is serving this host."
-if is_git_bash_windows; then
+if [ -f "$HOME/.local/bin/aify-comms.cmd" ]; then
   echo "  Windows shim installed at %USERPROFILE%\\.local\\bin\\aify-comms.cmd"
 fi
-bash "$SCRIPT_DIR/scripts/install-quickstart.sh" "$CLIENT" "$SERVER_URL" "$(is_git_bash_windows && printf 1 || printf 0)"
+bash "$SCRIPT_DIR/scripts/install-quickstart.sh" "$CLIENT" "$SERVER_URL"
 [ "$standalone_status" -eq 0 ] || { printf '%s; doctor will report standalone skills as unverified.\n' "${standalone_notice:-Standalone skills could not be verified}" >&2; exit 78; }
 [ -z "$standalone_notice" ] || printf '%s\n' "$standalone_notice" >&2

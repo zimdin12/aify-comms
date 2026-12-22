@@ -17,7 +17,7 @@ const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", ".
 /** The pathspec stamp.sh hands `git status --porcelain --`, split into includes and excludes. */
 function stampPathspec(script) {
   const joined = script.replace(/\\\r?\n\s*/g, " ");
-  const match = /git -C "\$REPO_ROOT" status --porcelain -- (.*?) 2>\/dev\/null/.exec(joined);
+  const match = /git status --porcelain -- (.*?) 2>\/dev\/null/.exec(joined);
   assert.ok(match, "stamp.sh no longer has the status line this test reads");
   const includes = [];
   const excludes = [];
@@ -36,7 +36,7 @@ test("stamp.sh counts exactly the paths the doctor counts", () => {
 });
 
 test("control: the reader sees a path that differs", () => {
-  const drifted = `  changed="$(git -C "$REPO_ROOT" status --porcelain -- service mcp Dockerfile \\\n    ':(exclude)service/tests' 2>/dev/null)"`;
+  const drifted = `  changed="$(git status --porcelain -- service mcp Dockerfile \\\n    ':(exclude)service/tests' 2>/dev/null)"`;
   const { includes, excludes } = stampPathspec(drifted);
   assert.deepEqual(includes, ["service", "mcp", "Dockerfile"]);
   assert.deepEqual(excludes, ["service/tests"]);

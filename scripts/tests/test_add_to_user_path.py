@@ -69,6 +69,17 @@ class TheUserPathTakesOnlyThisProfilesBin(unittest.TestCase):
         self.assertEqual(len(calls), 1, "this profile's own bin must still be added")
         self.assertTrue(calls[0].lower().endswith("\\.local\\bin"), calls)
 
+    def test_a_path_that_was_not_written_is_said_with_the_command_and_fails_no_install(self):
+        """The writer reads the PATH back. It once ended in silence, and the launchers were then "not recognized" (#49)."""
+        refused = STUB.replace('"$STUB_LOG"; }', '"$STUB_LOG"; return 1; }')
+        with tempfile.TemporaryDirectory() as scratch:
+            done = subprocess.run([BASH, "-c", refused, "stub", str(HELPER), profile_bin()],
+                                  env={**os.environ, "STUB_LOG": str(Path(scratch) / "calls.txt")},
+                                  capture_output=True, text=True, encoding="utf-8", errors="replace")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertRegex(done.stderr, r"SetEnvironmentVariable\('Path', '[A-Za-z]:\\[^']*\\\.local\\bin;'")
+        self.assertEqual(self.run_helper(profile_bin())[1], "", "CONTROL: nothing is said when it was written")
+
     def test_CONTROL_the_stub_is_what_answered(self):
         """The real powershell.exe would write the real PATH; prove the stub shadows it."""
         with tempfile.TemporaryDirectory() as scratch:

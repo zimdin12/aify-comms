@@ -245,6 +245,35 @@ test('guided assets withhold both legacy key aliases even after keyEnv is gone',
   assert.equal(fs.readFileSync(registry, 'utf8'), original);
 });
 
+test('a guided Windows install leaves a launcher that cmd starts, and claims none that is not there',
+  { skip: process.platform !== 'win32' && 'cmd and its .cmd files exist only on Windows' }, t => {
+  // The chain renders the launcher with aify-wrapper, which writes no .cmd: cmd then said "not recognized" (#49).
+  const f = standaloneFlow(t, false);
+  fs.cpSync(path.join(f.source, 'mcp', 'stdio'), path.join(f.home, '.aify-comms', 'mcp', 'stdio'), { recursive: true });
+  const registry = path.join(f.home, '.aify', 'services.json'), commands = path.join(f.home, '.local', 'bin');
+  const portable = file => file.replaceAll('\\', '/');
+  fs.mkdirSync(path.dirname(registry), { recursive: true });
+  execFileSync(process.execPath, [path.join(repo, 'mcp/stdio/register-service-cli.mjs'), registry, 'http://127.0.0.1:1', path.join(repo, 'mcp/stdio')]);
+  const assets = () => {
+    const result = f.result(['--assets-only', '--skills-placed-v1'], { AIFY_SERVICE_REGISTRY: portable(registry) });
+    assert.equal(result.status, 0, result.stdout + result.stderr);
+    return result.stdout;
+  };
+  assert.doesNotMatch(assets(), /installed at .*codex-aify/, 'a launcher was claimed that nobody had written');
+
+  const render = spawnSync(bash, [portable(path.join(repo, 'mcp/stdio/node_modules/aify-wrapper/install.sh')), '--client', 'codex',
+    '--service', 'aify-comms', '--endpoint', 'http://127.0.0.1:1', '--registry', portable(registry), '--render-only', portable(commands)],
+  { encoding: 'utf8', env: { ...platformEnv, HOME: portable(f.home), USERPROFILE: portable(f.home) } });
+  assert.equal(render.status, 0, render.stdout + render.stderr);
+  assert.match(assets(), /Windows shim installed at .*codex-aify\.cmd/);
+  // As cmd finds it: by its name, through PATH.
+  const { Path, PATH, path: lower, ...env } = platformEnv;
+  const started = spawnSync('cmd.exe', ['/d', '/c', 'codex-aify --check'], { cwd: f.home, encoding: 'utf8',
+    env: { ...env, Path: [commands, path.join(f.home, 'fixture-bin'), Path ?? PATH ?? lower].join(';'), HOME: f.home, USERPROFILE: f.home } });
+  assert.equal(started.status, 0, started.stdout + started.stderr);
+  assert.match(started.stdout, /codex-aify/);
+});
+
 function checkInstalled(f, result) {
   assert.ifError(result.error);
   assert.match(fs.existsSync(f.log) ? fs.readFileSync(f.log, 'utf8') : '', /^mcp add aify-comms .*server\.js\r?$/m,
