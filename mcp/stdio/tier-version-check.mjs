@@ -26,6 +26,10 @@
 /**
  * The oldest aify-env this build of aify-comms works correctly with.
  *
+ * RAISED IN THE SAME CHANGE that starts to need something new in aify-env, whose own version must have moved by then:
+ * the installer replaces or refuses a recorded aify-env by this value (scripts/stack-record.mjs), never by its commit.
+ * `the-pinned-aify-env-is-new-enough.test.js` holds the pinned one to it.
+ *
  * RAISED ONLY WITH A REASON, and the reason belongs next to it: a bump here tells every operator to
  * upgrade, so an unjustified one is noise that gets ignored the day it matters.
  *

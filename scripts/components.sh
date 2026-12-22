@@ -50,6 +50,10 @@ if command -v npm >/dev/null 2>&1; then
   fi
 fi
 
+# With a stack record, a recorded command's package is where the record says, not in npm's global folder.
+here="${BASH_SOURCE[0]%/*}"; [ "$here" != "${BASH_SOURCE[0]}" ] || here=.
+source "$here/stack-record.sh"
+
 # `<component>|<probe>|<npm package, or comma>|<path policy>|<how to get it>`
 COMPONENTS="\
 aify-comms|aify-comms|,|cli|clone https://github.com/zimdin12/aify-comms and run ./install.sh
@@ -87,10 +91,12 @@ version_from_file() {
 
 package_version() {
   # READ, never executed. An absent or unparsable file yields "" -- see ABSENCE IS ABSENCE above.
-  local pkg="$1" file
+  local pkg="$1" probe="$2" file=""
   [ -n "$pkg" ] && [ "$pkg" != "," ] || return 0
-  [ -n "$npm_root" ] || return 0
-  file="$npm_root/$pkg/package.json"
+  has_stack_record && file="$(stack_record package "$probe" 2>/dev/null | tr -d '\r')"
+  [ -n "$file" ] && file="$(unix_path "$file")"
+  [ -n "$file" ] || [ -n "$npm_root" ] || return 0
+  [ -n "$file" ] || file="$npm_root/$pkg/package.json"
   [ -r "$file" ] || return 0
   # One field, first match, no JSON parser: this runs inside an installer that must work before any
   # dependency is present. `head -1` because a package.json can name a dependency's version too.
@@ -106,7 +112,7 @@ while IFS='|' read -r name probe pkg policy howto; do
   version=""
   if probe_available "$probe" "$policy"; then
     state="installed"
-    version="$(package_version "$pkg")"
+    version="$(package_version "$pkg" "$probe")"
   elif [ "$policy" = vendored ] && vendored="$(vendored_package_file "$pkg")" && [ -n "$vendored" ]; then
     # aify-wrapper is CONSUMED as a dependency of the bridge, so a correct install has it under
     # mcp/stdio/node_modules and nothing on PATH. Reporting it MISSING there sent operators to

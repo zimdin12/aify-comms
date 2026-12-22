@@ -23,6 +23,7 @@ def _sandbox(with_vendored: bool) -> Path:
     root = Path(tempfile.mkdtemp(prefix="components-"))
     (root / "scripts").mkdir()
     shutil.copy(SCRIPT, root / "scripts" / "components.sh")
+    shutil.copy(SCRIPT.with_name("stack-record.sh"), root / "scripts" / "stack-record.sh")
     if with_vendored:
         pkg = root / "mcp" / "stdio" / "node_modules" / "aify-wrapper"
         pkg.mkdir(parents=True)
@@ -31,7 +32,8 @@ def _sandbox(with_vendored: bool) -> Path:
 
 
 def _rows(root: Path) -> dict[str, tuple[str, str]]:
-    env = {**os.environ, "PATH": "/usr/bin:/bin"}  # no aify-* commands on PATH
+    env = {**os.environ, "PATH": "/usr/bin:/bin",  # no aify-* commands on PATH, and no stack record
+           "LOCALAPPDATA": str(root), "XDG_DATA_HOME": str(root)}
     # A RELATIVE PATH FROM `cwd`, because a Windows path handed to bash loses its separators:
     # `C:\Users\...\components.sh` reaches the shell as `C:UsersADMINI~1...` and exits 127 with
     # no rows at all, which surfaces as a KeyError on the row rather than as "the script did not

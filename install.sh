@@ -24,7 +24,7 @@ CLIENT="claude"
 SERVER_URL=""
 WITH_HOOK=false
 WITH_API_KEY=false
-MODE=""; SKILLS_PLACED=false
+MODE=""; SKILLS_PLACED=false; TAKE_OVER=false
 # Plan 5 (2026-05-25): --prebuild-dry-run exits after running the hermes
 # web_dist prebuild branch (no npm, no wrappers, no key or credential). Used by
 # service/tests/test_install_hermes_prebuild.py to verify the branch's
@@ -58,6 +58,7 @@ Examples:
                                 a non-loopback Host needs http.trustedAuthorities in ~/.aify/config.json.
                                 Old name: --delegate-spawns [url]; --no-delegate-spawns does nothing.
   Existing notification hooks refresh automatically; new legacy hooks need --standalone --with-hook.
+  --take-over-commands          a plain install moves command files it did not write to a backup folder.
   --standalone runs only this installer; plain installs use the guided chain.
   --client pi is intentionally disabled: Pi (`omp --mode rpc`) is deprecated.
   --client opencode is intentionally disabled: OpenCode is not supported.
@@ -71,10 +72,8 @@ while [ $# -gt 0 ]; do
       CLIENT="${2:-}"
       shift 2
       ;;
-    --with-hook)
-      WITH_HOOK=true
-      shift
-      ;;
+    --with-hook) WITH_HOOK=true; shift ;;
+    --take-over-commands) TAKE_OVER=true; shift ;;
     --with-api-key)  # opt-in: takes effect on the service's NEXT start. An existing key is reused.
       WITH_API_KEY=true
       shift
@@ -86,9 +85,7 @@ while [ $# -gt 0 ]; do
         *) echo "install.sh: $1 needs an http(s) URL" >&2; exit 1 ;;
       esac
       ;;
-    --no-delegate-spawns)
-      shift
-      ;;
+    --no-delegate-spawns) shift ;;
     --prebuild-dry-run)
       PREBUILD_DRY_RUN=true
       shift
@@ -122,6 +119,7 @@ case "$MODE:$SKILLS_PLACED" in
   assets-only:true|*:false) ;;
   *) echo 'install.sh: --skills-placed-v1 is only for --assets-only.' >&2; exit 64 ;;
 esac
+[ "$TAKE_OVER" = false ] || [ -z "$MODE" ] || { echo 'install.sh: --take-over-commands is only for a plain install.' >&2; exit 64; }
 [ "$MODE" != assets-only ] || unset CLAUDE_MCP_API_KEY AIFY_API_KEY  # Withhold Comms' aliases even when the registry no longer names them.
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 # Default the server URL when none was passed positionally. Without this, a
@@ -1843,7 +1841,7 @@ fi
 
 # A plain run hands off once to aify-env's chain (S2) and ends with its status, BEFORE this installer resolves, makes
 # or stores any key: the handoff refuses what it cannot carry first, then resolves the key itself. --standalone stays.
-if [ -z "$MODE" ] && [ -z "${AIFY_INSTALL_CHAIN:-}" ]; then WITH_API_KEY="$WITH_API_KEY" WITH_HOOK="$WITH_HOOK" ENV_ENDPOINT_GIVEN="$ENV_ENDPOINT_GIVEN" bash "$SCRIPT_DIR/scripts/chain-handoff.sh" "$CLIENT" "$SERVER_URL" "$SCRIPT_DIR/install.sh"; exit $?; fi
+if [ -z "$MODE" ] && [ -z "${AIFY_INSTALL_CHAIN:-}" ]; then WITH_API_KEY="$WITH_API_KEY" WITH_HOOK="$WITH_HOOK" ENV_ENDPOINT_GIVEN="$ENV_ENDPOINT_GIVEN" TAKE_OVER="$TAKE_OVER" bash "$SCRIPT_DIR/scripts/chain-handoff.sh" "$CLIENT" "$SERVER_URL" "$SCRIPT_DIR/install.sh"; exit $?; fi
 # The full path's key: settled BEFORE the first config that carries it, NOT gated on `--with-api-key` (it GENERATES one;
 # gating the carry left clients 401'ing: test_install_carries_the_key_to_the_env*). ONE SCRIPT decides "what key" (H8).
 # Skipped in the chain's modes: the chain took the key and connect published it, which the bridge reads for its endpoint.

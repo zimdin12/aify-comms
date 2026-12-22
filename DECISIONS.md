@@ -30,6 +30,16 @@ Comms still runs in Docker. It no longer exposes the generic container manager, 
 container proxy. A legacy `containers` block in `service.json` is ignored; no configuration migration
 is required. `make clean` removes containers and orphans but keeps volumes, including the database.
 
+## 2026-12-22: the installer uses the stack record when there is one
+
+A Node version switch takes npm's global commands away ([Wrapper #39](https://github.com/zimdin12/aify-wrapper/issues/39)). aify-env's install will therefore keep its own Node, packages and commands, and record them in `stack.json`. The format is aify-env's `docs/STACK-INSTALL-v1.md`.
+
+With a record, `scripts/chain-handoff.sh` runs the recorded aify-env with the recorded Node and leaves npm's global folder alone. A record it cannot use is refused, never read as none. An install that ends while another `aify-env` comes first on PATH is an error, because the old one would still run.
+
+`scripts/stack-record.mjs` is a second reader beside aify-wrapper's, because it runs before the pinned Wrapper is installed. The example records aify-env ships, `docs/stack-install-v1-examples.json`, hold both to the same verdicts. Whether a recorded aify-env is new enough is judged by what it can do and by `MINIMUM_AIFY_ENV_VERSION`, never by its commit: commits have no order without the history.
+
+Without a record, the npm route stays until an aify-env that writes one can be brought another way.
+
 ## 2026-12-22: whoever asks for a restart or removal hears how it ended
 
 A restart or removal is queued, and its host may still refuse it. The tools answered "queued" and nobody was told the rest, so a restart refused after a model pick looked like one that had worked.

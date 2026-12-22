@@ -21,6 +21,9 @@ const BASH = spawnSync("bash", ["-c", 'p="$(command -v bash)"; cygpath -w "$p" 2
 const CMD_SHIM = [path.join(path.dirname(process.execPath), "node_modules"), path.join(path.dirname(process.execPath), "..", "lib", "node_modules")]
   .map((root) => path.join(root, "npm", "node_modules", "cmd-shim")).find((dir) => fs.existsSync(path.join(dir, "package.json")));
 
+// These are hosts with no stack record, whatever the machine running the tests has. With one: a-recorded-aify-env-runs-the-chain.test.js.
+const NO_STACK = { LOCALAPPDATA: path.join(os.tmpdir(), "no-stack-here"), XDG_DATA_HOME: toBash(path.join(os.tmpdir(), "no-stack-here")) };
+
 /** The shim npm's cmd-shim writes at `to` for the bin `from`: the bytes `npm install -g` would leave on PATH. */
 function cmdShim(from, to) {
   assert.ok(CMD_SHIM, "npm's cmd-shim must be found before a genuine shim can be made");
@@ -47,6 +50,7 @@ function fakeBins(names, { env = "", aify = "", cmdShim: withCmdShim = true, pre
   fs.mkdirSync(path.join(dir, "scripts"));
   fs.mkdirSync(path.join(dir, "bin"));
   fs.copyFileSync(HANDOFF, path.join(dir, "scripts", "chain-handoff.sh"));
+  fs.copyFileSync(path.join(REPO, "scripts", "stack-record.sh"), path.join(dir, "scripts", "stack-record.sh"));
   // The key resolver beside the handoff: records that it ran (and how), prints FAKE_KEY, exits RESOLVE_EXIT.
   fs.writeFileSync(path.join(dir, "scripts", "api-key-for-install.sh"), `echo "resolved $*" >> "${toBash(log)}"; printf '%s' "\${FAKE_KEY:-}"; exit \${RESOLVE_EXIT:-0}\n`);
   const prefix = configuredPrefix ?? dir;
@@ -86,7 +90,7 @@ function handoff(bins, env = {}) {
   const PATH = `${toBash(bins.dir)}:${toBash(bins.dir)}/bin:/usr/bin:/bin`;
   const run = spawnSync(BASH, [toBash(path.join(bins.dir, "scripts", "chain-handoff.sh")), "claude", "http://comms.test:8800", "/src/install.sh"], {
     encoding: "utf8", input: "",
-    env: sealedChildEnv({ PATH, AIFY_API_KEY: "", WITH_API_KEY: undefined, WITH_HOOK: undefined, ENV_ENDPOINT_GIVEN: undefined, ...env }),
+    env: sealedChildEnv({ PATH, AIFY_API_KEY: "", WITH_API_KEY: undefined, WITH_HOOK: undefined, ENV_ENDPOINT_GIVEN: undefined, ...NO_STACK, ...env }),
   });
   const calls = fs.existsSync(bins.log) ? fs.readFileSync(bins.log, "utf8") : "";
   return { status: run.status, stderr: run.stderr, calls, lines: calls.trim().split("\n").filter(Boolean) };
@@ -346,7 +350,7 @@ test("through the installer itself, early refusals precede real key persistence;
   const bins = fakeBins(["npm", "node"], { env: "chain" });
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "handoff-persist-"));
   fs.mkdirSync(path.join(root, "scripts"));
-  for (const real of ["api-key-for-install.sh", "api-key.sh", "chain-handoff.sh"]) fs.copyFileSync(path.join(REPO, "scripts", real), path.join(root, "scripts", real));
+  for (const real of ["api-key-for-install.sh", "api-key.sh", "chain-handoff.sh", "stack-record.sh"]) fs.copyFileSync(path.join(REPO, "scripts", real), path.join(root, "scripts", real));
   fs.writeFileSync(path.join(root, "scripts", "credential-carrier.sh"), `echo carried >> "${toBash(bins.log)}"\n`);
   const envFile = path.join(root, "owned.env");
   const run = (mode, extra = {}) => {
@@ -357,7 +361,7 @@ test("through the installer itself, early refusals precede real key persistence;
         PATH: `${toBash(bins.dir)}:/usr/bin:/bin`, MODE: mode, SCRIPT_DIR: toBash(root), AIFY_ENV_FILE: toBash(envFile),
         WITH_API_KEY: "true", WITH_HOOK: "false", ENV_ENDPOINT_GIVEN: "false",
         API_KEY: undefined, AIFY_API_KEY: undefined, CLAUDE_MCP_API_KEY: undefined, AIFY_INSTALL_CHAIN: undefined,
-        CLIENT: "claude", SERVER_URL: "http://c.test:8800", EMIT_WRAPPERS_DIR: "", PREBUILD_DRY_RUN: "false", ...extra,
+        CLIENT: "claude", SERVER_URL: "http://c.test:8800", EMIT_WRAPPERS_DIR: "", PREBUILD_DRY_RUN: "false", ...NO_STACK, ...extra,
       }),
     });
     const calls = fs.existsSync(bins.log) ? fs.readFileSync(bins.log, "utf8") : "";

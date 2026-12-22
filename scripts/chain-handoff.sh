@@ -19,6 +19,12 @@
 # aify-env on PATH that npm did not install is not ours to replace: both refuse, saying what to do. Nothing falls back
 # to a pre-chain path without the operator choosing `--standalone`.
 #
+# WITH A STACK RECORD none of that applies. aify-env's own install keeps a copy of Node, the packages and the commands,
+# and writes what it did to `stack.json` (aify-env docs/STACK-INSTALL-v1.md; stack-record.mjs here reads it). Then the
+# recorded aify-env's install step runs, with the recorded Node, so a Node version switch changes nothing, and it does
+# every update itself: npm's global folder is never asked, checked or written. A record that cannot be used is refused,
+# never read as none. After the install, PATH must find the recorded `aify-env` first; if not, this fails, naming both.
+#
 # APPROVAL is the operator's: an artifact tuple the catalogue does not hold needs `--approve <digest>`, which an
 # unattended run passes as AIFY_INSTALL_APPROVE (digests separated by spaces), exactly as the refusal printed them.
 #
@@ -27,7 +33,8 @@
 # key variables, so a later registration can only name the published reference.
 #
 # Exit: the chain's status; 64 for options the chain does not carry; 78 when npm's destinations cannot be established
-# as writable or aify-env here may not be replaced; 1 when the key cannot be resolved.
+# as writable, aify-env here may not be replaced, or a stack record cannot be used or its command is not first on PATH;
+# 1 when the key cannot be resolved.
 set -uo pipefail
 
 CLIENT="${1:?client}"
@@ -45,6 +52,29 @@ if [ -n "$uncarried" ]; then
   exit 64
 fi
 
+source "$HERE/stack-record.sh"
+[ -n "$STACK_RECORD" ] || {
+  echo "LOCALAPPDATA is not set, so whether this host has a stack record is unknown; nothing was installed." >&2; exit 78; }
+
+# Sets CHAIN and CHAIN_NODE from the stack record, or refuses.
+use_recorded_env() {
+  local answer
+  answer="$(stack_record runnable aify-env)" || exit 78
+  { IFS= read -r CHAIN_NODE && IFS= read -r CHAIN; } <<< "${answer//$'\r'/}" && [ -n "$CHAIN" ] || {
+    echo "The stack record $STACK_RECORD could not be read; nothing was installed." >&2; exit 78; }
+  CHAIN_NODE="$(unix_path "$CHAIN_NODE")"
+  [ -w "$(dirname "$STACK_RECORD")" ] || {
+    echo "The stack's folder is not writable: $(dirname "$STACK_RECORD"); nothing was installed." >&2; exit 78; }
+}
+
+# Sets CHAIN from npm's global aify-env, installing it there when it is missing, or refuses.
+# (Its body is not indented: it is the whole pre-record route, which goes when aify-env itself is brought another way.)
+use_npm_env() {
+CHAIN_NODE=node
+if [ "${TAKE_OVER:-false}" = true ]; then
+  echo "install.sh: --take-over-commands needs an aify-env that keeps a stack record, and this host has none; nothing was written." >&2
+  exit 64
+fi
 root="$(npm root -g 2>/dev/null)" && [ -n "$root" ] || {
   echo "Could not ask npm for its global root, so a linked aify-env there cannot be ruled out; nothing was installed." >&2
   echo "  Check that npm runs here, or rerun with --standalone to use this installer's full path." >&2
@@ -65,8 +95,6 @@ fi
 # (Windows). A shim is judged by what it is, byte for byte, never by a string it contains: a launcher can name the
 # package's bin in a comment and exec something else. Anything else, including an unknown prefix or no cmd-shim to
 # regenerate it with, is refused before a module is chosen or anything installed.
-unix_path() { if command -v cygpath >/dev/null 2>&1; then cygpath -u "$1"; else printf '%s' "$1"; fi; }
-native_path() { if command -v cygpath >/dev/null 2>&1; then cygpath -w "$1"; else printf '%s' "$1"; fi; }
 # npm's cmd-shim run for the package's bin in a private copy of the prefix layout (the shim's text depends only on the
 # path from the prefix to the bin and on the bin's first line), and compared with the file on PATH.
 npm_shim_matches() {
@@ -140,9 +168,12 @@ if [ -z "$CHAIN" ]; then
   npm install -g --no-audit --no-fund "$SOURCE" || exit 1
   CHAIN="$(chain_module)" || { echo "aify-env was installed, but it holds no guided-install chain." >&2; exit 78; }
 fi
+}
+
+if has_stack_record; then RECORDED=true; use_recorded_env; else RECORDED=false; use_npm_env; fi
 
 # Probe the exact module that will run. The v1 capability, not a package version string, is the requirement.
-if ! env -u AIFY_API_KEY -u CLAUDE_MCP_API_KEY node "$CHAIN" --supports-skills-handoff-v1 </dev/null >/dev/null 2>&1; then
+if ! env -u AIFY_API_KEY -u CLAUDE_MCP_API_KEY "$CHAIN_NODE" "$CHAIN" --supports-skills-handoff-v1 </dev/null >/dev/null 2>&1; then
   echo 'This aify-env installer does not support skills handoff v1. No service key was resolved.' >&2
   echo '  Update aify-env at its source, or choose --standalone for client assets only.' >&2
   exit 78
@@ -152,10 +183,15 @@ KEY="$(bash "$HERE/api-key-for-install.sh" $KEY_MODE)" || exit 1
 
 args=(--connect "aify-comms=$URL" --client "$CLIENT" --installer "aify-comms=$INSTALLER")
 [ -t 0 ] || args+=(--no-prompt)
+[ "${TAKE_OVER:-false}" = true ] && args+=(--take-over-commands)
 for digest in ${AIFY_INSTALL_APPROVE:-}; do args+=(--approve "$digest"); done
 if [ -n "$KEY" ]; then
   args+=(--secret-stdin aify-comms.credentialRef)
-  printf '%s' "$KEY" | env -u AIFY_API_KEY -u CLAUDE_MCP_API_KEY node "$CHAIN" "${args[@]}"
+  printf '%s' "$KEY" | env -u AIFY_API_KEY -u CLAUDE_MCP_API_KEY "$CHAIN_NODE" "$CHAIN" "${args[@]}"
 else
-  env -u AIFY_API_KEY -u CLAUDE_MCP_API_KEY node "$CHAIN" "${args[@]}"
+  env -u AIFY_API_KEY -u CLAUDE_MCP_API_KEY "$CHAIN_NODE" "$CHAIN" "${args[@]}"
 fi
+status=$?
+# An install that ended well while PATH still finds another aify-env would hide that the old one runs.
+[ "$status" -eq 0 ] && [ "$RECORDED" = true ] && { stack_record on-path aify-env || exit 78; }
+exit "$status"
