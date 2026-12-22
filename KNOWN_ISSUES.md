@@ -353,6 +353,10 @@ grepped a resume-menu fixture got arrow keys and Enter typed into its input box.
 from the captured development-channels dialog, and ASSUMED to hold for the resume menu. Any other
 claude dialog is still left to the console.
 
+## With "Type messages into the console" on, a message does not start a stopped Claude agent
+
+Start the agent first. The setting is off by default; with it off, a message starts a stopped managed agent as usual.
+
 ## `scripts/stamp.sh` reads no checkout under a shell exporting `MSYS_NO_PATHCONV` (2026-09-26)
 
 A shell that exports `MSYS_NO_PATHCONV=1` or `MSYS2_ARG_CONV_EXCL=*` (hermes' tool shell does) hands
