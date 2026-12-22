@@ -112,9 +112,9 @@ export function registerSendTools(server, z) {
       type: z
         .enum(["info", "request", "response", "error", "review", "approval"])
         .optional()
-        .describe("Default: info, or response with inReplyTo"),
+        .describe("Default: info; response with inReplyTo"),
       priority: z.enum(["normal", "high", "urgent"]).optional().describe("Default: normal"),
-      inReplyTo: z.string().optional().describe("Post you answer; closes your part of a request"),
+      inReplyTo: z.string().optional().describe("Post you answer; closes your part"),
       queueIfBusy: z.boolean().optional().describe("Queue instead of steering"),
       mention: z.union([z.array(z.string()), z.literal('all')]).optional(),
     },

@@ -126,9 +126,9 @@ async def comms_channel_send(
     ctx: Context,
     channel: str,
     body: str,
-    type: MessageType | None = Field(default=None, description="Default: info, or response with inReplyTo"),
+    type: MessageType | None = Field(default=None, description="Default: info; response with inReplyTo"),
     priority: Priority | None = Field(default=None, description="Default: normal"),
-    inReplyTo: str | None = Field(default=None, description="Post you answer; closes your part of a request"),
+    inReplyTo: str | None = Field(default=None, description="Post you answer; closes your part"),
     queueIfBusy: bool | None = Field(default=None, description="Queue instead of steering"),
     mention: list[str] | Literal['all'] | None = None,
 ):
