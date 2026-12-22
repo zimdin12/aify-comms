@@ -35,8 +35,18 @@ if [ -f .gitmodules ]; then
     echo "Git submodules initialized"
 fi
 
-# Make scripts executable
-chmod +x scripts/*.sh 2>/dev/null || true
+# docker-compose.yml mounts these folders. Docker creates a missing one as root, and then the client install cannot
+# write its skills there. Compose reads the shell first and then .env, so this does too.
+for mount in CLAUDE_CONFIG_DIR:.claude CODEX_CONFIG_DIR:.codex HERMES_CONFIG_DIR:.hermes; do
+    name="${mount%%:*}"
+    dir="${!name:-$(sed -n "s/^[[:space:]]*${name}=//p" .env | tail -n 1 | sed 's/[[:space:]][[:space:]]*#.*//' | tr -d "\r\"'")}"
+    dir="${dir:-$HOME/${mount#*:}}"
+    case "$dir" in "~"|"~/"*) dir="$HOME${dir#"~"}" ;; esac
+    if [ ! -d "$dir" ]; then
+        mkdir -p "$dir"
+        echo "Created $dir"
+    fi
+done
 
 echo ""
 echo "Setup complete! Next steps:"

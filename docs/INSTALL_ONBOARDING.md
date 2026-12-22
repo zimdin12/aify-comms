@@ -42,7 +42,8 @@ Commands are for bash, which is Git Bash on Windows.
 1. **Install the prerequisites:** git, Docker with Compose v2, Node.js 22 (from 22.20), 24 (from 24.11) or 26
    (from 26.13), and the coding agents you use (`claude`, `codex`, `hermes`), each started once and logged in.
    On Linux also `python3`, `make` and a C++ compiler: `sudo apt install python3 build-essential`, or
-   `sudo dnf install python3 make gcc-c++`. Put `~/.local/bin` on PATH.
+   `sudo dnf install python3 make gcc-c++`. The commands go into `~/.local/bin`. Where a login puts that folder on
+   PATH only when it exists, as on Ubuntu, create it now and log in again.
 2. **Log in to GitHub.** aify-dashboard is a private repository; the other three are public. Install the GitHub
    CLI, run `gh auth login`, and let it set up Git. Go on when this prints a commit:
 
@@ -57,6 +58,9 @@ Commands are for bash, which is Git Bash on Windows.
    bash scripts/stamp.sh && docker compose up -d --build
    curl http://localhost:8800/health    # "status":"healthy"
    ```
+
+   `setup.sh` also creates `~/.claude`, `~/.codex` and `~/.hermes` where they are missing. Docker would create them
+   as root, and step 4 would end with `EACCES`. If that has happened, run `sudo chown "$USER":` on those folders.
 4. **Connect each coding agent,** from the same folder, once per client:
 
    ```bash
@@ -75,8 +79,8 @@ Commands are for bash, which is Git Bash on Windows.
    ```
 
    Its [install guide](https://github.com/zimdin12/aify-dashboard/blob/main/docs/INSTALL.md) explains a step that stops.
-6. **Run step 4 again for each client.** A launcher learns the registered services when it is installed, so
-   without this Claude and Codex sessions don't get the dashboard's tools.
+6. **Run step 4 again, once, with any one client.** It renders all installed launchers again. A launcher learns the
+   registered services only then, so without this Claude and Codex sessions don't get the dashboard's tools.
 7. **Start aify-env** in the folder that contains all your workspaces, and leave it running:
 
    ```bash

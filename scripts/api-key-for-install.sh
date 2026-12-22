@@ -80,7 +80,7 @@ esac
 # -- a loopback-only host with no key is a choice this project supports -- so this REPORTS rather
 # than refuses. What it must not do is let an operator believe a key was installed.
 if [ -z "$KEY" ]; then
-  echo "No API key: this host has none set and there was no terminal to ask at." >&2
+  echo "No API key: this host has none set and none was entered." >&2
   echo "  The clients being installed will connect WITHOUT a credential. If the service is running" >&2
   echo "  with API_KEY set, they will be refused." >&2
   echo "  To set one: re-run with --with-api-key, or put API_KEY in .env and re-run." >&2

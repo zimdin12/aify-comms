@@ -322,7 +322,7 @@ ask_for_key() {
   local key=""
   printf 'aify-comms has no API key on this host.
 ' >&3
-  printf 'Enter one to use (leave blank to run without a key): ' >&3
+  printf 'A new service has none: leave this blank. If the service already has a key, enter it: ' >&3
   # Echo off, and restored on EVERY exit path -- including an interrupt, which otherwise leaves the
   # operator with an invisible terminal.
   local saved
