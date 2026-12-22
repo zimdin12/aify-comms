@@ -2,7 +2,8 @@
 # Where this host's stack record is, and one way to ask about it. Sourced by chain-handoff.sh and components.sh.
 # The record is aify-env's (its docs/STACK-INSTALL-v1.md); stack-record.mjs, beside this file, reads it.
 #
-# STACK_RECORD is its path whether or not it exists; empty only when the home folder is unknown too. A LOCALAPPDATA or
+# STACK_RECORD is its path whether or not it exists; empty only when the home folder is unknown too. STACK_COMMANDS is
+# the folder the commands go to, empty when the home folder is unknown. A LOCALAPPDATA or
 # XDG_DATA_HOME that is not an absolute path is ignored, as aify-env's install ignores it.
 # Node runs only when a record is there, so a host without one asks nothing new.
 
@@ -19,12 +20,14 @@ case "${OSTYPE:-}" in
     esac
     STACK_RECORD="${data:+$(unix_path "$data")/aify/stack.json}" ;;
   *)
+    home="${HOME:-}"
     case "${XDG_DATA_HOME:-}" in
       /*) data="$XDG_DATA_HOME" ;;
-      *) data="${HOME:+$HOME/.local/share}" ;;
+      *) data="${home:+$home/.local/share}" ;;
     esac
     STACK_RECORD="${data:+$data/aify/stack.json}" ;;
 esac
+STACK_COMMANDS="${home:+$(unix_path "$home")/.local/bin}"
 unset home data
 # No `dirname`: components.sh also answers with an empty PATH. Whoever sources this names it with its folder.
 STACK_RECORD_READER="$(cd "${BASH_SOURCE[0]%/*}" && pwd)/stack-record.mjs"

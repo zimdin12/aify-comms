@@ -60,7 +60,7 @@ CMD ["python", "-m", "uvicorn", "service.main:app", "--host", "0.0.0.0", "--port
 FROM dependencies AS host
 COPY --chown=staging:staging sources/package-git/ /opt/aify-staging/git/
 USER root
-RUN printf '%s\n' 'staging ALL=(root) NOPASSWD: /usr/local/bin/node /home/staging/.local/lib/node_modules/aify-wrapper/lib/channel-install.mjs prepare-policy --path /etc/claude-code/managed-settings.json' > /etc/sudoers.d/e1-policy && chmod 0440 /etc/sudoers.d/e1-policy && visudo -cf /etc/sudoers.d/e1-policy
+RUN printf '%s\n' 'staging ALL=(root) NOPASSWD: /usr/local/bin/node /home/staging/.local/share/aify/packages/*/lib/node_modules/aify-wrapper/lib/channel-install.mjs prepare-policy --path /etc/claude-code/managed-settings.json' > /etc/sudoers.d/e1-policy && chmod 0440 /etc/sudoers.d/e1-policy && visudo -cf /etc/sudoers.d/e1-policy
 USER staging
 ENV NPM_CONFIG_PREFIX=/home/staging/.local
 ENV PATH=/home/staging/.local/bin:$PATH

@@ -7,7 +7,7 @@ import { CHECK_SHELL_LAUNCHERS } from '../shell-syntax.mjs';
 // The README's sources are GitHub; staging has no internet, so the documented overrides name the staged checkouts.
 const SOURCES = ['AIFY_INSTALL_ENV_SOURCE=/src/candidate/env', 'AIFY_INSTALL_WRAPPER_SOURCE=/src/candidate/wrapper',
   'AIFY_INSTALL_GIT_BASE=file:///opt/aify-staging/git/', 'NPM_CONFIG_OFFLINE=true', 'NPM_CONFIG_AUDIT=false', 'NPM_CONFIG_FUND=false'];
-const freshEnv = home => [...SOURCES, `HOME=${home}`, `NPM_CONFIG_PREFIX=${home}/.local`, 'PATH=/usr/local/bin:/usr/bin:/bin'];
+const freshEnv = home => [...SOURCES, `HOME=${home}`, 'PATH=/usr/local/bin:/usr/bin:/bin'];
 const NOT_RUN = { 'GitHub package retrieval': 'this run supplies prepared local sources',
   'Codex install and skill placement': 'Claude-only rehearsal',
   'comms#27 dashboard container half': 'no staging dashboard; checked live' };

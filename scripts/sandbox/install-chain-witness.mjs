@@ -15,7 +15,7 @@
 // nothing ran on before (review E1), so a first-invocation defect cannot hide behind prerequisites an earlier row
 // installed. The rows after an entry (key-from-store, no-key-in-argv, keyed-continuation, path-not-selection) read the
 // state that entry left on the same host, and no-early-store's host is prepared on purpose (aify-env installed, an
-// OLD key stored) before its entry runs.
+// OLD key stored) before its entry runs. So is old-npm-install's (an aify-env in npm's global folder).
 //   missing-key       no key supplied or stored: exit non-zero naming aify-comms.credentialRef; no registry, no launcher
 //   unapproved        the artifact tuple is not approved: refused naming its --approve digest; nothing connected
 //   render-after      cold host, aify-env's entry run from another directory with a RELATIVE key file (C6): acquires,
@@ -24,6 +24,10 @@
 //   key-from-store    that bridge, no key in its environment, authenticates through its production httpCall from the
 //                     key connect published; control: the same call with the registry pointed away is refused
 //   no-recursion      cold host, comms' installer as the entry with the key: entered once, registry unchanged by assets
+//   own-folder        on that host: a stack record, nothing of ours in npm's global folder, no temporary folder left
+//   node-switch       with no node on PATH, as after a version manager's switch, aify-wrapper-check still runs
+//   second-run        the same install again runs the recorded aify-env and brings none
+//   old-npm-install   an aify-env from npm's global folder comes first on PATH: installed, exit 79, the npm step named
 //   no-key-in-argv    that run's claude children (argv and environment) never carry the key value (C1); controls: the
 //                     instrument finds the key where it is, and finds the registration it inspects
 //   keyed-continuation  that host's bridge then authenticates through httpCall from the published key alone
@@ -92,7 +96,7 @@ function cleanup() {
 }
 
 /** A fresh installer host on the run's network, holding the three sources and the key file. */
-function host(label) {
+function host(label, { commandsOnPath = true } = {}) {
   const name = `s2w-${RUN}-${label}`;
   must("start host", docker(["run", "-d", "--name", name, "--network", `s2w-${RUN}`, IMAGE, "sleep", "infinity"]));
   own("container", name);
@@ -103,6 +107,7 @@ function host(label) {
     must(`extract ${dir}`, sh(name, `mkdir -p /src/${dir} && tar -xf /tmp/${dir}.tar -C /src/${dir}`));
   }
   must("key file", sh(name, "umask 077; cat > /tmp/key", { input: KEY }));
+  if (commandsOnPath) must("commands on PATH", sh(name, `echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.profile`));
   return name;
 }
 
@@ -156,7 +161,7 @@ try {
   const c = host("c");
   const full = sh(c, `cd /tmp && ${ENV_ENTRY} --secret aify-comms.credentialRef=key --approve ${digest} 2>&1`);
   save("render-after.txt", full.out);
-  const check = sh(c, "node \"$(npm root -g)/aify-wrapper/bin/aify-wrapper-check.mjs\" --json");
+  const check = sh(c, "aify-wrapper-check --json");
   save("render-after-check.json", check.out);
   let current = false;
   try { const j = JSON.parse(check.out); current = j.current?.length > 0 && !j.stale?.length && !j.unknown?.length; } catch { /* stays false */ }
@@ -169,13 +174,20 @@ try {
   // Cold keyed positive through comms' own installer.
   const b = host("b");
   stubs(b, ["claude", "codex"]);
-  must("aify-env deps", sh(b, "cd /src/aify-env && npm install --no-audit --no-fund >/dev/null 2>&1"));
   const entry = sh(b, `cd /src/aify-comms && AIFY_API_KEY=$(cat /tmp/key) AIFY_INSTALL_APPROVE=${digest} ${COMMS_ENTRY}`);
   save("no-recursion.txt", entry.out);
   const entered = (entry.out.match(/chain: entered/g) ?? []).length;
   const before = /registry before assets: ([0-9a-f]{64})/.exec(entry.out)?.[1], after = /registry after assets: ([0-9a-f]{64})/.exec(entry.out)?.[1];
   row("no-recursion", entry.status === 0 && entered === 1 && before && before === after,
     `exit ${entry.status}; entered ${entered}; registry ${before ?? "?"} -> ${after ?? "?"}`);
+  const folders = sh(b, `test -f ~/.local/share/aify/stack.json && echo record; ls "$(npm root -g)"; ls -d /tmp/tmp.* 2>/dev/null; true`).out.trim().split("\n");
+  row("own-folder", folders.join(" ") === "record corepack npm", `found: ${folders.join(" ")}`);
+  const nodeless = sh(b, `export PATH="$HOME/.local/bin:/usr/bin:/bin"; command -v node || echo no-node; aify-wrapper-check --json`);
+  save("node-switch.txt", nodeless.out);
+  row("node-switch", nodeless.out.startsWith("no-node\n") && /"current": *\[/.test(nodeless.out), `exit ${nodeless.status}; ${nodeless.out.split("\n")[0]}`);
+  const again = sh(b, `cd /src/aify-comms && AIFY_API_KEY=$(cat /tmp/key) AIFY_INSTALL_APPROVE=${digest} ${COMMS_ENTRY}`);
+  save("second-run.txt", again.out);
+  row("second-run", /Bringing aify-env/.test(entry.out) && !/Bringing aify-env/.test(again.out) && again.status === 0, `exit ${again.status}; first run brought it ${/Bringing aify-env/.test(entry.out)}, second ${/Bringing aify-env/.test(again.out)}`);
   const children = sh(b, "cat /tmp/claude.log /tmp/claude.env 2>/dev/null").out;
   save("no-key-in-argv.txt", children);
   const instrument = sh(b, `grep -c ${KEY} /tmp/key`).out.trim() === "1";
@@ -195,13 +207,20 @@ try {
 
   // A credential already stored under the default reference survives a refused plain install (C2).
   const e = host("e");
-  must("aify-env on e", sh(e, "cd /src/aify-env && npm install --no-audit --no-fund >/dev/null 2>&1 && npm install -g --no-audit --no-fund /src/aify-env >/dev/null 2>&1"));
+  must("aify-env on e", sh(e, "AIFY_INSTALL_WRAPPER_SOURCE=/src/aify-wrapper node /src/aify-env/bin/aify-env-install.mjs --packages-only"));
   const ref = must("old key stored", sh(e, "aify-env credential set --service aify-comms --stdin", { input: OLD })).out.trim().split("\n").pop();
   const refused = sh(e, `cd /src/aify-comms && AIFY_API_KEY=$(cat /tmp/key) ${COMMS_ENTRY}`);
   save("no-early-store.txt", refused.out);
   const now = sh(e, `cat ~/.aify/credentials/${ref}`).out.replace(/\n$/, ""); // the store writes the value and one newline
   row("no-early-store", refused.status !== 0 && /--approve [0-9a-f]{64}/.test(refused.out) && now === OLD,
     `exit ${refused.status}; stored key under ${ref}: ${now === OLD ? "still OLD" : now === KEY ? "REPLACED by the new key" : "unreadable or other"}`);
+
+  const o = host("old", { commandsOnPath: false });
+  stubs(o, ["claude"]);
+  must("npm's aify-env", sh(o, "npm install -g --install-links --no-audit --no-fund /src/aify-env >/dev/null 2>&1 && command -v aify-env"));
+  const upgraded = sh(o, `cd /src/aify-comms && AIFY_API_KEY=$(cat /tmp/key) AIFY_INSTALL_APPROVE=${digest} ${COMMS_ENTRY}`);
+  save("old-npm-install.txt", upgraded.out);
+  row("old-npm-install", upgraded.status === 79 && /npm uninstall -g aify-env aify-wrapper/.test(upgraded.out) && exists(o, "~/.local/share/aify/stack.json"), `exit ${upgraded.status}`);
   ok = results.every((r) => r.ok);
 } catch (error) {
   log(`ERROR: ${error.message}`);

@@ -114,19 +114,22 @@ logged-in agent doing work, and hermes on Linux.
    `C:/...` paths for native Node/Python/PowerShell when MSYS argument conversion is disabled.
    Convert a native path with `cygpath -u` before inserting it into Bash's colon-delimited PATH.
    Check `node --version` there. The separate aify-dashboard package requires Node 24.15 or later
-   where it is built or run; Env's Node 20 minimum does not check that requirement. Read `npm prefix -g`
-   with the same npm the installer will use. Put npm's global bin directory on PATH before installing:
-   `<prefix>/bin` on Linux, WSL and macOS, or `<prefix>` on native Windows. The selected npm must
-   agree with the `aify-env` and Wrapper commands already on PATH. A writable prefix alone does not
-   make its commands reachable or make a different install safe to replace.
+   where it is built or run; Env does not check that requirement.
 
-   None of the npm checks apply on a host with a stack record, `stack.json` in `%LOCALAPPDATA%\aify` on
-   Windows or `${XDG_DATA_HOME:-$HOME/.local/share}/aify` elsewhere. An aify-env that keeps one has its own
-   copy of Node and its own commands in `~/.local/bin`, so a Node version switch does not take them away. The
-   guided install then runs that aify-env with that Node. It refuses a record it cannot use. Exit code 79 means that
-   everything is installed and connected, and only the printed PATH step is left: do not start over. On a new
-   Linux account a new terminal is often enough. `--take-over-commands` lets the
-   install move a command file it did not write to a backup folder.
+   The guided install brings the stack's own copy of Node, its packages and its commands in `~/.local/bin`, so a Node
+   version switch does not take them away. It never writes to npm's global folder. What it installed is in
+   `stack.json`, in `%LOCALAPPDATA%\aify` on Windows or `${XDG_DATA_HOME:-$HOME/.local/share}/aify` elsewhere. Put
+   `~/.local/bin` on PATH before installing.
+   - **First install, or an aify-env that is too old or has files missing:** the installer brings the aify-env it is
+     pinned to through a temporary folder and runs that. The first time this needs `node` and `npm` on PATH, with Node
+     22.20 or later within 22. Later it uses the stack's own Node.
+   - **A linked checkout** of aify-env is never replaced. The installer stops and names the checkout to update.
+   - **An older aify-env in npm's global folder** stays where it is. When PATH still finds it first, the install ends
+     with exit code 79 and names the `npm uninstall -g` step.
+   - **Exit code 79** means that everything is installed and connected, and only the printed PATH step is left: do not
+     start over. On a new Linux account a new terminal is often enough.
+   - `--take-over-commands` lets the install move a command file it did not write to a backup folder.
+   - A `stack.json` that cannot be used is refused. aify-env's own `./install.sh` repairs it.
 2. Run `bash scripts/install-state.sh --json` from the comms checkout. It reads endpoint, hooks,
    credential presence and app locations, and makes bounded service health queries. It never
    installs anything or starts a daemon. It may call `hermes config path` through the existing

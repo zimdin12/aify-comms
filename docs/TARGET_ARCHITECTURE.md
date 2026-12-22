@@ -30,7 +30,8 @@ that runs agents installs aify-env and the launchers, and carries no copy of the
 
 aify-env's installer (`./install.sh` in its repo) asks for a service credential the host is missing,
 which a bare `npm install -g` cannot notice: a host installed without one advertises, is refused with
-401, and reports healthy throughout.
+401, and reports healthy throughout. The installers never write to npm's global folder: aify-env's install keeps the
+stack's own Node, packages and commands ([format](https://github.com/zimdin12/aify-env/blob/main/docs/STACK-INSTALL-v1.md)).
 
 **The git form, not the bare name.** Neither package is published to npm, so `npm install -g aify-env`
 returns a 404. The `github:zimdin12/aify-env` and `github:zimdin12/aify-wrapper` forms are the ones that
