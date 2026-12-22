@@ -7,13 +7,24 @@
 # that. Run it BEFORE `docker compose up -d --build` (redeploy.sh does so).
 #
 # Safe to run outside a git checkout: falls back to "unknown" (or the env
-# GIT_SHA / GIT_BRANCH overrides). Never fails the build.
+# GIT_SHA / GIT_BRANCH overrides). INSIDE one, it fails when git names no commit
+# and leaves the stamp alone: the build would run as "unknown", or as clean, and
+# nothing would say so (#109).
 
 set -u
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 OUT="$REPO_ROOT/service/_build_stamp.json"
+
+# From inside, never `git -C <path>`: a shell with MSYS_NO_PATHCONV hands Windows programs `/c/...`, which they cannot read.
+cd "$REPO_ROOT" || exit 1
+checkout=false
+if [ -e .git ]; then
+  git rev-parse --verify HEAD >/dev/null || {
+    echo "stamp.sh: git names no commit in $REPO_ROOT (its own words are above); nothing was stamped." >&2; exit 1; }
+  checkout=true
+fi
 
 sha="unknown"
 short="unknown"
@@ -44,15 +55,15 @@ if [ -n "${GIT_SHA:-}" ]; then
   sha="$GIT_SHA"
   short="${GIT_SHA:0:7}"
   sha_from_env="true"
-elif command -v git >/dev/null 2>&1 && git -C "$REPO_ROOT" rev-parse --git-dir >/dev/null 2>&1; then
-  sha="$(git -C "$REPO_ROOT" rev-parse HEAD 2>/dev/null || echo unknown)"
-  short="$(git -C "$REPO_ROOT" rev-parse --short HEAD 2>/dev/null || echo unknown)"
+elif $checkout; then
+  sha="$(git rev-parse HEAD)"
+  short="$(git rev-parse --short HEAD)"
 fi
 
 if [ -n "${GIT_BRANCH:-}" ]; then
   branch="$GIT_BRANCH"
-elif command -v git >/dev/null 2>&1 && git -C "$REPO_ROOT" rev-parse --git-dir >/dev/null 2>&1; then
-  branch="$(git -C "$REPO_ROOT" rev-parse --abbrev-ref HEAD 2>/dev/null || echo unknown)"
+elif $checkout; then
+  branch="$(git rev-parse --abbrev-ref HEAD)"
 fi
 
 # DIRTY: uncommitted changes to code the image runs or serves (the same paths `aify-comms doctor`'s
@@ -60,8 +71,8 @@ fi
 # doctor say "serving HEAD" while the running code differed (v0.7 scan B19). Asked of the checkout
 # whenever there is one, a supplied GIT_SHA included; a tree with no git reports false.
 dirty="false"
-if command -v git >/dev/null 2>&1 && git -C "$REPO_ROOT" rev-parse --git-dir >/dev/null 2>&1; then
-  changed="$(git -C "$REPO_ROOT" status --porcelain -- service mcp config Dockerfile \
+if $checkout; then
+  changed="$(git status --porcelain -- service mcp config Dockerfile \
     ':(exclude)service/tests' ':(exclude)service/**/*.test.mjs' 2>/dev/null)"
   if [ -n "$changed" ]; then
     dirty="true"
@@ -91,7 +102,7 @@ echo "stamp.sh: wrote $OUT (version=$version sha=$short branch=$branch dirty=$di
 SPEC_OUT="$REPO_ROOT/service/_service_spec.json"
 rm -f "$SPEC_OUT"
 if printf '%s' "$sha" | grep -Eq '^[0-9a-f]{40}$' && command -v node >/dev/null 2>&1; then
-  node "$REPO_ROOT/mcp/stdio/service-spec-cli.mjs" "$REPO_ROOT" "$sha" "$version" "$SPEC_OUT" \
+  node mcp/stdio/service-spec-cli.mjs . "$sha" "$version" service/_service_spec.json \
     || echo "stamp.sh: no service spec written; /.well-known/aify-service will answer 503" >&2
 else
   echo "stamp.sh: no service spec (no 40-hex sha or no node); /.well-known/aify-service will answer 503" >&2

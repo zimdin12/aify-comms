@@ -371,16 +371,6 @@ claude dialog is still left to the console.
 
 Start the agent first. The setting is off by default; with it off, a message starts a stopped managed agent as usual.
 
-## `scripts/stamp.sh` reads no checkout under a shell exporting `MSYS_NO_PATHCONV` (2026-09-26)
-
-A shell that exports `MSYS_NO_PATHCONV=1` or `MSYS2_ARG_CONV_EXCL=*` (hermes' tool shell does) hands
-native git a `/c/...` path it cannot use. With `GIT_SHA` unset, the stamp records sha `unknown`, so the
-doctor's `service` row cannot match the build to a commit. With `GIT_SHA` set, the sha is that value
-and `sha_from_env` is true (the doctor reports it as an override), but dirty is still recorded as
-`false` whatever the tree holds, a falsely clean build. Either way, stamp and build from an ordinary
-shell.
-Running git from `cd "$REPO_ROOT"` instead of `git -C` would remove the dependence.
-
 ## Per-agent usage consumption has no collector
 
 Since 0.7.4 the service reads both quota pools itself (`service/usage_openai.py`,
