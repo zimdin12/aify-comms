@@ -101,8 +101,7 @@ bring_env() {
   trap 'rm -rf "${FRESH:?}"' EXIT
   echo "Bringing aify-env ($source) into a temporary folder to run its install..." >&2
   # --install-links: npm only links a folder it is given, and the copy that is deleted below must never be a link.
-  # --omit=optional: the install step needs none of them, and it installs and checks them all in the real folder.
-  without_keys "${npm[@]}" install -g --prefix "$(native_path "$FRESH")" --install-links --omit=optional --no-audit --no-fund "$source" || {
+  without_keys "${npm[@]}" install -g --prefix "$(native_path "$FRESH")" --install-links --no-audit --no-fund "$source" || {
     echo "aify-env could not be brought from $source; nothing was installed. npm's own message is above." >&2; exit 78; }
   CHAIN="$(node "$(native_path "$STACK_RECORD_READER")" fresh "$(native_path "$CHAIN_NODE")" "$(native_path "$FRESH")" "$source")" || exit 78
   CHAIN="${CHAIN//$'\r'/}"

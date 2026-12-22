@@ -7,6 +7,9 @@ ARG CODEX_VERSION
 ARG CLAUDE_VERSION
 COPY --from=node-runtime /usr/local/bin/node /usr/local/bin/node
 COPY --from=node-runtime /usr/local/lib/node_modules /usr/local/lib/node_modules
+# aify-env's node-pty is built during the install. Without internet its build reads Node's headers from here.
+COPY --from=node-runtime /usr/local/include/node /usr/local/include/node
+ENV npm_config_nodedir=/usr/local
 RUN ln -s ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm && \
     ln -s ../lib/node_modules/npm/bin/npx-cli.js /usr/local/bin/npx && \
     apt-get update && apt-get install -y --no-install-recommends \
@@ -41,6 +44,9 @@ RUN for phase in baseline candidate; do \
         (cd "/src/$phase/dashboard" && npm ci --ignore-scripts --no-audit --no-fund) || exit; \
       fi; \
     done
+# `npm ci` above caches the packages but not npm's lists of their versions, which a fresh install of aify-env reads.
+RUN npm install --global --prefix /tmp/fill --install-links --no-audit --no-fund /src/candidate/env && \
+    test -d /tmp/fill/lib/node_modules/aify-env/node_modules/node-pty && rm -rf /tmp/fill
 RUN useradd --create-home --home-dir /home/staging --shell /bin/bash staging && \
     mkdir -p /data /work && chown -R staging:staging /src /data /work /opt/npm-cache
 ENV HOME=/home/staging
