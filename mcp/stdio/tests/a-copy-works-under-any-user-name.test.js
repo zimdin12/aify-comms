@@ -18,18 +18,21 @@ const REPO = path.join(STDIO, "..", "..");
 const root = fs.mkdtempSync(path.join(os.tmpdir(), "copy-names-"));
 after(() => fs.rmSync(root, { recursive: true, force: true }));
 
-for (const name of ["user", "jõgi stäck", "Дмитрий"]) {
+// In a child: the failure is the process ending, which no assertion in it could report.
+const prepare = (home, times = 1) => spawnSync(process.execPath, ["--input-type=module", "-e",
+  `const { prepareManagedCodexHome } = await import(${JSON.stringify(pathToFileURL(path.join(STDIO, "runtimes.js")).href)});
+   let made; for (let i = 0; i < ${times}; i += 1) made = prepareManagedCodexHome({ workspace: "/w" });
+   console.log(JSON.stringify(made));`],
+  { encoding: "utf8", timeout: 60_000, env: sealedChildEnv({ HOME: home, USERPROFILE: home, CODEX_HOME: undefined }) });
+
+for (const name of ["user", "õlu stäck", "проба ящик"]) {
   test(`a managed Codex home gets the user's skills under a home named ${name}`, () => {
     const home = path.join(root, name);
     const skill = path.join(home, ".codex", "skills", "aify-comms");
     fs.mkdirSync(path.join(skill, "references"), { recursive: true });
     fs.writeFileSync(path.join(skill, "SKILL.md"), "the user's own copy");
     fs.writeFileSync(path.join(skill, "references", "deep.md"), "deep");
-    // In a child: the failure is the process ending, which no assertion in it could report.
-    const run = spawnSync(process.execPath, ["--input-type=module", "-e",
-      `const { prepareManagedCodexHome } = await import(${JSON.stringify(pathToFileURL(path.join(STDIO, "runtimes.js")).href)});
-       console.log(JSON.stringify(prepareManagedCodexHome({ workspace: "/w" })));`],
-      { encoding: "utf8", timeout: 60_000, env: sealedChildEnv({ HOME: home, USERPROFILE: home, CODEX_HOME: undefined }) });
+    const run = prepare(home);
     assert.equal(run.status, 0, `the process ended with ${run.status}: ${run.stderr}`);
     const managed = JSON.parse(run.stdout);
     assert.ok(managed.startsWith(home), managed);
@@ -40,7 +43,26 @@ for (const name of ["user", "jõgi stäck", "Дмитрий"]) {
 }
 
 test("nothing was written beside the homes under a garbled name", () => {
-  assert.deepEqual(fs.readdirSync(root).sort(), ["user", "jõgi stäck", "Дмитрий"].sort());
+  assert.deepEqual(fs.readdirSync(root).sort(), ["user", "õlu stäck", "проба ящик"].sort());
+});
+
+test("a dead link costs only itself, is named once, and does not cost the user their own copy of the skill", () => {
+  const home = path.join(root, "links");
+  const skill = path.join(home, ".codex", "skills", "aify-comms");
+  const elsewhere = path.join(home, "elsewhere");
+  for (const folder of [skill, elsewhere]) fs.mkdirSync(folder, { recursive: true });
+  fs.writeFileSync(path.join(skill, "SKILL.md"), "the user's own copy");
+  fs.writeFileSync(path.join(elsewhere, "live.md"), "live");
+  // Junctions, which Windows allows without a privilege; elsewhere the type is ignored. The dead one sorts first.
+  fs.symlinkSync(path.join(home, "moved-away"), path.join(skill, "a-dead"), "junction");
+  fs.symlinkSync(elsewhere, path.join(skill, "b-live"), "junction");
+  const run = prepare(home, 2);
+  assert.equal(run.status, 0, run.stderr);
+  const copied = path.join(home, ".local", "state", "aify-comms", "managed-codex-home", "skills", "aify-comms");
+  assert.deepEqual(fs.readdirSync(copied).sort(), ["SKILL.md", "b-live"]);
+  assert.equal(fs.readFileSync(path.join(copied, "SKILL.md"), "utf8"), "the user's own copy");
+  assert.equal(fs.readFileSync(path.join(copied, "b-live", "live.md"), "utf8"), "live");
+  assert.equal(run.stderr.split(path.join(skill, "a-dead")).length - 1, 1, `named once in two runs: ${run.stderr}`);
 });
 
 test("copyTree throws when it cannot copy, so its caller can say so", () => {

@@ -159,11 +159,17 @@ export function importCodexThreadRollout({ threadId, targetHome, sourceHome = ""
   return { imported: false, sourceHome: "", rollouts: [], shellSnapshots: [] };
 }
 
+//: Dead links already named to the operator: a managed home is prepared again on every run.
+const namedDeadLinks = new Set();
+
 function copyDirectoryFreshIfExists(source, target) {
   try {
     if (!fs.existsSync(source)) return false;
     fs.rmSync(target, { recursive: true, force: true });
-    copyTree(source, target);
+    for (const link of copyTree(source, target)) {
+      if (!namedDeadLinks.has(link)) console.error(`[aify] left out of the managed Codex skills: ${link} links to something that is gone`);
+      namedDeadLinks.add(link);
+    }
     return true;
   } catch {
     return false;
