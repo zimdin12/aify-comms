@@ -31,14 +31,15 @@ const args = process.argv.slice(2);
 const probe = args.length === 1 && args[0].startsWith("--supports-");
 fs.appendFileSync(process.env.STEP_LOG, JSON.stringify({ node: process.execPath, args, stdin: probe ? "" : fs.readFileSync(0, "utf8"),
   keys: [process.env.AIFY_API_KEY, process.env.CLAUDE_MCP_API_KEY].filter(Boolean) }) + "\\n");
+if (!probe && process.env.STEP_EXIT) console.error("another install is running");
 process.exitCode = probe ? Number(process.env.PROBE_EXIT || 0) : Number(process.env.STEP_EXIT || 0);
 `;
 
 /** A host whose stack was installed: `edit` changes the record before it is written. */
-function host({ edit = (record) => record, version = MINIMUM_AIFY_ENV_VERSION, linked = false } = {}) {
+function host({ edit = (record) => record, version = MINIMUM_AIFY_ENV_VERSION, linked = false, usualFolder = false } = {}) {
   const home = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "recorded stack ")));
   homes.push(home);
-  const data = path.join(home, "data");
+  const data = usualFolder ? path.join(home, ...(WINDOWS ? ["AppData", "Local"] : [".local", "share"])) : path.join(home, "data");
   const root = path.join(data, "aify");
   const commandsDir = path.join(home, ".local", "bin");
   const nvm = path.join(home, "nvm", "v99");
@@ -76,9 +77,9 @@ function host({ edit = (record) => record, version = MINIMUM_AIFY_ENV_VERSION, l
 const lines = (file) => (fs.existsSync(file) ? fs.readFileSync(file, "utf8").trim().split("\n").filter(Boolean) : []);
 function run(on, scriptName, args, { folders = [on.commandsDir, on.nvm], env = {} } = {}) {
   const out = spawnSync(BASH, [slashes(path.join(on.home, "repo", "scripts", scriptName)), ...args], {
-    encoding: "utf8", input: "", timeout: 120_000,
+    encoding: "utf8", input: "", timeout: 120_000, cwd: on.home,
     env: sealedChildEnv({
-      PATH: [...folders.map(posix), "/usr/bin", "/bin"].join(":"), HOME: posix(on.home), LOCALAPPDATA: on.data, XDG_DATA_HOME: posix(on.data),
+      PATH: [...folders.map(posix), "/usr/bin", "/bin"].join(":"), HOME: posix(on.home), USERPROFILE: on.home, LOCALAPPDATA: on.data, XDG_DATA_HOME: posix(on.data),
       AIFY_API_KEY: "inherited", CLAUDE_MCP_API_KEY: "inherited", STEP_LOG: on.stepLog,
       WITH_API_KEY: undefined, WITH_HOOK: undefined, ENV_ENDPOINT_GIVEN: undefined, TAKE_OVER: undefined, AIFY_INSTALL_APPROVE: undefined, ...env,
     }),
@@ -109,12 +110,30 @@ test("the recorded install step runs with the recorded Node, the key on stdin, a
   assert.deepEqual(out.npm, [], "npm's global folder was asked or written");
 });
 
+test("a LOCALAPPDATA or XDG_DATA_HOME that is not an absolute path, or is not set, means the usual folder in the home", () => {
+  for (const value of ["decoy", undefined, ""]) {
+    const on = host({ usualFolder: true });
+    // Beside the folder the script starts in: a relative value taken as it is would find this and refuse.
+    fs.mkdirSync(path.join(on.home, "decoy", "aify"), { recursive: true });
+    fs.writeFileSync(path.join(on.home, "decoy", "aify", "stack.json"), "{");
+    const out = handoff(on, { env: { LOCALAPPDATA: value, XDG_DATA_HOME: value } });
+    assert.equal(out.status, 0, `${value}: ${out.stderr}`);
+    assert.deepEqual([out.steps.length, out.npm], [2, []], `${value}: the record in the usual folder was not used`);
+  }
+});
+
 test("the install step's own failure is the answer", () => {
   // PATH is wrong here too, so a check that ran anyway would answer 78 and hide the real failure.
   const on = host();
   const out = handoff(on, { folders: [on.nvm], env: { STEP_EXIT: "70" } });
   assert.equal(out.status, 70, out.stderr);
-  assert.doesNotMatch(out.stderr, /one check failed/);
+  assert.match(out.stderr, /another install is running/, "its own words must reach the user");
+  assert.doesNotMatch(out.stderr, /one check failed|One step is left/);
+  // The step already said that only PATH is left: its 79 is passed on, and nothing is said twice.
+  const same = host();
+  const onlyPath = handoff(same, { folders: [same.nvm], env: { STEP_EXIT: "79" } });
+  assert.equal(onlyPath.status, 79, onlyPath.stderr);
+  assert.doesNotMatch(onlyPath.stderr, /One step is left/);
 });
 
 test("--take-over-commands is passed on with a record and refused without one", () => {
@@ -122,6 +141,12 @@ test("--take-over-commands is passed on with a record and refused without one", 
   const out = handoff(on, { env: { TAKE_OVER: "true" } });
   assert.equal(out.status, 0, out.stderr);
   assert.ok(out.steps[1].args.includes("--take-over-commands"));
+  const changed = host();
+  fs.appendFileSync(path.join(changed.commandsDir, "aify-env"), "# edited\n");
+  const past = handoff(changed, { env: { TAKE_OVER: "true" } });
+  assert.equal(past.steps.length, 2, `a changed command stopped it although the flag was given: ${past.stderr}`);
+  assert.equal(past.status, 78, "the stub install left the changed file, so the check after it must still say so");
+  assert.match(past.stderr, /one check failed: .* is not the aify-env command the install wrote/);
   const bare = host();
   fs.rmSync(path.join(bare.root, "stack.json"));
   const refused = handoff(bare, { env: { TAKE_OVER: "true" } });
@@ -137,19 +162,19 @@ test("the installer passes --take-over-commands to the handoff, and only for a p
   assert.match(out.stderr, /--take-over-commands is only for a plain install/);
 });
 
-test("an install that ends while PATH finds no recorded aify-env, or another one first, is an error that names the step", () => {
+test("an install that ends while PATH finds no recorded aify-env, or another one first, ends with 79 and names the step", () => {
   const nowhere = host();
   const missing = handoff(nowhere, { folders: [nowhere.nvm] });
-  assert.equal(missing.status, 78);
+  assert.equal(missing.status, 79);
   assert.equal(missing.steps.length, 2, "the install itself must have run");
-  assert.match(missing.stderr, /one check failed: aify-env is not on PATH[\s\S]*Add .*\.local.bin to PATH/);
+  assert.match(missing.stderr, /Everything is installed and connected\.[\s\S]*aify-env is not on PATH[\s\S]*Add .*\.local.bin to PATH/);
 
   const other = host();
   const folder = path.join(other.home, "elsewhere");
   fs.mkdirSync(folder);
   fs.writeFileSync(path.join(folder, "aify-env"), COMMAND, { mode: 0o755 });
   const first = handoff(other, { folders: [folder, other.commandsDir, other.nvm] });
-  assert.equal(first.status, 78);
+  assert.equal(first.status, 79);
   assert.equal(first.steps.length, 2);
   assert.ok(first.stderr.includes(path.join(folder, "aify-env")) && first.stderr.includes(path.join(other.commandsDir, "aify-env")), first.stderr);
   assert.match(first.stderr, /Put .*\.local.bin before .*elsewhere on PATH/);
@@ -158,26 +183,27 @@ test("an install that ends while PATH finds no recorded aify-env, or another one
   fs.writeFileSync(path.join(npms.nvm, "aify-env"), COMMAND, { mode: 0o755 });
   fs.mkdirSync(path.join(npms.nvm, "node_modules", "aify-env"), { recursive: true });
   const old = handoff(npms, { folders: [npms.nvm, npms.commandsDir] });
-  assert.equal(old.status, 78);
+  assert.equal(old.status, 79);
+  for (const out of [missing, first, old]) assert.doesNotMatch(out.stderr, /fail/i, "a finished install must not be called failed");
   assert.match(old.stderr, /npm uninstall -g aify-env aify-wrapper/);
   assert.deepEqual(old.npm, [], "the step is printed, never run");
 });
 
 test("a record that cannot be used is refused by name before anything runs, never read as no record", () => {
-  refusedEarly(handoff(host({ edit: () => "{" })), /cannot be used: it is not JSON/);
+  refusedEarly(handoff(host({ edit: () => "{" })), /cannot be used: it is not JSON[\s\S]*Run `\.\/install\.sh` in a current clone of aify-env/);
   refusedEarly(handoff(host({ edit: (record) => ({ ...record, version: 2 }) })), /its version is 2/);
   refusedEarly(handoff(host({ edit: (record) => ({ ...record, extra: 1 }) })), /unknown key, extra/);
   refusedEarly(handoff(host({ edit: (record) => ({ ...record, commands: { other: { ...record.commands["aify-env"], files: Object.fromEntries(Object.entries(record.commands["aify-env"].files).map(([name, hash]) => [name.replace("aify-env", "other"), hash])) } } }) })), /names no aify-env/);
   const folder = host();
   fs.rmSync(path.join(folder.root, "stack.json"));
   fs.mkdirSync(path.join(folder.root, "stack.json"));
-  refusedEarly(handoff(folder), /could not be read/);
+  refusedEarly(handoff(folder), /could not be read[\s\S]*Run `\.\/install\.sh` in a current clone of aify-env/);
 });
 
 test("a changed command, a missing file, and an aify-env that is too old are each refused before anything runs", () => {
   const changed = host();
   fs.appendFileSync(path.join(changed.commandsDir, "aify-env"), "# edited\n");
-  refusedEarly(handoff(changed), /is not the aify-env command the install wrote/);
+  refusedEarly(handoff(changed), /is not the aify-env command the install wrote[\s\S]*--take-over-commands/);
   for (const [missing, says] of [["nodeCopy", /recorded Node is missing/], ["script", /recorded aify-env is missing/]]) {
     const on = host();
     fs.rmSync(on[missing]);
@@ -205,6 +231,15 @@ test("the component report reads the version of the aify-env that runs", () => {
   assert.deepEqual(row(run(on, "components.sh", [])), ["installed", "7.7.7"]);
   fs.writeFileSync(path.join(on.nvm, "aify-env"), COMMAND, { mode: 0o755 });
   assert.deepEqual(row(run(on, "components.sh", [], { folders: [on.nvm, on.commandsDir] })), ["installed", "1.1.1"], "npm's own runs first here");
+});
+
+test("a command name outside lowercase letters, digits and hyphens is refused, and so is a hash that is not text", () => {
+  const command = { package: "p", type: "node", script: "/s/bin/x.mjs" };
+  const verdict = (name, hash = "a".repeat(64)) => parseStackRecord(JSON.stringify({ version: 1, node: { version: "22.20.0", path: "/n", sha256: hash },
+    npmPrefix: null, commandsDir: "/c", paths: { sha256: "b".repeat(64) }, commands: { [name]: { ...command, files: { [name]: "c".repeat(64) } } } }), "linux").problem ?? "read";
+  for (const name of ["aify-env", "x2"]) assert.equal(verdict(name), "read", `CONTROL: ${name}`);
+  for (const name of ["Aify-Env", "aify.env", "aify_env", "-env", "aify env"]) assert.match(verdict(name), /is not a command name/);
+  assert.match(verdict("aify-env", ["a".repeat(64)]), /node\.sha256 is not a SHA-256/);
 });
 
 test("every example record the pinned aify-env ships gets its verdict", () => {

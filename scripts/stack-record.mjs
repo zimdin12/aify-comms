@@ -2,11 +2,12 @@
 // Reads the stack record, `stack.json`: which Node, aify-env and commands aify-env's install put on this host.
 // The format is aify-env's docs/STACK-INSTALL-v1.md; aify-env writes it, this only reads.
 //
-//   stack-record.mjs <verb> <stack.json> <command> <the file PATH finds for it, or "">
+//   stack-record.mjs <verb> <stack.json> <command> <the file PATH finds for it, or ""> [take-over]
 //     runnable   may the recorded aify-env run the install? 0: prints its Node and its install step, a line each.
+//                `take-over`: also when the command file changed, because that install moves it to a backup folder.
 //     on-path    after an install: is the file on PATH the recorded command? 0: yes.
 //     package    prints the recorded package's package.json when the file on PATH is the recorded command, else nothing.
-//   78 is no, with the reason and the step that fixes it on stderr.
+//   78 is no, with the reason and the step that fixes it on stderr. on-path answers 79 when only PATH is wrong.
 //
 // IT RUNS BEFORE ANY DEPENDENCY IS INSTALLED (chain-handoff.sh, components.sh), so it imports nothing from
 // node_modules. aify-wrapper has its own reader; the examples aify-env ships, docs/stack-install-v1-examples.json, hold
@@ -20,8 +21,9 @@ import { pathToFileURL } from "node:url";
 import { MINIMUM_AIFY_ENV_VERSION, compareVersions } from "../mcp/stdio/tier-version-check.mjs";
 
 const HASH = /^[0-9a-f]{64}$/;
-const COMMAND = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
+const COMMAND = /^[a-z0-9][a-z0-9-]*$/;
 const text = (value) => typeof value === "string" && value !== "";
+const hash = (value) => text(value) && HASH.test(value);
 
 /** PURE. `{ record }`, or `{ problem }` naming the first thing that is not version 1 of the format. */
 export function parseStackRecord(source, platform = process.platform) {
@@ -46,10 +48,10 @@ export function parseStackRecord(source, platform = process.platform) {
     && need(record.commands && typeof record.commands === "object" && !Array.isArray(record.commands), "commands is not an object")) {
     need(text(record.node.version), "node.version is not text");
     need(absolute(record.node.path), "node.path is not an absolute path");
-    need(HASH.test(record.node.sha256), "node.sha256 is not a SHA-256");
+    need(hash(record.node.sha256), "node.sha256 is not a SHA-256");
     need(record.npmPrefix === null || absolute(record.npmPrefix), "npmPrefix is not an absolute path or null");
     need(absolute(record.commandsDir), "commandsDir is not an absolute path");
-    need(HASH.test(record.paths.sha256), "paths.sha256 is not a SHA-256");
+    need(hash(record.paths.sha256), "paths.sha256 is not a SHA-256");
     need(Object.keys(record.commands).length > 0, "it names no command");
     for (const [name, command] of Object.entries(record.commands)) {
       if (!need(COMMAND.test(name), `${JSON.stringify(name)} is not a command name`)
@@ -58,21 +60,30 @@ export function parseStackRecord(source, platform = process.platform) {
       need(["node", "bash"].includes(command.type), `${name}.type is not node or bash`);
       need(absolute(command.script), `${name}.script is not an absolute path`);
       if (!keys(command.files, windows ? [name, `${name}.cmd`] : [name], `${name}.files`)) break;
-      need(Object.values(command.files).every((hash) => HASH.test(hash)), `${name}.files has a value that is not a SHA-256`);
+      need(Object.values(command.files).every(hash), `${name}.files has a value that is not a SHA-256`);
     }
   }
   return problem ? { problem } : { record };
 }
 
-class Refusal extends Error {}
+const UPDATE = "Run `./install.sh` in a current clone of aify-env, then rerun this.";
+const REPAIR = `aify-env's own install writes and repairs it. ${UPDATE}`;
+
+class Refusal extends Error {
+  exitCode = 78;
+}
 const refuse = (...lines) => { throw new Refusal(lines.join("\n  ")); };
+/** Everything is installed and only PATH is left to the user: 79, as aify-env's install says it, and never a failure. */
+const onlyPathIsLeft = (...lines) => {
+  throw Object.assign(new Refusal(["Everything is installed and connected. One step is left to you:", ...lines].join("\n  ")), { exitCode: 79 });
+};
 
 function readRecord(file) {
   let source;
-  try { source = fs.readFileSync(file, "utf8"); } catch (error) { return refuse(`The stack record ${file} could not be read: ${error.message}`); }
+  try { source = fs.readFileSync(file, "utf8"); } catch (error) { return refuse(`The stack record ${file} could not be read: ${error.message}. Nothing was installed.`, REPAIR); }
   const { record, problem } = parseStackRecord(source);
   return record ?? refuse(`The stack record ${file} cannot be used: ${problem}. Nothing was installed.`,
-    "It is written by aify-env's install. Run `./install.sh` in a current clone of aify-env, then rerun this.");
+    REPAIR);
 }
 
 function sameFolder(a, b) {
@@ -93,7 +104,6 @@ function placeOf(record, name, onPath) {
 }
 
 const packageFile = (command) => path.join(path.dirname(path.dirname(command.script)), "package.json");
-const UPDATE = "Run `./install.sh` in a current clone of aify-env, then rerun this.";
 /** How to update a recorded package. One outside the stack's folder is a linked checkout, a developer's own. */
 function updateOf(file, command) {
   const inside = path.relative(path.dirname(file), command.script);
@@ -102,14 +112,14 @@ function updateOf(file, command) {
 }
 
 /** The recorded aify-env, checked as far as reading can: its files are there and its version is new enough. */
-function runnable(file, name, onPath) {
+function runnable(file, name, onPath, takeOver) {
   const record = readRecord(file);
   const command = record.commands[name];
   if (!command) refuse(`The stack record ${file} names no ${name}. Nothing was installed.`, UPDATE);
   if (command.type !== "node") refuse(`The stack record ${file} says ${name} is run by ${command.type}, not node. Nothing was installed.`, UPDATE);
-  if (placeOf(record, name, onPath) === "changed") {
+  if (placeOf(record, name, onPath) === "changed" && takeOver !== "take-over") {
     refuse(`${onPath} is not the ${name} command the install wrote. Nothing was installed.`,
-      "Move that file away. Then run `./install.sh` in a current clone of aify-env, which writes the command again.");
+      "Rerun this with --take-over-commands, which moves that file to a backup folder and writes the command again.");
   }
   const step = path.join(path.dirname(command.script), "aify-env-install.mjs");
   for (const [what, place] of [["Node", record.node.path], [name, command.script], [`${name} install step`, step]]) {
@@ -141,12 +151,12 @@ function checkOnPath(file, name, onPath) {
   const place = placeOf(record, name, onPath);
   if (place === "ours") return [];
   if (place === "absent") {
-    return refuse(`The install finished, but one check failed: ${name} is not on PATH. It is at ${expected}.`,
+    return onlyPathIsLeft(`${name} is not on PATH. It is at ${expected}.`,
       `Add ${record.commandsDir} to PATH, then open a new shell.`);
   }
   return place === "changed"
     ? refuse(`The install finished, but one check failed: ${onPath} is not the ${name} command the install wrote.`, "Move that file away and rerun this.")
-    : refuse(`The install finished, but one check failed: PATH finds ${onPath} before ${expected}, so the old one still runs.`, pathStep(record, onPath));
+    : onlyPathIsLeft(`PATH finds ${onPath} before ${expected}, so the old one still runs.`, pathStep(record, onPath));
 }
 
 function recordedPackage(file, name, onPath) {
@@ -163,7 +173,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     for (const line of VERBS[verb](...args)) console.log(line);
   } catch (error) {
     // Anything unforeseen refuses too: a record that could not be judged is never read as "no record".
-    console.error(error instanceof Refusal ? error.message : `The stack record could not be judged: ${error.message}`);
-    process.exitCode = 78;
+    console.error(error instanceof Refusal ? error.message : `The stack record could not be judged: ${error.message}\n  ${REPAIR}`);
+    process.exitCode = error.exitCode ?? 78;
   }
 }

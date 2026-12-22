@@ -123,8 +123,9 @@ logged-in agent doing work, and hermes on Linux.
    None of the npm checks apply on a host with a stack record, `stack.json` in `%LOCALAPPDATA%\aify` on
    Windows or `${XDG_DATA_HOME:-$HOME/.local/share}/aify` elsewhere. An aify-env that keeps one has its own
    copy of Node and its own commands in `~/.local/bin`, so a Node version switch does not take them away. The
-   guided install then runs that aify-env with that Node. It refuses a record it cannot use, and it ends in an
-   error when PATH finds another `aify-env` first, naming both and the step. `--take-over-commands` lets the
+   guided install then runs that aify-env with that Node. It refuses a record it cannot use. Exit code 79 means that
+   everything is installed and connected, and only the printed PATH step is left: do not start over. On a new
+   Linux account a new terminal is often enough. `--take-over-commands` lets the
    install move a command file it did not write to a backup folder.
 2. Run `bash scripts/install-state.sh --json` from the comms checkout. It reads endpoint, hooks,
    credential presence and app locations, and makes bounded service health queries. It never

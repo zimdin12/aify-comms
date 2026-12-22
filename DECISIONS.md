@@ -34,7 +34,7 @@ is required. `make clean` removes containers and orphans but keeps volumes, incl
 
 A Node version switch takes npm's global commands away ([Wrapper #39](https://github.com/zimdin12/aify-wrapper/issues/39)). aify-env's install will therefore keep its own Node, packages and commands, and record them in `stack.json`. The format is aify-env's `docs/STACK-INSTALL-v1.md`.
 
-With a record, `scripts/chain-handoff.sh` runs the recorded aify-env with the recorded Node and leaves npm's global folder alone. A record it cannot use is refused, never read as none. An install that ends while another `aify-env` comes first on PATH is an error, because the old one would still run.
+With a record, `scripts/chain-handoff.sh` runs the recorded aify-env with the recorded Node and leaves npm's global folder alone. A record it cannot use is refused, never read as none. An install that ends while another `aify-env` comes first on PATH exits with 79, because the old one would still run. 79 means only that: everything is installed and connected, and the PATH step is left. Any other failure or refusal is 78.
 
 `scripts/stack-record.mjs` is a second reader beside aify-wrapper's, because it runs before the pinned Wrapper is installed. The example records aify-env ships, `docs/stack-install-v1-examples.json`, hold both to the same verdicts. Whether a recorded aify-env is new enough is judged by what it can do and by `MINIMUM_AIFY_ENV_VERSION`, never by its commit: commits have no order without the history.
 

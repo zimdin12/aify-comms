@@ -23,7 +23,8 @@
 # and writes what it did to `stack.json` (aify-env docs/STACK-INSTALL-v1.md; stack-record.mjs here reads it). Then the
 # recorded aify-env's install step runs, with the recorded Node, so a Node version switch changes nothing, and it does
 # every update itself: npm's global folder is never asked, checked or written. A record that cannot be used is refused,
-# never read as none. After the install, PATH must find the recorded `aify-env` first; if not, this fails, naming both.
+# never read as none. After the install, PATH must find the recorded `aify-env` first; if not, this ends with 79 and names
+# both. The install step says 79 for the same reason, and then has said so itself.
 #
 # APPROVAL is the operator's: an artifact tuple the catalogue does not hold needs `--approve <digest>`, which an
 # unattended run passes as AIFY_INSTALL_APPROVE (digests separated by spaces), exactly as the refusal printed them.
@@ -33,8 +34,8 @@
 # key variables, so a later registration can only name the published reference.
 #
 # Exit: the chain's status; 64 for options the chain does not carry; 78 when npm's destinations cannot be established
-# as writable, aify-env here may not be replaced, or a stack record cannot be used or its command is not first on PATH;
-# 1 when the key cannot be resolved.
+# as writable, aify-env here may not be replaced, or a stack record cannot be used; 79 when everything is installed and
+# connected and only PATH is left to the user; 1 when the key cannot be resolved.
 set -uo pipefail
 
 CLIENT="${1:?client}"
@@ -54,12 +55,13 @@ fi
 
 source "$HERE/stack-record.sh"
 [ -n "$STACK_RECORD" ] || {
-  echo "LOCALAPPDATA is not set, so whether this host has a stack record is unknown; nothing was installed." >&2; exit 78; }
+  echo "The home folder is unknown, so whether this host has a stack record is unknown too; nothing was installed." >&2; exit 78; }
 
 # Sets CHAIN and CHAIN_NODE from the stack record, or refuses.
 use_recorded_env() {
-  local answer
-  answer="$(stack_record runnable aify-env)" || exit 78
+  local answer take_over=
+  [ "${TAKE_OVER:-false}" = true ] && take_over=take-over
+  answer="$(stack_record runnable aify-env "$take_over")" || exit 78
   { IFS= read -r CHAIN_NODE && IFS= read -r CHAIN; } <<< "${answer//$'\r'/}" && [ -n "$CHAIN" ] || {
     echo "The stack record $STACK_RECORD could not be read; nothing was installed." >&2; exit 78; }
   CHAIN_NODE="$(unix_path "$CHAIN_NODE")"
@@ -193,5 +195,5 @@ else
 fi
 status=$?
 # An install that ended well while PATH still finds another aify-env would hide that the old one runs.
-[ "$status" -eq 0 ] && [ "$RECORDED" = true ] && { stack_record on-path aify-env || exit 78; }
+[ "$status" -eq 0 ] && [ "$RECORDED" = true ] && { stack_record on-path aify-env || exit $?; }
 exit "$status"
