@@ -102,6 +102,22 @@ test("markRunFailed DOES carry a summary — the distinction from delivered", as
   );
 });
 
+test("a refusal for a session nobody resumed says what the sender can do; any other refusal keeps its own words", async () => {
+  // The error frame of Hermes 1.0.8. Its bare "permission_denied" read as if the sender lacked a right.
+  const refusal = (detail) => ({ code: 4001, message: "permission_denied", data: { reason: "permission_denied", field: "subscription", detail } });
+  const reported = async (error) => {
+    const { calls, httpCall } = recorder();
+    await markRunFailed(httpCall, { id: "run-2" }, error);
+    return calls[0].body;
+  };
+  const known = await reported(refusal("resume required"));
+  assert.match(known.error, /the agent did not get it.*use a Claude or Codex agent/);
+  assert.match(known.appendEvent, /permission_denied \(resume required\)/, "Hermes' own words left the run's details");
+  for (const other of [refusal("another check"), { message: "permission_denied" }, new Error("resume required")]) {
+    assert.equal((await reported(other)).error, other.message);
+  }
+});
+
 test("markRunRequeued reports requeued, NOT failed", async () => {
   // The whole point of a separate function: a requeued run was never attempted, and recording it as a
   // failure loses work and misleads the operator about what went wrong.

@@ -85,12 +85,22 @@ export async function markRunDelivered(httpCall, run) {
 }
 
 
+/**
+ * Hermes 1.x refuses `prompt.submit` on a connection that has not resumed the session itself. Its bare
+ * `permission_denied` reads as if the sender lacked a right, so the sender is told what it means and what to do.
+ */
+const NOT_SUBSCRIBED = "Hermes refused the message, so the agent did not get it. Agents on this version of Hermes "
+  + "can't take messages yet; use a Claude or Codex agent.";
+const isNotSubscribed = (error) => error?.message === "permission_denied" && error?.data?.detail === "resume required";
+
 export async function markRunFailed(httpCall, run, error) {
   const runId = String(run?.id || "");
-  const cause = error?.message || String(error);
+  const said = error?.message || String(error);
+  const refused = isNotSubscribed(error);
+  const cause = refused ? `${said} (${error.data.detail})` : said;
   await httpCall("PATCH", `/dispatch/runs/${encodeURIComponent(runId)}`, {
     status: "failed",
-    error: cause,
+    error: refused ? NOT_SUBSCRIBED : cause,
     summary: `managed hermes delivery failed: ${cause}`,
     runtime: RUNTIME,    appendEvent: `managed hermes delivery failed: ${cause}`,
     eventType: "failed",
