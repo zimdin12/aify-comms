@@ -16,7 +16,9 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
+
+import { FileLock } from "aify-wrapper/lib/file-lock.mjs";
 
 import { ENDPOINT_ENV_NAMES } from "../aify-service-endpoint.mjs";
 
@@ -25,8 +27,8 @@ const CLI = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "regis
 /** Set, and reachable by nothing. Never the live service. */
 const NOWHERE = "http://127.0.0.2:1";
 
-function run(registryPath, { endpoint = NOWHERE, bridgeDir = "/b/mcp/stdio" } = {}) {
-  return spawnSync(process.execPath, [CLI, registryPath, endpoint, bridgeDir], {
+function run(registryPath, { endpoint = NOWHERE, bridgeDir = "/b/mcp/stdio", node = [] } = {}) {
+  return spawnSync(process.execPath, [...node, CLI, registryPath, endpoint, bridgeDir], {
     encoding: "utf8",
     timeout: 60_000,
   });
@@ -104,6 +106,58 @@ test("running it twice leaves the file byte-identical", () => {
     const first = fs.readFileSync(registry, "utf8");
     assert.equal(run(registry).status, 0);
     assert.equal(fs.readFileSync(registry, "utf8"), first, "a reinstall changed the registry");
+  });
+});
+
+const registryOf = (...names) => JSON.stringify({ version: 1,
+  services: Object.fromEntries(names.map((name) => [name, { endpoint: `http://${name}`, endpointEnv: [], mcp: [] }])) });
+
+/** Node arguments that make a neighbour write `text` right after the CLI's first call of fs[method] on the registry. */
+function neighbourAfter(dir, method, registry, text) {
+  const file = path.join(dir, "neighbour.mjs");
+  fs.writeFileSync(file, `import fs from "node:fs"; import { syncBuiltinESMExports } from "node:module";
+const real = fs[${JSON.stringify(method)}]; let done = false;
+fs[${JSON.stringify(method)}] = (...args) => {
+  const answer = real(...args);
+  if (!done && args.includes(${JSON.stringify(registry)})) { done = true; fs.writeFileSync(${JSON.stringify(registry)}, ${JSON.stringify(text)}); }
+  return answer;
+};
+syncBuiltinESMExports();\n`);
+  return ["--import", pathToFileURL(file).href];
+}
+
+test("a neighbour that registers between this read and this write keeps its entry", () => {
+  withTempDir((dir) => {
+    const registry = path.join(dir, "services.json"), theirs = registryOf("aify-graph", "aify-new");
+    fs.writeFileSync(registry, registryOf("aify-graph"));
+    const res = run(registry, { node: neighbourAfter(dir, "readFileSync", registry, theirs) });
+    assert.equal(fs.readFileSync(registry, "utf8"), theirs, "the neighbour's entry was written over");
+    assert.equal(res.status, 78);
+    assert.match(res.stderr, /was not updated:[^]*changed[^]*run this install again/);
+    assert.equal(run(registry).status, 0, "the run it asks for did not register");
+    assert.deepEqual(Object.keys(JSON.parse(fs.readFileSync(registry, "utf8")).services).sort(), ["aify-comms", "aify-graph", "aify-new"]);
+  });
+});
+
+test("a write that cannot be confirmed is not called a registration", () => {
+  withTempDir((dir) => {
+    const registry = path.join(dir, "services.json");
+    const res = run(registry, { node: neighbourAfter(dir, "renameSync", registry, registryOf("aify-graph")) });
+    assert.equal(res.status, 78);
+    assert.doesNotMatch(res.stdout, /registered/);
+    assert.match(res.stderr, /could not be confirmed:[^]*read the file before/);
+  });
+});
+
+test("a registry another writer holds is left alone, and the holder is named", () => {
+  withTempDir((dir) => {
+    const registry = path.join(dir, "services.json"), before = registryOf("aify-graph");
+    fs.writeFileSync(registry, before);
+    // Held by this process, which is alive, so the CLI waits its 10 seconds and then says who holds it.
+    const res = new FileLock({ path: `${registry}.lock`, waitMs: 0, staleMs: Infinity, unreadableMs: Infinity }).hold(() => run(registry));
+    assert.equal(res.status, 78, res.stdout);
+    assert.equal(fs.readFileSync(registry, "utf8"), before);
+    assert.match(res.stderr, new RegExp(`could not be locked:[^]*held by[^]*${process.pid}[^]*run this install again`));
   });
 });
 

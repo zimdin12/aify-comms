@@ -10,10 +10,13 @@
 // that service so the launchers know it exists. Installing aify-wrapper is never the goal.
 //
 // Exit 78 on a registry we cannot safely rewrite, so the install fails loudly rather than silently
-// removing another service's entry.
+// removing another service's entry. aify-wrapper's connect and the dashboard's register write this file too, so
+// all three go through aify-wrapper's `publish`: one writer at a time, and only over the bytes that were read.
 
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
+
+import { COMMITTED, NOT_COMMITTED, publish, snapshot } from "aify-wrapper/lib/registry-publish.mjs";
 
 import { SERVICE_NAME, upsertService } from "./service-registry.mjs";
 // The two servers come from the spec this service serves (`/.well-known/aify-service`), so the entry
@@ -30,15 +33,12 @@ if (!registryPath || !endpoint || !bridgeDir) {
   process.exit(EXIT_CONFIG);
 }
 
-let existing = "";
+let read;
 try {
-  existing = readFileSync(registryPath, "utf8");
+  read = snapshot(registryPath); // an absent file is the first service ever registered on this host, which is ordinary
 } catch (error) {
-  if (error.code !== "ENOENT") {
-    process.stderr.write(`registry: cannot read ${registryPath}: ${error.message}\n`);
-    process.exit(EXIT_CONFIG);
-  }
-  // ENOENT is the first service ever registered on this host, which is ordinary.
+  process.stderr.write(`registry: cannot read ${registryPath}: ${error.message}\n`);
+  process.exit(EXIT_CONFIG);
 }
 
 const fixed = fixedFields();
@@ -49,7 +49,7 @@ if (!fixed.channel || !mcp.some(row => row.name === fixed.channel.server)) {
   process.exit(EXIT_CONFIG);
 }
 
-const result = upsertService(existing, SERVICE_NAME, {
+const result = upsertService(read.bytes.toString("utf8"), SERVICE_NAME, {
   endpoint,
   ...fixed,
   // WHERE THE KEY FILE IS, when the installer stored one. `keyEnv` only reaches a process somebody
@@ -63,12 +63,24 @@ const result = upsertService(existing, SERVICE_NAME, {
 });
 
 if (!result.ok) {
-  process.stderr.write(`registry ${registryPath} was not updated:\n`);
-  for (const problem of result.errors) process.stderr.write(`  - ${problem}\n`);
-  process.stderr.write("  aify-comms will still work; launchers just will not learn about it here.\n");
-  process.exit(EXIT_CONFIG);
+  refuse(`registry ${registryPath} was not updated`, result.errors);
 }
 
 mkdirSync(dirname(registryPath), { recursive: true });
-writeFileSync(registryPath, result.text);
+let published;
+try {
+  published = await publish(registryPath, result.text, read.hash);
+} catch (error) {
+  refuse(`registry ${registryPath} was not updated: it could not be locked`, [error.message, "run this install again after that"]);
+}
+if (published.result === NOT_COMMITTED) refuse(`registry ${registryPath} was not updated`, [published.detail, "run this install again"]);
+if (published.result !== COMMITTED) {
+  refuse(`registry ${registryPath}: the write could not be confirmed`, [published.detail, "read the file before running this install again"]);
+}
 process.stdout.write(`registered ${SERVICE_NAME} at ${endpoint} in ${registryPath}\n`);
+
+function refuse(what, problems) {
+  process.stderr.write(`${what}:\n${problems.map((problem) => `  - ${problem}\n`).join("")}`);
+  process.stderr.write("  aify-comms will still work; launchers just may not learn about it here.\n");
+  process.exit(EXIT_CONFIG);
+}
