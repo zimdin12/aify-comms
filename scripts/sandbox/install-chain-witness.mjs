@@ -17,7 +17,9 @@
 // state that entry left on the same host, and no-early-store's host is prepared on purpose (aify-env installed, an
 // OLD key stored) before its entry runs. So is old-npm-install's (an aify-env in npm's global folder).
 //   unapproved        an artifact is not approved: refused naming its --approve digest; nothing connected
-//   missing-key       every artifact approved, no key supplied or stored: exit non-zero naming aify-comms.credentialRef;
+//   no-policy         every artifact approved, no managed Claude policy on this host: refused with the one command that
+//                     prepares it, and that command works. Every other host has it from the start
+//   missing-key       then, no key supplied or stored: exit non-zero naming aify-comms.credentialRef;
 //                     no registry, no launcher
 //   render-after      cold host, aify-env's entry run from another directory with a RELATIVE key file (C6): acquires,
 //                     connects, renders; claude absent, so exit non-zero naming `claude: pending (CLI absent)`; the
@@ -97,7 +99,8 @@ function cleanup() {
 }
 
 /** A fresh installer host on the run's network, holding the three sources and the key file. */
-function host(label, { commandsOnPath = true } = {}) {
+const POLICY = "/etc/claude-code/managed-settings.json";
+function host(label, { commandsOnPath = true, policy = true } = {}) {
   const name = `s2w-${RUN}-${label}`;
   must("start host", docker(["run", "-d", "--name", name, "--network", `s2w-${RUN}`, IMAGE, "sleep", "infinity"]));
   own("container", name);
@@ -109,6 +112,7 @@ function host(label, { commandsOnPath = true } = {}) {
   }
   must("key file", sh(name, "umask 077; cat > /tmp/key", { input: KEY }));
   if (commandsOnPath) must("commands on PATH", sh(name, `echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.profile`));
+  if (policy) must("channel policy", sh(name, `node /src/aify-wrapper/lib/channel-install.mjs prepare-policy --path ${POLICY}`));
   return name;
 }
 
@@ -151,7 +155,7 @@ try {
   if (revision !== head) throw new Error(`the fixture serves revision ${revision}, not HEAD ${head}`);
 
   // Refusals, on one host: each artifact unapproved in turn, then no key.
-  const a = host("a");
+  const a = host("a", { policy: false });
   const digests = [];
   let refusal = sh(a, `${ENV_ENTRY} 2>&1`);
   save("unapproved.txt", refusal.out);
@@ -160,6 +164,10 @@ try {
     digests.push(digest);
     refusal = sh(a, `${ENV_ENTRY} ${digests.map((d) => `--approve ${d}`).join(" ")} 2>&1`);
   }
+  save("no-policy.txt", refusal.out);
+  const prepare = refusal.out.split("\n").find((line) => /'prepare-policy'/.test(line)) ?? "false";
+  row("no-policy", refusal.status !== 0 && !exists(a, POLICY) && sh(a, prepare).status === 0 && exists(a, POLICY), `exit ${refusal.status}; ${prepare === "false" ? "no command named" : "command named"}`);
+  refusal = sh(a, `${ENV_ENTRY} ${digests.map((d) => `--approve ${d}`).join(" ")} 2>&1`);
   save("missing-key.txt", refusal.out);
   row("missing-key", refusal.status !== 0 && /missing aify-comms\.credentialRef/.test(refusal.out) && !exists(a, "~/.aify/services.json") && !exists(a, "~/.local/bin/claude-aify"),
     `exit ${refusal.status} after ${digests.length} approvals; registry ${exists(a, "~/.aify/services.json") ? "written" : "absent"}; launcher ${exists(a, "~/.local/bin/claude-aify") ? "written" : "absent"}`);

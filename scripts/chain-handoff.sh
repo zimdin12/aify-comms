@@ -49,6 +49,12 @@ if [ -n "$uncarried" ]; then
   exit 64
 fi
 
+command -v node >/dev/null 2>&1 || {
+  echo "No node was found on PATH, and this installer needs one to start; nothing was installed." >&2
+  echo "  Switch your version manager to any Node, or install Node 22.20 or later within 22, then rerun this." >&2
+  exit 78
+}
+
 source "$HERE/stack-record.sh"
 [ -n "$STACK_RECORD" ] || {
   echo "The home folder is unknown, so whether this host has a stack record is unknown too; nothing was installed." >&2; exit 78; }

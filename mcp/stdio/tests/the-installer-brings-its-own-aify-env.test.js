@@ -111,6 +111,16 @@ test("a brought aify-env that cannot run this install is not run, and no key is 
   }
 });
 
+test("with no node on PATH it says so, also when the stack has its own", () => {
+  for (const on of [host(), host({ recorded: false })]) {
+    fs.rmSync(path.join(on.nvm, "node"));
+    const out = handoff(on);
+    assert.equal(out.status, 78, out.stderr);
+    assert.match(out.stderr, /^No node was found on PATH[\s\S]*nothing was installed/);
+    assert.deepEqual([out.steps, out.npm, out.keys], [[], [], []]);
+  }
+});
+
 test("npm's failure stops the install and leaves nothing behind", () => {
   const out = handoff(host({ recorded: false }), { env: { NPM_EXIT: "1" } });
   assert.equal(out.status, 78);
