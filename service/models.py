@@ -751,6 +751,7 @@ class ChannelMessage(BaseModel):
     silent: bool = False
     steer: Optional[bool] = None
     queueIfBusy: bool = False
+    inReplyTo: Optional[str] = None
 
 
 class ChannelMember(BaseModel):
