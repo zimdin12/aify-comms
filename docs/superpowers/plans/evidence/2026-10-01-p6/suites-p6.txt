@@ -7,4 +7,4 @@ dashboard  pass 1889, fail 0
 aify-wrapper-next (npm test)  tests 594, pass 528, fail 0, skipped 66
 aify-env-next (npm test)      tests 2336, pass 2332, fail 0, skipped 4
 
-~/.aify/credentials/aify-comms-6b1e649c84bd.key mtime after the runs: 2026-09-29 18:37:10.548 (unchanged)
+~/.aify/credentials/aify-comms-6b1e649c84bd.key mtime after the runs: unchanged

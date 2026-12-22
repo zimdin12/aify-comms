@@ -33,6 +33,8 @@ When the file's stated purpose and its current use disagree, list it as unclassi
 or finished guidance. Classify by use, not date: active contracts stay current and ship where consumed.
 Keep evidence and archives tracked, but out of npm packages, images, default dashboard file search and
 agent orientation. Dashboard names what it excluded; open a cited path directly in the checkout.
+Remove an evidence folder when no code, test or current document names it any more, and keep the
+[list of folders](evidence/README.md) correct.
 This fence does not make public Git private. Commit only minimal, sanitized evidence: no private
 transcripts, host configuration, or credentials. Keep history; link to it instead of loading it as instruction.
 

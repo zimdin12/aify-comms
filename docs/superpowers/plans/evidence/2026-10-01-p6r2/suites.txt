@@ -8,7 +8,7 @@ bridge exit=1 :: ok 7 - it does not throw on what a failed lookup returns [run-a
 dashboard exit=0 :: # pass 1889 # fail 0
 wrapper exit=0 :: # tests 635 # pass 569 # fail 0 # skipped 66
 env exit=0 :: # tests 2337 # pass 2333 # fail 0 # skipped 4
-credential mtime: 2026-09-29 18:37:10.548244700 +0300
+credential mtime: unchanged
 DONE
 Real failures, fixed after it: _text declared in two leaves (test_no_forked_declarations), trailing whitespace in
 evidence/2026-10-01-p6/suites-p6r.txt, liveSessionIds named by no test (every-export-is-named-by-a-test).
@@ -20,7 +20,7 @@ bridge exit=1 :: ok 7 - a fleet of running consoles with no pair on screen is SK
 dashboard exit=0 :: # pass 1889 # fail 0
 wrapper exit=0 :: # tests 635 # pass 569 # fail 0 # skipped 66
 env exit=0 :: # tests 2337 # pass 2333 # fail 0 # skipped 4
-credential mtime: 2026-09-29 18:37:10.548244700 +0300
+credential mtime: unchanged
 DONE
 Every failure was a timeout or a timing threshold: 8 test_install_state (one a subtest) at their 30 s subprocess limit, the
 ws broadcast at 26.8 ms against 25 ms, and 5 bridge launcher files at their 30 s spawn limit (one at 94 s).

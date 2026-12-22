@@ -25,7 +25,7 @@ aify-wrapper-next: npm test
 aify-env-next: npm test
   2272 tests, 2268 pass, 0 fail, 4 skipped
 
-Credential file ~/.aify/credentials/aify-comms-6b1e649c84bd.key still reads 2026-09-29 18:37:10
+Credential file ~/.aify/credentials/aify-comms-6b1e649c84bd.key keeps its earlier time
 after the runs.
 
 SUCCESSOR (the review of 4af344c5, R1-R4), on the staged tree, run one after another, P3b included:
@@ -35,7 +35,7 @@ SUCCESSOR (the review of 4af344c5, R1-R4), on the staged tree, run one after ano
   dashboard: 1886 tests, 1886 pass
   aify-wrapper-next: 575 tests, 509 pass, 66 skipped
   aify-env-next: 2272 tests, 2268 pass, 4 skipped
-  Credential file still 2026-09-29 18:37:10.
+  Credential file still unchanged.
 
 P3c + REVIEW FIXES N1/N2 (the review of a171e8a3 / b5ac1de3), on the staged tree, one after another:
   batteries: P3a 90/90, P3b 19/19, P3c 32/32, sources restored (sha256 checked)
@@ -44,7 +44,7 @@ P3c + REVIEW FIXES N1/N2 (the review of a171e8a3 / b5ac1de3), on the staged tree
   dashboard: 1886 tests, 1886 pass
   aify-wrapper-next: 575 tests, 509 pass, 66 skipped
   aify-env-next: 2272 tests, 2268 pass, 4 skipped
-  Credential file still 2026-09-29 18:37:10.
+  Credential file still unchanged.
 
 P3c REVIEW FIXES (the review of 12766276: R1 claim/expiry, R2 durable consequence, R3 atomic fence)
 + P3c-2 (the edit routes queue for a defined agent), on the staged tree, one after another:
@@ -54,7 +54,7 @@ P3c REVIEW FIXES (the review of 12766276: R1 claim/expiry, R2 durable consequenc
   dashboard: 1889 tests, 1889 pass
   aify-wrapper-next: 575 tests, 509 pass, 66 skipped
   aify-env-next: 2272 tests, 2268 pass, 4 skipped
-  Credential file still 2026-09-29 18:37:10.
+  Credential file still unchanged.
 
 c8029614 REVIEW FIXES (N3, N4, N5) + P3d (C6, C7 service half), on the staged tree, one after another:
   batteries: P3a 90/90, P3b 19/19, P3c 63/63, P3d 32/32, sources restored (sha256 checked)
@@ -64,12 +64,12 @@ c8029614 REVIEW FIXES (N3, N4, N5) + P3d (C6, C7 service half), on the staged tr
   dashboard: 1889 tests, 1889 pass
   aify-wrapper-next: 575 tests, 509 pass, 66 skipped
   aify-env-next: 2272 tests, 2268 pass, 4 skipped
-  Credential file still 2026-09-29 18:37:10.
+  Credential file still unchanged.
 After the witness for that refusal (one test method, one P3d mutant), rerun:
   batteries: P3d 33/33, sources restored (sha256 checked)
   python: 5002 passed, 27 skipped, 10810 subtests passed
   (the node suites were not rerun: only a Python test file and the battery JSON changed)
-  Credential file still 2026-09-29 18:37:10.
+  Credential file still unchanged.
 
 N6 (review of 8de83233) + the exit-2 mutant fixed, on the staged tree, one after another:
   batteries: P3a 90/90, P3b 19/19, P3c 63/63 (every kill exit 1), P3d 32/34: two mutants NOT APPLIED,
@@ -80,7 +80,7 @@ N6 (review of 8de83233) + the exit-2 mutant fixed, on the staged tree, one after
   dashboard: 1889 tests, 1889 pass
   aify-wrapper-next: 575 tests, 509 pass, 66 skipped
   aify-env-next: 2272 tests, 2268 pass, 4 skipped
-  Credential file still 2026-09-29 18:37:10.
+  Credential file still unchanged.
 
 N7 (review of 2662ceaa: the gate's claim), test and docs only, so the batteries were not rerun:
   python: 5007 passed, 27 skipped, 10829 subtests passed
@@ -88,4 +88,4 @@ N7 (review of 2662ceaa: the gate's claim), test and docs only, so the batteries 
   dashboard: 1889 tests, 1889 pass
   aify-wrapper-next: 575 tests, 509 pass, 66 skipped
   aify-env-next: 2272 tests, 2268 pass, 4 skipped
-  Credential file still 2026-09-29 18:37:10.
+  Credential file still unchanged.
