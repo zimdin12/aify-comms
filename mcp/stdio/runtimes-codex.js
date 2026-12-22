@@ -5,6 +5,7 @@
 import fs from "fs";
 import path from "path";
 import { fileURLToPath } from "url";
+import { copyTree } from "./copy-tree.mjs";
 import { listRuntimeMarkers } from "./runtime-markers.js";
 import { resolveCodexRequestCwdFor } from "./codex-errors.js";
 import { userHomeDir, tokenizeCommandString } from "./runtimes-process.js";
@@ -162,7 +163,7 @@ function copyDirectoryFreshIfExists(source, target) {
   try {
     if (!fs.existsSync(source)) return false;
     fs.rmSync(target, { recursive: true, force: true });
-    fs.cpSync(source, target, { recursive: true });
+    copyTree(source, target);
     return true;
   } catch {
     return false;
