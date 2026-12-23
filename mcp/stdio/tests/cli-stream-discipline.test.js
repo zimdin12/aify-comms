@@ -92,8 +92,8 @@ test("the resolved session id is the ONLY thing on stdout", async () => {
   // And the reasoning goes to stderr, where it does not disturb the id the wrapper is reading. This one is
   // worth having rather than silence: "which branch resolved this" is the first question when an agent resumes
   // the wrong session, and the answer is otherwise unrecoverable after the fact.
-  assert.match(stderr, /resolve-session: agent 'agent-y' → sess-explicit-123/);
-  assert.match(stderr, /explicit-resume/, "the stderr line does not say WHICH branch resolved the id");
+  assert.match(stderr, /resolve-session: agent 'agent-y' resumes sess-explicit-123/);
+  assert.match(stderr, /the one named at launch/, "the stderr line does not say WHICH branch resolved the id");
 });
 
 test("the resolve-session CLI refuses a missing agent id without printing to stdout", async () => {

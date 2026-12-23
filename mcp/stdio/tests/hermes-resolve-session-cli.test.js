@@ -72,7 +72,8 @@ for (const [name, world, resumes, how] of [
     assert.deepEqual(seen.out, [`${resumes}\n`], "stdout is the id alone: the launcher resumes whatever it holds");
     assert.deepEqual([seen.saved, seen.files], [[resumes], [resumes]], "the loop and the in-session bridge read the same id");
     assert.deepEqual([seen.left, seen.cleared], [[], 0]);
-    assert.match(seen.err.join(""), new RegExp(`resumes ${resumes}`));
+    const whose = world.explicitId === SAVED ? "the one named at launch" : "its own last one";
+    assert.match(seen.err.join(""), new RegExp(`resumes ${resumes}, ${whose} \\(${how}`));
   });
 }
 
@@ -104,6 +105,7 @@ test("the id the service names is gone, the agent's own saved one is not: it get
   assert.deepEqual(await run(), { agentId: AGENT, resolved: SAVED, source: "listed" });
   assert.deepEqual(seen.left, [["20200101_outdated", "hermes no longer has it: not_found"]]);
   assert.match(seen.err.join(""), /resumes its own saved conversation: hermes no longer has 20200101_outdated/);
+  assert.match(seen.err.join(""), new RegExp(`resumes ${SAVED}, its own last one`));
 });
 
 test("the conversation the TUI's file names is gone, the saved one is not: it gets that one back", async () => {
