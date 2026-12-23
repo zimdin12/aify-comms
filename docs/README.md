@@ -51,7 +51,6 @@ current invariant or non-obvious reason there; put history in the decision recor
 | [`AIFY_ENV_BOUNDARY.md`](AIFY_ENV_BOUNDARY.md) | What moved to aify-env, what stayed, which doctor owns which check. |
 | [`BRIDGE_SETUP.md`](BRIDGE_SETUP.md) | The host tier (aify-env) and workspace roots. |
 | [`TRANSPORT_PLAN.md`](TRANSPORT_PLAN.md) | What carries keystrokes and console output, measured per transport, and the rule that nothing runs for an agent nobody is watching. Read before adding a socket or a poll. |
-| [`V0.4_SPEC.md`](V0.4_SPEC.md) | The contract for phone alerts through ntfy, which `service/ntfy.py` implements. |
 | [`HTTPS.md`](HTTPS.md) | Current HTTPS routing, isolated validation, certificate trust requirements and unverified deployment paths. |
 | [`INSTALL_ONBOARDING.md`](INSTALL_ONBOARDING.md) | Agent-led installation and updates across the owning repositories, optional components and approval-bound verification. |
 | [`HERMES_INTEGRATION.md`](HERMES_INTEGRATION.md) · [`HERMES_AIFY_PLUGIN.md`](HERMES_AIFY_PLUGIN.md) | The hermes runtime and its plugin. |
@@ -68,7 +67,9 @@ current invariant or non-obvious reason there; put history in the decision recor
 
 ## Unclassified — the signals disagree, so read the file
 
-None now.
+| file | why it is here |
+|---|---|
+| `V0.4_SPEC` | Its heading says "design, awaiting review. Nothing is implemented", while `service/ntfy.py` ships the ntfy alerts it designs. |
 
 ## Where the rest of the writing lives
 
