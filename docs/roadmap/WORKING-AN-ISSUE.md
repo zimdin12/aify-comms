@@ -56,7 +56,7 @@ issue.
 ## Handing it to review
 
 8. Keep each issue's change in its own commit. The message says what changed and why, in
-   plain words, with `refs #N`; leave closing issues to the operator. No agent names and no
+   plain words, with `refs #N`; the issue closes when the fix is on main. No agent names and no
    AI trailers.
 9. Send the reviewer the issue link, the protected-behaviour list, the red and green runs
    (command and exit status), and the commit. The reviewer reads the issue thread as well
