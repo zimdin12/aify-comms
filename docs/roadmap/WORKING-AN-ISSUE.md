@@ -56,8 +56,9 @@ issue.
 ## Handing it to review
 
 8. Keep each issue's change in its own commit. The message says what changed and why, in
-   plain words, with `refs #N`; leave closing issues to the operator. No agent names and no
-   AI trailers.
-9. Send the reviewer the issue link, the protected-behaviour list, the red and green runs
-   (command and exit status), and the commit. The reviewer reads the issue thread as well
-   as the diff. Push after approval.
+   plain words, with `closes #N`, or `refs #N` while part of the issue is still to come.
+   GitHub also obeys "closes" in a pull request's text, for issues in other repositories
+   too. No agent names and no AI trailers.
+9. Push the branch and open a pull request with the issue link, the protected-behaviour
+   list, the red and green runs (command and exit status), and the commit. The reviewer
+   reads the issue thread as well as the diff. Merge after the review.
