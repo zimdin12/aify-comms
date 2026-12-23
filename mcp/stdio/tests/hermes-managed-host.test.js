@@ -57,7 +57,9 @@ import {
   runPollCycle,
 } from "../hermes-delivery-run.mjs";
 import { runDeliveryLoop } from "../hermes-delivery-loop.mjs";
+import { runResolveSessionCli } from "../hermes-active-session.mjs";
 import { writeSessionIdMarker } from "../hermes-endpoint.js";
+import { leftSessionsFile, ownSessionId } from "../hermes-own-session.mjs";
 import { tmpDir } from "./_tmpdir.js";
 
 // Isolated temp dir for the native-session-id markers so tests never touch the
@@ -1414,8 +1416,21 @@ test("runDeliveryLoop: POSTs claimer-release on terminal teardown (WS5 Task 5.1)
   assert.ok(release, "expected a claimer-lease release POST on terminal teardown");
 });
 
-test("runDeliveryLoop: clears the session marker on agent-removed (410) terminal teardown", async () => {
-  // On a TERMINAL agent-removed (410) teardown the agent is tombstoned, so there will be NO relaunch.
+test("runDeliveryLoop: a removed agent (410) leaves its conversation, so a new one with its id starts its first", async (t) => {
+  const markerDir = tmpDir("aify-hermes-removed-");
+  const activeSessionFile = path.join(markerDir, "active.json");
+  const before = { file: process.env.AIFY_HERMES_ACTIVE_SESSION_FILE, state: process.env.XDG_STATE_HOME };
+  t.after(() => {
+    for (const [name, value] of [["AIFY_HERMES_ACTIVE_SESSION_FILE", before.file], ["XDG_STATE_HOME", before.state]]) {
+      if (value === undefined) delete process.env[name]; else process.env[name] = value;
+    }
+  });
+  process.env.AIFY_HERMES_ACTIVE_SESSION_FILE = activeSessionFile;
+  process.env.XDG_STATE_HOME = markerDir;
+  // The TUI has gone on to another conversation than the saved one: both are the old agent's.
+  writeSessionIdMarker("sc-hermes", "saved-1", { tempDir: markerDir });
+  fs.writeFileSync(activeSessionFile, JSON.stringify({ session_id: "open-1" }));
+  assert.equal(ownSessionId("sc-hermes", { tempDir: markerDir }), "open-1", "control: the agent has a conversation");
   const fetchImpl = makeFakeFetch();
   const httpCall = async (method, endpoint) => {
     if (method === "POST" && endpoint === "/dispatch/claim") {
@@ -1426,7 +1441,6 @@ test("runDeliveryLoop: clears the session marker on agent-removed (410) terminal
     return { ok: true };
   };
   const ws = makeFakeWsClient({ "session.active_list": ACTIVE_LIST_RESULT });
-  const clearedSession = [];
 
   await runDeliveryLoop("sc-hermes", {
     httpCall,
@@ -1436,19 +1450,17 @@ test("runDeliveryLoop: clears the session marker on agent-removed (410) terminal
     installTeardown: () => {},
     sleepImpl: async () => {},
     serverUrl: "http://127.0.0.1:8800",
+    markerDir,
     writeReady: () => {},
     clearReady: () => {},
-    clearSessionMarker: (id) => clearedSession.push(id),
     procExit: () => {},
     maxIterations: 5,
   });
 
-  // FIX 3 (2026-06-03): a TERMINAL agent-removal must ALSO clear the persistent
-  // session-id marker so the deleted agent leaves no stale agent→session binding.
-  assert.ok(
-    clearedSession.includes("sc-hermes"),
-    "agent-removed (410) teardown must clear the session-id marker (terminal cleanup)",
-  );
+  const next = await runResolveSessionCli("sc-hermes", { out: () => {}, err: () => {}, tempDir: markerDir, activeSessionFile, gatewayUrl: "" });
+  assert.deepEqual(next, { agentId: "sc-hermes", resolved: "", source: "none" });
+  const kept = fs.readFileSync(leftSessionsFile("sc-hermes"), "utf8");
+  assert.match(kept, /open-1 the agent was removed\n.*saved-1 the agent was removed\n$/);
 });
 
 test("runDeliveryLoop: does NOT clear the session marker on a non-removed (released) teardown", async () => {
@@ -1476,7 +1488,7 @@ test("runDeliveryLoop: does NOT clear the session marker on a non-removed (relea
     serverUrl: "http://127.0.0.1:8800",
     writeReady: () => {},
     clearReady: () => {},
-    clearSessionMarker: (id) => clearedSession.push(id),
+    leaveSession: (id) => clearedSession.push(id),
     procExit: () => {},
     maxIterations: 3,
   });
@@ -1524,7 +1536,7 @@ test("runDeliveryLoop: stopped:true from /dispatch/claim tears down + self-exits
     serverUrl: "http://127.0.0.1:8800",
     writeReady: () => {},
     clearReady: () => {},
-    clearSessionMarker: (id) => clearedSession.push(id),
+    leaveSession: (id) => clearedSession.push(id),
     procExit: (code) => {
       exitCode = code;
     },

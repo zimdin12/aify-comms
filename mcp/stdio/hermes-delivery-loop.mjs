@@ -4,15 +4,13 @@ import {
   makeAifyHttpCall,
 } from "./aify-http.mjs";
 import {
+  leaveOwnSession,
   startResumeMarkerSync,
 } from "./hermes-active-session.mjs";
 import {
   noAttachedSessionTeardownMessage,
   runPollCycle,
 } from "./hermes-delivery-run.mjs";
-import {
-  clearSessionMarker as defaultClearSessionMarker,
-} from "./hermes-endpoint.js";
 import { TMP_DIR } from "./hermes-env.mjs";
 import { ownSessionRow } from "./hermes-own-session.mjs";
 import { startSessionEffort } from "./hermes-session-effort.mjs";
@@ -125,12 +123,9 @@ export async function runDeliveryLoop(agentId, deps = {}) {
     clearReady = clearLoopReady,
     // Marker cleanup run on teardown: the claimer lease and the loop-ready marker (Task 1.4). Injectable override.
     clearMarkers,
-    // PERSISTENT session-id marker clear (2026-06-03): the
-    // agent→real-session binding must survive a relaunch but be removed on a
-    // TERMINAL agent removal (410) so a deleted agent leaves no stale session
-    // binding behind. Called ONLY in the agent-removed branch below — NEVER on a
-    // released/relaunch teardown. Injectable so tests assert it.
-    clearSessionMarker = defaultClearSessionMarker,
+    // Called ONLY in the agent-removed branch below, NEVER on a released/relaunch teardown: the agent's conversation
+    // must survive a relaunch. Injectable so tests assert it.
+    leaveSession = leaveOwnSession,
     // Liveness-heartbeat factory (Task 1.1). Injectable so tests can assert the
     // beat is registered BEFORE the gateway bring-up; production uses the real
     // unconditional beat from liveness-heartbeat.js.
@@ -620,12 +615,13 @@ export async function runDeliveryLoop(agentId, deps = {}) {
           stopGatewayProbe();
           await teardown();
           if (result.terminal === "agent-removed") {
-            // FIX 3 (2026-06-03): the agent is TERMINALLY removed (tombstoned, no
-            // relaunch), so its persistent agent→real-session binding is now dead
-            // weight — clear it too. This is the ONLY teardown path that drops the
-            // session marker; a released/relaunch teardown deliberately keeps it so
-            // the next launch resumes the SAME transcript.
-            try { clearSessionMarker(id, markerDir); } catch { /* best effort */ }
+            // TERMINALLY removed: a new agent with this id must not get its conversation. The ONLY teardown that drops
+            // it; a released/relaunch teardown keeps it, so the next launch resumes the SAME transcript.
+            try {
+              leaveSession(id, { tempDir: markerDir, reason: "the agent was removed" });
+            } catch (error) {
+              console.error(`[hermes-managed-host] agent '${id}' was removed, but its conversation is still saved: ${error?.message || error}`);
+            }
           }
           console.error(
             `[hermes-managed-host] agent '${id}' ${result.terminal}; gateway torn down, exiting.`,

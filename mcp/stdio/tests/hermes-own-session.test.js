@@ -8,7 +8,7 @@ import test from "node:test";
 
 import { waitForActiveSession } from "../hermes-active-session.mjs";
 import { readActiveSessionFile } from "../hermes-endpoint.js";
-import { leftSessionsFile, ownSessionId, ownSessionRow } from "../hermes-own-session.mjs";
+import { leftSessionsFile, ownSessionId, ownSessionIds, ownSessionRow } from "../hermes-own-session.mjs";
 import { stateRoot } from "../runtime-markers.js";
 import { tmpDir } from "./_tmpdir.js";
 
@@ -23,12 +23,18 @@ test("the conversation the agent's TUI has open goes before the saved one", () =
   for (const [text, saved, own] of [
     ['{"session_id": "open"}', "saved", "open"], ['{"sessionId": "open"}', "saved", "open"], ["open\n", "saved", "open"],
     ["", "saved", "saved"], ['{"unsaved": "x"}', "saved", "saved"], ["", "", ""],
+    ['{"session_id": "op', "saved", "saved"], ['{"session_id": "${HERMES_SESSION_ID}"}', "saved", "saved"], ["not an id", "", ""],
   ]) {
     tuiHas(text);
     assert.equal(ownSessionId("a", options(saved)), own, `${JSON.stringify(text)} with ${saved || "nothing"} saved`);
   }
   assert.equal(ownSessionId("a", { ...options("saved"), activeSessionFile: path.join(DIR, "absent.json") }), "saved");
   assert.equal(ownSessionId("a", { ...options(""), readMarker: () => { throw new Error("unreadable"); } }), "");
+});
+
+test("both ids that name it are given, the open one first, and one that both name only once", () => {
+  tuiHas('{"session_id": "open"}');
+  assert.deepEqual([ownSessionIds("a", options("saved")), ownSessionIds("a", options("open"))], [["open", "saved"], ["open"]]);
 });
 
 test("its row is found by the live id or the durable key, and is never another agent's", () => {
