@@ -9,6 +9,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { sealedChildEnv } from "./_child-env.mjs";
+import { payloadDigest } from "../node_modules/aify-env/lib/stack-packages.mjs";
 import { MINIMUM_AIFY_ENV_VERSION } from "../tier-version-check.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -54,9 +55,10 @@ fs.copyFileSync(process.env.STEP_FILE, path.join(root, "bin", "aify-env-install.
 
 /**
  * `recorded`: this host's stack was installed before; `edit` changes that record before it is written. Without it the
- * host is new. `npm` is false when the recorded Node has no npm beside it.
+ * host is new. `npm` is false when the recorded Node has no npm beside it. `pinned` is the hash the checkout records for
+ * the aify-env it is pinned to; without it the installed one is the pinned one.
  */
-export function host({ recorded = true, edit = (record) => record, version = MINIMUM_AIFY_ENV_VERSION, linked = false, usualFolder = false, npm = true } = {}) {
+export function host({ recorded = true, edit = (record) => record, version = MINIMUM_AIFY_ENV_VERSION, linked = false, usualFolder = false, npm = true, pinned } = {}) {
   const home = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "stack host ")));
   homes.push(home);
   const data = usualFolder ? path.join(home, ...(WINDOWS ? ["AppData", "Local"] : [".local", "share"])) : path.join(home, "data");
@@ -97,9 +99,11 @@ export function host({ recorded = true, edit = (record) => record, version = MIN
     fs.mkdirSync(path.dirname(nodeCopy), { recursive: true });
     try { fs.linkSync(process.execPath, nodeCopy); } catch { fs.copyFileSync(process.execPath, nodeCopy); }
     if (npm) write(npmCli, NPM);
-    write(script, "throw new Error('aify-env itself was run');\n");
+    write(script, `if (process.argv[2] !== "--version") throw new Error("aify-env itself was run");\nconsole.log("aify-env ${version} (build 01dbu11d)");\n`);
     write(path.join(pkg, "bin", "aify-env-install.mjs"), STEP);
-    write(path.join(pkg, "package.json"), JSON.stringify({ name: "aify-env", version }));
+    write(path.join(pkg, "package.json"), JSON.stringify({ name: "aify-env", version, aifyWrapper: "github:zimdin12/aify-wrapper#0000000" }));
+    const ours = path.join(home, "repo", "mcp", "stdio", "package.json");
+    write(ours, JSON.stringify({ ...JSON.parse(fs.readFileSync(ours, "utf8")), aifyEnvPayload: pinned ?? payloadDigest(pkg) }));
     const text = edit(structuredClone(good));
     write(record, typeof text === "string" ? text : JSON.stringify(text));
   }
