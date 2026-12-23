@@ -43,6 +43,7 @@ CORPUS = [
     ("channel_message", {"channel": "team-alpha", "subject": "standup"}),
     ("channel_message", {"from": "manager-bot", "channel": "team-alpha", "subject": "both"}),
     ("channel_message", {"channel": "TEAM-ALPHA", "subject": "casing"}),
+    ("channel_message", {"from": "manager-bot", "channel": " Team-Beta ", "body": "as the service sends it"}),
     ("message_sent", {}),
     ("message_sent", {"from": None, "subject": None}),
     ("message_sent", {"from": "manager-bot", "subject": "pipes | in | subject"}),
@@ -72,15 +73,13 @@ def test_casing_and_whitespace_do_not_split_a_burst():
     assert coalesce_key("message_sent", {"from": " manager-bot ", "subject": "\tship it\n"}) == canonical
 
 
-def test_the_channel_is_the_fallback_when_there_is_no_sender():
-    """A channel message has no `from`, and keying every one of them under the same placeholder would
-    collapse unrelated channels into one alert."""
-    assert coalesce_key("channel_message", {"channel": "alpha", "subject": "s"}) != coalesce_key(
-        "channel_message", {"channel": "beta", "subject": "s"}
-    )
-    assert coalesce_key("channel_message", {"from": "x", "channel": "alpha", "subject": "s"}) == (
-        coalesce_key("channel_message", {"from": "x", "channel": "beta", "subject": "s"})
-    ), "`from` wins when both are present, so the same sender coalesces across channels"
+def test_the_channel_is_part_of_the_key():
+    """A channel post carries no subject, so without the channel one sender's posts in two channels were one alert,
+    and the second channel's was lost."""
+    alpha = {"from": "x", "channel": "alpha"}
+    assert coalesce_key("channel_message", alpha) != coalesce_key("channel_message", {"from": "x", "channel": "beta"})
+    assert coalesce_key("channel_message", alpha) != coalesce_key("channel_message", {"from": "y", "channel": "alpha"})
+    assert coalesce_key("channel_message", alpha) == coalesce_key("channel_message", dict(alpha, body="another"))
 
 
 def test_a_missing_sender_and_channel_collapse_to_a_placeholder():

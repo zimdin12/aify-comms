@@ -12,7 +12,9 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from service import usage_anthropic
+import httpx
+
+from service import usage_anthropic, usage_openai
 from service import usage_pools as usage
 
 # The shape `api/oauth/usage` returned when read live on 2026-06-26 (memory: usage-quota-sources).
@@ -51,6 +53,37 @@ class TheAnthropicPoolIsNormalisedTests(unittest.TestCase):
         (home / ".credentials.json").write_text(json.dumps({"claudeAiOauth": {"accessToken": "tok", "subscriptionType": "max"}}))
         with mock.patch.object(usage_anthropic, "_credential_candidates", lambda: [home / ".credentials.json"]):
             self.assertEqual(usage_anthropic.read_claude_oauth()["accessToken"], "tok")
+
+
+class AFailedReadSaysWhyTests(unittest.TestCase):
+    """The pool is unknown either way, so the log line is the only trace of a refused login or a limit."""
+
+    def _read(self, module, collect, login, answer):
+        real = httpx.AsyncClient
+        client = lambda **options: real(transport=httpx.MockTransport(answer), **options)  # noqa: E731
+        with mock.patch.object(module, login, return_value=self.LOGINS[login]), mock.patch.object(module.httpx, "AsyncClient", client):
+            return asyncio.run(getattr(module, collect)())
+
+    LOGINS = {"read_claude_oauth": {"accessToken": "secret-token"}, "read_openai_token": ("secret-token", [])}
+
+    def _check(self, module, *how):
+        def unreachable(request):
+            raise httpx.ConnectError(f"no route for {request.headers['authorization']}")
+
+        for answer, said in ((lambda request: httpx.Response(401, text="secret-token"), "status 401"), (unreachable, "ConnectError")):
+            with self.subTest(said), self.assertLogs(module.__name__, "WARNING") as log:
+                self.assertIsNone(self._read(module, *how, answer))
+            self.assertEqual(len(log.output), 1)
+            self.assertIn(said, log.output[0])
+            self.assertNotIn("secret-token", log.output[0])
+        with self.assertNoLogs(module.__name__):
+            self.assertIsNotNone(self._read(module, *how, lambda request: httpx.Response(200, json=PAYLOAD)))
+
+    def test_the_anthropic_pool(self):
+        self._check(usage_anthropic, "collect_anthropic_pool", "read_claude_oauth")
+
+    def test_the_openai_pool(self):
+        self._check(usage_openai, "collect_openai_pool", "read_openai_token")
 
 
 class BothPoolsAreReadOncePerIntervalTests(unittest.TestCase):

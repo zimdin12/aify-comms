@@ -301,6 +301,11 @@ def _setup_logging(config):
     else:
         fmt = "%(asctime)s %(levelname)s %(name)s: %(message)s"
     logging.basicConfig(level=level, format=fmt, stream=sys.stdout, force=True)
+    # httpx logs every request with its whole address at INFO, and httpcore under it every answer's headers at DEBUG, where
+    # a redirect names the address again. The phone alerts' address is a secret (service/ntfy.py, C6). So these two write
+    # only warnings and errors, at every level, and a caller logs its own failures.
+    for library in ("httpx", "httpcore"):
+        logging.getLogger(library).setLevel(logging.WARNING)
 
 
 logger = logging.getLogger(__name__)

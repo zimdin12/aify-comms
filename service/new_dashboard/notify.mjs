@@ -1,7 +1,6 @@
 // Desktop notifications for messages addressed to the OPERATOR.
 //
-// Operator request: "i want dashboard to use notices system ... so i would hear when i would get
-// message from agent."
+// The operator hears a sound when an agent sends them a message.
 //
 // WHY THIS IS A PURE MODULE. `app.js` is ~4.9k lines and only reachable by source-regex tests,
 // which cannot fail on wrong logic. Every decision here — should this message notify, is the tab
@@ -16,16 +15,16 @@
 // required was wrong — that constraint applies to PHONES, which need a service worker; those are
 // handled separately by the ntfy relay, not by this module.)
 //
-// THE HAZARD THIS MODULE IS SHAPED AROUND IS VOLUME. The fleet produced 3,883 messages in 14 days,
-// in bursts of two-agent ping-pong at ~2-4 minutes per message. Notifying on fleet traffic would
-// make the feature unusable within an hour and get switched off permanently. So the default is
-// off, only operator-addressed messages qualify, a focused tab suppresses, and repeats coalesce.
+// THE HAZARD THIS MODULE IS SHAPED AROUND IS VOLUME. Most messages go between agents, in bursts of
+// two-agent ping-pong. Notifying on fleet traffic would make the feature unusable within an hour and get
+// switched off permanently. So the default is off, only operator-addressed messages qualify, a focused tab
+// suppresses, and repeats coalesce.
 
 export const OPERATOR_RECIPIENT = "dashboard";
 
-// Two messages about the same thing inside this window raise ONE notification. Sized against the
-// measured cadence (~2-4 min/message in an active thread): long enough to collapse a burst,
-// short enough that a genuinely new message minutes later still reaches you.
+// Two messages about the same thing inside this window raise ONE notification. Messages in an active
+// thread come minutes apart: long enough to collapse a burst, short enough that a genuinely new message
+// minutes later still reaches you.
 export const COALESCE_WINDOW_MS = 90 * 1000;
 
 // Events worth notifying about. `channel_message` is included because a channel the operator reads
@@ -67,12 +66,13 @@ export function isForOperator(event, data, { isChannelSubscribed = () => false }
   return recipients(data || {}).includes(OPERATOR_RECIPIENT);
 }
 
-// Stable identity for coalescing. Keyed on sender + subject rather than message id on purpose:
+// Stable identity for coalescing. Keyed on sender + subject (for a channel post, channel + sender: it has
+// no subject) rather than message id on purpose:
 // the id is unique per message, so keying on it would coalesce nothing during exactly the
 // ping-pong burst this exists to collapse.
 export function coalesceKey(event, data) {
   const d = data || {};
-  const who = String(d.from || d.channel || "?").trim().toLowerCase();
+  const who = [d.channel, d.from].filter(Boolean).map((part) => String(part).trim().toLowerCase()).join("/") || "?";
   const what = String(d.subject || "").trim().toLowerCase();
   return `${event}|${who}|${what}`;
 }
