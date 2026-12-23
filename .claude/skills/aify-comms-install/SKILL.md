@@ -49,7 +49,7 @@ present launcher does not prove it is current.
 - **Apply:** install/update only the selected components using their owning repositories. Confirm
   the selected versions and any destructive/configuration changes before executing.
 
-For clients, run the same installer for a missing or outdated integration, once per selected client:
+For missing clients, run the installer once per client:
 
 ```bash
 bash install.sh --client <claude|codex|hermes> <endpoint> # a new hook needs --standalone --with-hook
@@ -57,12 +57,14 @@ bash install.sh --client <claude|codex|hermes> <endpoint> # a new hook needs --s
 
 From PowerShell or cmd use `.\install.cmd` with the same arguments: a bare `bash` there is WSL's.
 
+To update a guided install, follow the guide's section on it. The installer above leaves aify-env and
+aify-wrapper at their old versions.
+
 For a local service, preserve existing configuration; run setup only for first installation, then
 stamp and rebuild when selected. A running container may still need an update.
 On agent hosts the guided install installs aify-env and stores the service key. After `--standalone`,
-follow [aify-env's own guide](https://github.com/zimdin12/aify-env) and reviewed repo `install.sh`;
-it installs/updates the package and checks registered-service credentials. aify-env's guide points to
-herdr's own installer after opt-in.
+follow [aify-env's own guide](https://github.com/zimdin12/aify-env) and reviewed repo `install.sh`.
+That guide points to herdr's own installer.
 
 aify-env defines the agents it starts, and since 0.9 a managed agent no host defines is never started.
 With the new aify-env running, `aify-env agents import` is a dry run; read it, `--write`, then
