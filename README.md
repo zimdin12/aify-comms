@@ -243,7 +243,8 @@ The separate dashboard on `:8801` serves no OpenAPI endpoint. Details:
 ## Notifications
 
 Both are off by default, and only messages addressed to you (`to: dashboard`) or channels you joined
-notify; repeats from one sender on one subject coalesce to one alert per 90 seconds.
+notify; repeats from one sender on one subject, or in one channel, coalesce to one alert per
+90 seconds.
 
 - **Desktop:** enable notifications in the dashboard and grant browser permission. `localhost` works
   over plain HTTP; a LAN address needs the HTTPS proxy (`docker compose --profile https up -d`),

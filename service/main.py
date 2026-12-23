@@ -301,6 +301,9 @@ def _setup_logging(config):
     else:
         fmt = "%(asctime)s %(levelname)s %(name)s: %(message)s"
     logging.basicConfig(level=level, format=fmt, stream=sys.stdout, force=True)
+    # httpx logs every request with its whole address at INFO, and the phone alerts' address is a secret (service/ntfy.py,
+    # C6). So its request lines stay out at every level; its warnings and errors stay in.
+    logging.getLogger("httpx").setLevel(logging.WARNING)
 
 
 logger = logging.getLogger(__name__)

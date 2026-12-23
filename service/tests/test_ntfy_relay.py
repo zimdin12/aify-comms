@@ -12,11 +12,14 @@ one and believed I was done.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import inspect
+import io
 import json
 import logging
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 
 from service import ntfy
 from service.tests._source import code_only
@@ -120,6 +123,12 @@ class CoalesceTests(unittest.TestCase):
         other = dict(self.msg, subject="gate 4")
         self.assertEqual(self.relay.enqueue("message_sent", other), "queued")
 
+    def test_posts_in_two_channels_are_two_alerts(self):
+        post = {"from": "a", "channel": "one", "body": "x"}
+        results = [self.relay.enqueue("channel_message", data, channel_joined=True)
+                   for data in (post, dict(post, channel="two"), dict(post, body="y"))]
+        self.assertEqual(results, ["queued", "queued", "coalesced"])
+
     def test_the_coalesce_map_is_pruned(self):
         for i in range(50):
             self.relay.enqueue("message_sent", dict(self.msg, subject=f"s{i}"))
@@ -162,7 +171,7 @@ class WorkerTests(unittest.IsolatedAsyncioTestCase):
 
         async def fake_post(item):
             posted.append(item)
-            return True
+            return 200
 
         relay._post = fake_post
         relay.start()
@@ -201,7 +210,7 @@ class WorkerTests(unittest.IsolatedAsyncioTestCase):
             seen.append(item["title"])
             if len(seen) == 1:
                 raise RuntimeError("nope")
-            return True
+            return 200
 
         relay._post = flaky
         relay.start()
@@ -317,6 +326,46 @@ class RealHttpTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("gate 3 is red", received.get("body", ""))
         self.assertEqual(relay.health()["sent"], 1)
         self.assertEqual(relay.health()["sendFailures"], 0)
+
+    async def test_the_topic_is_in_no_log_line_of_the_service(self):
+        """C6, with the logging the service runs with. The HTTP library logs each request with its whole address at INFO,
+        which no test of our own log lines can see."""
+        import asyncio as aio
+        from service.main import _setup_logging
+
+        root, library = logging.getLogger(), logging.getLogger("httpx")
+        before = root.handlers[:], root.level, library.level
+
+        def restore():
+            root.handlers[:], root.level = before[0], before[1]
+            library.setLevel(before[2])
+        self.addCleanup(restore)
+        for level in ("info", "debug"):
+            for status, line in ((200, None), (403, "status 403")):
+                with self.subTest(level=level, status=status):
+                    async def handle(reader, writer):
+                        await reader.read(65536)
+                        writer.write(b"HTTP/1.1 %d X\r\nContent-Length: 0\r\nConnection: close\r\n\r\n" % status)
+                        await writer.drain()
+                        writer.close()
+
+                    library.setLevel(logging.NOTSET)
+                    log = io.StringIO()
+                    with contextlib.redirect_stdout(log):
+                        _setup_logging(SimpleNamespace(log_level=level, log_format="text"))
+                    server = await aio.start_server(handle, "127.0.0.1", 0)
+                    async with server:
+                        relay = ntfy.NtfyRelay(f"http://127.0.0.1:{server.sockets[0].getsockname()[1]}/aify-secret-topic-9f3a")
+                        await relay._drain_once({"title": "t", "body": "b", "key": "k"})
+                    self.assertEqual(relay.health()["sent"], int(status == 200), "control: the request was made")
+                    self.assertNotIn("aify-secret-topic-9f3a", log.getvalue())
+                    if line:
+                        self.assertIn(line, log.getvalue())
+                    # Only that library's request lines are left out.
+                    library.warning("a warning of the library")
+                    logging.getLogger("another.library").info("another library's line")
+                    self.assertIn("a warning of the library", log.getvalue())
+                    self.assertIn("another library's line", log.getvalue())
 
     async def test_a_refused_connection_is_counted_not_raised(self):
         """The realistic outage: ntfy host down. It must not escape the worker or stop the drain."""

@@ -46,7 +46,7 @@ test("a message addressed to the operator qualifies", () => {
 });
 
 test("fleet chatter between agents does NOT qualify", () => {
-  // The hazard this feature is shaped around: 3,883 messages in 14 days, almost all agent-to-agent.
+  // The hazard this feature is shaped around: almost all messages are agent-to-agent.
   assert.equal(isForOperator("message_sent", { to: ["sc-fixtureworker"] }), false);
   assert.equal(isForOperator("message_sent", { to: ["sc-fixtureworker", "sc-fixtureplanner"] }), false);
   assert.equal(isForOperator("message_sent", {}), false);
@@ -227,6 +227,12 @@ test("coalescing keys on sender+subject, NOT message id", () => {
   const a = coalesceKey("message_sent", { id: "m1", from: "x", subject: "s" });
   const b = coalesceKey("message_sent", { id: "m2", from: "x", subject: "s" });
   assert.equal(a, b);
+});
+
+test("the channel is part of the key: a channel post has no subject", () => {
+  const key = (channel, from) => coalesceKey("channel_message", { channel, from, body: "x" });
+  assert.notEqual(key("one", "a"), key("two", "a"));
+  assert.notEqual(key("one", "a"), key("one", "b"));
 });
 
 test("the coalesce map does not grow without bound", () => {

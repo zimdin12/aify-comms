@@ -1,12 +1,12 @@
 """Mobile alerts via ntfy — one outbound POST, kept entirely off the message-send path.
 
-v0.4. The operator asked to hear their phone when an agent messages them. v0.3 shipped the desktop
-half (a browser Notification from the dashboard's existing socket, no server change at all); this is
-the half that works with no tab open and the laptop asleep.
+v0.4. The operator's phone makes a sound when an agent messages them. v0.3 shipped the desktop half (a
+browser Notification from the dashboard's existing socket, no server change at all); this is the half
+that works with no tab open and the laptop asleep.
 
 THE CONTRACT IS THE POINT, and it is `docs/V0.4_SPEC.md`. Review refused to let any code start on my
 first phrasing — "fire-and-forget with a bounded timeout" — because that sentence permits awaiting
-an HTTP call on a path carrying 3,883 messages a fortnight. What that produced:
+an HTTP call on the path every message takes. What that produced:
 
     C1  enqueue AFTER commit, beside the existing broadcasts
     C2  bounded queue, drop on full, never raise into the caller
@@ -15,7 +15,7 @@ an HTTP call on a path carrying 3,883 messages a fortnight. What that produced:
     C4b the enqueue is a plain `def` — an `async def` gets an `await` in front of it eventually
     C5  coalescing happens BEFORE the queue, or a burst sheds real alerts
     C6  the URL is a credential
-    C7  only what the operator was actually sent
+    C7  only messages to the operator, and posts in channels they joined
 
 WHY THIS IS ITS OWN MODULE. Same reason as `terminal_diagnostics.py` and `status_vocabulary.py`: logic
 that lives inside a 23k-line router is only reachable through the app, so it can only fail in
@@ -43,12 +43,12 @@ OPERATOR_RECIPIENT = "dashboard"
 # Mirrors notify.mjs. Everything else on the socket is fleet mechanics.
 NOTIFIABLE_EVENTS = frozenset({"message_sent", "channel_message"})
 
-# Same window and reasoning as the desktop side: measured cadence in an active thread is ~2-4
-# minutes per message, so this collapses a burst while letting a genuinely new message through.
+# Same window and reasoning as the desktop side: messages in an active thread come minutes apart, so this
+# collapses a burst while letting a genuinely new message through.
 COALESCE_WINDOW_SECONDS = 90.0
 
-# C2. At ~277 messages/day fleet-wide, of which operator-addressed is a small fraction, a queue that
-# reaches this depth means the worker is wedged — and the right response then is to shed, not grow.
+# C2. Few messages are addressed to the operator, so a queue that reaches this depth means the worker is
+# wedged — and the right response then is to shed, not grow.
 QUEUE_MAXSIZE = 256
 
 # C3. The worker's own bound. Nothing on a request path ever waits on this.
@@ -89,13 +89,13 @@ def qualifies(event: str, data: dict[str, Any], *, channel_joined: Optional[bool
 
 
 def coalesce_key(event: str, data: dict[str, Any]) -> str:
-    """Keyed on sender + subject, NOT message id.
+    """Keyed on sender + subject, NOT message id; for a channel post on channel + sender, as it has no subject.
 
     The id is unique per message, so keying on it would coalesce nothing during exactly the
     two-agent ping-pong burst this exists to collapse. Same key as notify.mjs.
     """
     d = data or {}
-    who = str(d.get("from") or d.get("channel") or "?").strip().lower()
+    who = "/".join(str(d.get(field)).strip().lower() for field in ("channel", "from") if d.get(field)) or "?"
     what = str(d.get("subject") or "").strip().lower()
     return f"{event}|{who}|{what}"
 
@@ -245,7 +245,8 @@ class NtfyRelay:
             del self._last_fired[k]
 
     # ── C3/C4: the worker owns the network and the timeout ───────────────────────────
-    async def _post(self, item: dict[str, str]) -> bool:
+    async def _post(self, item: dict[str, str]) -> int:
+        """The status code the server answered with."""
         import httpx
 
         async with httpx.AsyncClient(timeout=POST_TIMEOUT_SECONDS) as client:
@@ -258,27 +259,28 @@ class NtfyRelay:
                 # blew up on our own default title the first time it hit a real socket.
                 headers={"Title": header_safe(item["title"]), "Priority": "default"},
             )
-        return 200 <= response.status_code < 300
+        return response.status_code
 
     async def _drain_once(self, item: dict[str, str]) -> None:
         stamp = _now()
         try:
-            ok = await self._post(item)
+            status = await self._post(item)
         except Exception as exc:
             # C6 — the EXCEPTION OBJECT is not safe to log. httpx and friends put the request URL
             # in str(exc), so the obvious `logger.warning("...: %s", exc)` writes the credential to
-            # disk at exactly the moment something is going wrong. Class name only.
+            # disk at exactly the moment something is going wrong. Class name only. The library logs the URL by
+            # itself too, at INFO: `_setup_logging` in service/main.py keeps that out.
             self.send_failures += 1
             self.last_failure_at = stamp
             logger.warning("ntfy post failed (%s) for %s", type(exc).__name__, redact_url(self._url))
             return
-        if ok:
+        if 200 <= status < 300:
             self.sent += 1
             self.last_success_at = stamp
         else:
             self.send_failures += 1
             self.last_failure_at = stamp
-            logger.warning("ntfy post rejected for %s", redact_url(self._url))
+            logger.warning("ntfy post rejected (status %d) for %s", status, redact_url(self._url))
 
     async def run_worker(self) -> None:
         """Drains until cancelled. C4: a failed alert is a missed alert — no retry, no backoff."""
