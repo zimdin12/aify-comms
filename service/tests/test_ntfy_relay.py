@@ -328,28 +328,32 @@ class RealHttpTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(relay.health()["sendFailures"], 0)
 
     async def test_the_topic_is_in_no_log_line_of_the_service(self):
-        """C6, with the logging the service runs with. The HTTP library logs each request with its whole address at INFO,
-        which no test of our own log lines can see."""
+        """C6, with the logging the service runs with. httpx logs each request with its whole address at INFO, and
+        httpcore under it each answer's headers at DEBUG, where a redirect names the address again. No test of our own
+        log lines can see either."""
         import asyncio as aio
         from service.main import _setup_logging
 
-        root, library = logging.getLogger(), logging.getLogger("httpx")
-        before = root.handlers[:], root.level, library.level
+        root, libraries = logging.getLogger(), [logging.getLogger(name) for name in ("httpx", "httpcore")]
+        before = root.handlers[:], root.level, [library.level for library in libraries]
 
         def restore():
             root.handlers[:], root.level = before[0], before[1]
-            library.setLevel(before[2])
+            for library, was in zip(libraries, before[2]):
+                library.setLevel(was)
         self.addCleanup(restore)
         for level in ("info", "debug"):
-            for status, line in ((200, None), (403, "status 403")):
+            for status, line in ((200, None), (403, "status 403"), (301, "status 301")):
                 with self.subTest(level=level, status=status):
                     async def handle(reader, writer):
                         await reader.read(65536)
-                        writer.write(b"HTTP/1.1 %d X\r\nContent-Length: 0\r\nConnection: close\r\n\r\n" % status)
+                        location = b"Location: http://127.0.0.1/aify-secret-topic-9f3a\r\n" if status == 301 else b""
+                        writer.write(b"HTTP/1.1 %d X\r\n%sContent-Length: 0\r\nConnection: close\r\n\r\n" % (status, location))
                         await writer.drain()
                         writer.close()
 
-                    library.setLevel(logging.NOTSET)
+                    for library in libraries:
+                        library.setLevel(logging.NOTSET)
                     log = io.StringIO()
                     with contextlib.redirect_stdout(log):
                         _setup_logging(SimpleNamespace(log_level=level, log_format="text"))
@@ -361,10 +365,11 @@ class RealHttpTests(unittest.IsolatedAsyncioTestCase):
                     self.assertNotIn("aify-secret-topic-9f3a", log.getvalue())
                     if line:
                         self.assertIn(line, log.getvalue())
-                    # Only that library's request lines are left out.
-                    library.warning("a warning of the library")
+                    # Only what those two write below a warning is left out.
+                    for library in libraries:
+                        library.warning("a warning of %s", library.name)
+                        self.assertIn(f"a warning of {library.name}", log.getvalue())
                     logging.getLogger("another.library").info("another library's line")
-                    self.assertIn("a warning of the library", log.getvalue())
                     self.assertIn("another library's line", log.getvalue())
 
     async def test_a_refused_connection_is_counted_not_raised(self):

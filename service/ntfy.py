@@ -268,8 +268,8 @@ class NtfyRelay:
         except Exception as exc:
             # C6 — the EXCEPTION OBJECT is not safe to log. httpx and friends put the request URL
             # in str(exc), so the obvious `logger.warning("...: %s", exc)` writes the credential to
-            # disk at exactly the moment something is going wrong. Class name only. The library logs the URL by
-            # itself too, at INFO: `_setup_logging` in service/main.py keeps that out.
+            # disk at exactly the moment something is going wrong. Class name only. The libraries log the URL by
+            # themselves too: `_setup_logging` in service/main.py keeps that out.
             self.send_failures += 1
             self.last_failure_at = stamp
             logger.warning("ntfy post failed (%s) for %s", type(exc).__name__, redact_url(self._url))

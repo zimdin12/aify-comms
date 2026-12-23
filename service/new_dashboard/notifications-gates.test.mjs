@@ -22,9 +22,9 @@
 //     channel-list case below), which is what makes the pair tested rather than merely doubled.
 //
 // WHY THE MEMBERSHIP GATE MATTERS. It exists because of a review finding: the dashboard can SEE every channel,
-// not only the ones it joined, so "any channel_message" notified on traffic nobody subscribed to. The fleet
-// produced 3,883 messages in 14 days in two-agent bursts — a gate that fails open here does not merely annoy,
-// it gets the whole feature switched off. It must also fail CLOSED while the channel list is still loading,
+// not only the ones it joined, so "any channel_message" notified on traffic nobody subscribed to. Most messages
+// go between agents, in bursts — a gate that fails open here does not merely annoy, it gets the whole feature
+// switched off. It must also fail CLOSED while the channel list is still loading,
 // because "unknown membership" is the normal state for the first seconds after every reload.
 
 import assert from "node:assert/strict";
@@ -221,7 +221,7 @@ test("a message NOT addressed to the operator never reaches the gates", () => {
 
 test("a channel the operator joined still coalesces a burst", () => {
   // The gates and the coalescer compose: membership lets the first one through, and the second identical one
-  // inside the window collapses into it. Two-agent ping-pong at 2-4 minutes is the measured cadence.
+  // inside the window collapses into it. Two-agent ping-pong is the usual case.
   const burst = uniqueChannel();
   const outcomes = withChannels([{ name: "ops", members: ["dashboard"] }], () => [
     handle("channel_message", burst),
