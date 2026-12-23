@@ -2,9 +2,11 @@
 // node+git containers that install from nothing. Nothing here can reach the live service: the comms under test
 // publishes no port and holds a key made for this run, and every installer container starts empty.
 //
-//   node scripts/sandbox/install-chain-witness.mjs --env-ref <aify-env sha> --wrapper-ref <aify-wrapper sha> --out <dir>
+//   node scripts/sandbox/install-chain-witness.mjs --env-ref <aify-env sha> --other-env-ref <another aify-env sha>
+//     --wrapper-ref <aify-wrapper sha> --out <dir>
 //
-// Needs: the aify-env ref pushed, this checkout clean and its HEAD pushed (the served spec names HEAD as the artifact's git revision, and
+// The other aify-env is one that can run the install and is not the one this checkout pins, such as the pin before it.
+// Needs: both aify-env refs pushed, this checkout clean and its HEAD pushed (the served spec names HEAD as the artifact's git revision, and
 // the chain clones it from GitHub); AIFY_ENV_REPO and AIFY_WRAPPER_REPO checkouts holding the two refs.
 //
 // OWNERSHIP: a run owns only the names it creates (s2w-<run>-*), records each as it is made, removes only those, and
@@ -38,6 +40,10 @@
 //   keyed-continuation  that host's bridge then authenticates through httpCall from the published key alone
 //   path-not-selection  codex on PATH, not selected: never run, no codex launcher, no codex skills; claude's skills are
 //                     there (engaged); control: codex assets applied by hand make the same detector say PRESENT (E2)
+//   other-env-stays   a host with the other aify-env and its own Wrapper, updated by comms' installer with nobody to ask:
+//                     exit 0, both unchanged, and the last lines name the pinned commit and the command that brings it
+//   other-env-brought  that very command: the aify-env and the Wrapper this checkout pins are installed, and a next run
+//                     says nothing about them
 //   no-early-store    cold host holding an OLD key under the default reference: a plain comms install with a NEW key
 //                     whose artifact is unapproved is refused, and the stored key is still OLD (C2)
 
@@ -52,12 +58,12 @@ import { classifyReadBack, inspectArgs } from "./docker-readback.mjs";
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const arg = (name) => { const i = process.argv.indexOf(`--${name}`); return i === -1 ? "" : process.argv[i + 1]; };
-const ENV_REF = arg("env-ref"), WRAPPER_REF = arg("wrapper-ref"), OUT = arg("out");
+const ENV_REF = arg("env-ref"), OTHER_ENV_REF = arg("other-env-ref"), WRAPPER_REF = arg("wrapper-ref"), OUT = arg("out");
 const ENV_REPO = process.env.AIFY_ENV_REPO || path.join(os.homedir(), "projects", "aify-env");
 const WRAPPER_REPO = process.env.AIFY_WRAPPER_REPO || path.join(os.homedir(), "projects", "aify-wrapper");
 const IMAGE = process.env.WITNESS_NODE_IMAGE || "node:22-bookworm";
 const CLAUDE = process.env.WITNESS_CLAUDE_VERSION || "2.1.316"; // the real CLI, never logged in: it registers servers and plugins
-if (!ENV_REF || !WRAPPER_REF || !OUT) { console.error("usage: --env-ref <sha> --wrapper-ref <sha> --out <dir>"); process.exit(64); }
+if (!ENV_REF || !OTHER_ENV_REF || !WRAPPER_REF || !OUT) { console.error("usage: --env-ref <sha> --other-env-ref <sha> --wrapper-ref <sha> --out <dir>"); process.exit(64); }
 if (fs.existsSync(OUT)) { console.error(`${OUT} exists; a run writes a new directory`); process.exit(64); }
 fs.mkdirSync(OUT, { recursive: true });
 
@@ -236,6 +242,28 @@ try {
   const byHandRefused = byHand.status === 78 && /requires Env to place skills first/.test(byHand.out) && !codexSkills();
   row("path-not-selection", unselected && engaged && byHandRefused,
     `codex unselected: ${unselected ? "nothing" : "SOMETHING"} applied; claude skills ${engaged ? "present" : "ABSENT"}; by-hand assets without placement ${byHandRefused ? "refused" : "NOT refused"}`);
+
+  // Another aify-env, with the Wrapper it pins, then this checkout's installer as a user updates with it.
+  const u = host("u");
+  stubs(u, ["claude"]);
+  const pins = JSON.parse(fs.readFileSync(path.join(REPO, "mcp", "stdio", "package.json"), "utf8"));
+  const installed = () => JSON.parse(must("installed versions", sh(u, `node -e '
+    const { commands } = JSON.parse(require("fs").readFileSync(process.env.HOME + "/.local/share/aify/stack.json", "utf8"));
+    const root = (name) => require("path").resolve(commands[name].script, "../..");
+    import("/src/aify-comms/scripts/stack-record.mjs").then(({ payloadDigest }) => console.log(JSON.stringify({ env: payloadDigest(root("aify-env")),
+      pinsWrapper: require(root("aify-env") + "/package.json").aifyWrapper, wrapper: payloadDigest(root("aify-wrapper-check")) })))'`)).out);
+  const update = (approved = APPROVED) => sh(u, `cd /src/aify-comms && ${approved} bash install.sh --client claude http://comms:8800 2>&1 </dev/null`);
+  must("the other aify-env", sh(u, `cd /src/aify-comms && ${APPROVED} AIFY_INSTALL_ENV_SOURCE=github:zimdin12/aify-env#${OTHER_ENV_REF} bash install.sh --client claude http://comms:8800 2>&1 </dev/null`));
+  const old = installed(), kept = update(), still = installed();
+  save("other-env-stays.txt", `${JSON.stringify(old)}\n${kept.out}\n${JSON.stringify(still)}`);
+  const last = kept.out.trimEnd().split("\n").slice(-4).join("\n");
+  row("other-env-stays", kept.status === 0 && old.env !== pins.aifyEnvPayload && JSON.stringify(old) === JSON.stringify(still) && /were not changed/.test(last) && last.includes(pins.dependencies["aify-env"]),
+    `exit ${kept.status}; ${JSON.stringify(old) === JSON.stringify(still) ? "unchanged" : "CHANGED"}; last lines ${/were not changed/.test(last) ? "say so" : "do NOT say so"}`);
+  const command = last.split("\n").at(-1).trim();
+  const brought = sh(u, `AIFY_API_KEY=$(cat /tmp/key) ${command} 2>&1 </dev/null`), updated = installed(), next = update();
+  save("other-env-brought.txt", `${command}\n${brought.out}\n${JSON.stringify(updated)}\n--- next run ---\n${next.out}`);
+  row("other-env-brought", brought.status === 0 && updated.env === pins.aifyEnvPayload && updated.pinsWrapper === pins.dependencies["aify-wrapper"] && updated.wrapper !== old.wrapper && next.status === 0 && !/were not changed/.test(next.out),
+    `exit ${brought.status}; aify-env ${updated.env === pins.aifyEnvPayload ? "the pinned one" : "NOT the pinned one"}; aify-wrapper ${updated.wrapper !== old.wrapper ? "changed with it" : "NOT changed"}; next run exit ${next.status}, ${/were not changed/.test(next.out) ? "still offers" : "offers nothing"}`);
 
   // A credential already stored under the default reference survives a refused plain install (C2).
   const e = host("e");

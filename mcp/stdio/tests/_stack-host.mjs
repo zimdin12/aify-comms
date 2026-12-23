@@ -8,7 +8,10 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
+import pty from "node-pty";
+
 import { sealedChildEnv } from "./_child-env.mjs";
+import { payloadDigest } from "../node_modules/aify-env/lib/stack-packages.mjs";
 import { MINIMUM_AIFY_ENV_VERSION } from "../tier-version-check.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -54,9 +57,10 @@ fs.copyFileSync(process.env.STEP_FILE, path.join(root, "bin", "aify-env-install.
 
 /**
  * `recorded`: this host's stack was installed before; `edit` changes that record before it is written. Without it the
- * host is new. `npm` is false when the recorded Node has no npm beside it.
+ * host is new. `npm` is false when the recorded Node has no npm beside it. `pinned` is the hash the checkout records for
+ * the aify-env it is pinned to; without it the installed one is the pinned one.
  */
-export function host({ recorded = true, edit = (record) => record, version = MINIMUM_AIFY_ENV_VERSION, linked = false, usualFolder = false, npm = true } = {}) {
+export function host({ recorded = true, edit = (record) => record, version = MINIMUM_AIFY_ENV_VERSION, linked = false, usualFolder = false, npm = true, pinned } = {}) {
   const home = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "stack host ")));
   homes.push(home);
   const data = usualFolder ? path.join(home, ...(WINDOWS ? ["AppData", "Local"] : [".local", "share"])) : path.join(home, "data");
@@ -97,9 +101,11 @@ export function host({ recorded = true, edit = (record) => record, version = MIN
     fs.mkdirSync(path.dirname(nodeCopy), { recursive: true });
     try { fs.linkSync(process.execPath, nodeCopy); } catch { fs.copyFileSync(process.execPath, nodeCopy); }
     if (npm) write(npmCli, NPM);
-    write(script, "throw new Error('aify-env itself was run');\n");
+    write(script, `if (process.argv[2] !== "--version") throw new Error("aify-env itself was run");\nconsole.log("aify-env ${version} (build 01dbu11d)");\n`);
     write(path.join(pkg, "bin", "aify-env-install.mjs"), STEP);
-    write(path.join(pkg, "package.json"), JSON.stringify({ name: "aify-env", version }));
+    write(path.join(pkg, "package.json"), JSON.stringify({ name: "aify-env", version, aifyWrapper: "github:zimdin12/aify-wrapper#0000000" }));
+    const ours = path.join(home, "repo", "mcp", "stdio", "package.json");
+    write(ours, JSON.stringify({ ...JSON.parse(fs.readFileSync(ours, "utf8")), aifyEnvPayload: pinned ?? payloadDigest(pkg) }));
     const text = edit(structuredClone(good));
     write(record, typeof text === "string" ? text : JSON.stringify(text));
   }
@@ -110,22 +116,43 @@ export function host({ recorded = true, edit = (record) => record, version = MIN
 
 const lines = (file) => (fs.existsSync(file) ? fs.readFileSync(file, "utf8").trim().split("\n").filter(Boolean) : []);
 
-export function run(on, scriptName, args, { folders = [on.commandsDir, on.nvm], env = {} } = {}) {
-  const out = spawnSync(BASH, [slashes(path.join(on.home, "repo", "scripts", scriptName)), ...args], {
-    encoding: "utf8", input: "", timeout: 180_000, cwd: on.home,
-    env: sealedChildEnv({
-      PATH: [...folders.map(posix), "/usr/bin", "/bin"].join(":"), HOME: posix(on.home), USERPROFILE: on.home, LOCALAPPDATA: on.data, XDG_DATA_HOME: posix(on.data),
-      TMPDIR: posix(on.temp), AIFY_API_KEY: "inherited", CLAUDE_MCP_API_KEY: "inherited",
-      STEP_LOG: on.stepLog, NPM_LOG: on.npmLog, STEP_FILE: path.join(on.home, "step.mjs"), STEP_WRITES: path.join(on.home, "writes.json"),
-      WITH_API_KEY: undefined, WITH_HOOK: undefined, ENV_ENDPOINT_GIVEN: undefined, TAKE_OVER: undefined, AIFY_INSTALL_APPROVE: undefined, AIFY_INSTALL_ENV_SOURCE: undefined, ...env,
-    }),
+const commandOf = (on, scriptName, args) => [slashes(path.join(on.home, "repo", "scripts", scriptName)), ...args];
+const childEnv = (on, { folders = [on.commandsDir, on.nvm], env = {} } = {}) => sealedChildEnv({
+  PATH: [...folders.map(posix), "/usr/bin", "/bin"].join(":"), HOME: posix(on.home), USERPROFILE: on.home, LOCALAPPDATA: on.data, XDG_DATA_HOME: posix(on.data),
+  TMPDIR: posix(on.temp), AIFY_API_KEY: "inherited", CLAUDE_MCP_API_KEY: "inherited",
+  STEP_LOG: on.stepLog, NPM_LOG: on.npmLog, STEP_FILE: path.join(on.home, "step.mjs"), STEP_WRITES: path.join(on.home, "writes.json"),
+  WITH_API_KEY: undefined, WITH_HOOK: undefined, ENV_ENDPOINT_GIVEN: undefined, TAKE_OVER: undefined, AIFY_INSTALL_APPROVE: undefined, AIFY_INSTALL_ENV_SOURCE: undefined, ...env,
+});
+
+export function run(on, scriptName, args, options) {
+  const out = spawnSync(BASH, commandOf(on, scriptName, args), { encoding: "utf8", input: "", timeout: 180_000, cwd: on.home, env: childEnv(on, options) });
+  return { status: out.status, stdout: out.stdout, stderr: out.stderr, ...logged(on) };
+}
+
+/** The plain install's hand-off at a real terminal. `reply` is typed when a [y/N] question is on the screen. */
+export function handoffAtTerminal(on, reply, options) {
+  return new Promise((resolve) => {
+    let screen = "", asked = 0;
+    const child = pty.spawn(BASH, commandOf(on, "chain-handoff.sh", plainInstall(on)), { cols: 500, rows: 50, cwd: on.home, env: childEnv(on, options) });
+    child.onData((data) => {
+      screen += data;
+      if (screen.split("[y/N]").length - 1 > asked) { asked += 1; child.write(`${reply}\r`); }
+    });
+    child.onExit(({ exitCode }) => {
+      child.kill(); // On Windows node-pty keeps its own handles open until this, and the test file would never end.
+      resolve({ status: exitCode, screen, asked, ...logged(on) });
+    });
   });
+}
+
+function logged(on) {
   const parsed = (file) => lines(file).map((line) => JSON.parse(line));
   const steps = parsed(on.stepLog);
-  return { status: out.status, stdout: out.stdout, stderr: out.stderr, steps, questions: steps.filter((step) => step.question),
+  return { steps, questions: steps.filter((step) => step.question),
     installs: steps.filter((step) => !step.question), npm: parsed(on.npmLog), keys: lines(on.keyLog), temp: fs.readdirSync(on.temp) };
 }
 
 // A real path: Git Bash rewrites an invented one when it starts a native program.
 export const installerOf = (on) => slashes(path.join(on.home, "repo", "install.sh"));
-export const handoff = (on, options) => run(on, "chain-handoff.sh", ["claude", "http://comms.test:8800", installerOf(on)], options);
+const plainInstall = (on) => ["claude", "http://comms.test:8800", installerOf(on)];
+export const handoff = (on, options) => run(on, "chain-handoff.sh", plainInstall(on), options);

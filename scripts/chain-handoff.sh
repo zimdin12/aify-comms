@@ -13,7 +13,8 @@
 # WHERE THE CHAIN COMES FROM: `aify-env install`, run as its module, never through the `aify-env` command. An old one
 # could read an argument as a start, which supersedes the running environment. aify-env's own install keeps a copy of
 # Node, the packages and the commands, and writes what it did to `stack.json` (aify-env docs/STACK-INSTALL-v1.md).
-#   A record whose aify-env can run this install: that one, with the recorded Node.
+#   A record whose aify-env can run this install: that one, with the recorded Node. When its files are not those of the
+#     aify-env aify-comms is pinned to, it asks whether to bring the pinned one, and changes nothing without a yes.
 #   No record, or a recorded aify-env that is too old or has files missing: the one aify-comms is pinned to, or
 #     AIFY_INSTALL_ENV_SOURCE, is installed into a temporary folder. Its install step runs, and the folder is deleted.
 #     The recorded Node and npm bring it when they work, so a Node version switch never moves the stack to another Node.
@@ -25,6 +26,8 @@
 #
 # APPROVAL is the operator's: an artifact tuple the catalogue does not hold needs `--approve <digest>`, which an
 # unattended run passes as AIFY_INSTALL_APPROVE (digests separated by spaces), exactly as the refusal printed them.
+# The pinned aify-env's hash among them is the yes to bringing it. After a no, or with nobody to ask, the last lines say
+# which aify-env stayed and how to bring the pinned one.
 #
 # THE CHAIN'S KEY INPUT is never a temporary file, argv or the chain's environment: resolved by the installer's resolver
 # (api-key-for-install.sh, beside this script), it reaches the chain on stdin (`--secret-stdin`). The chain and every installer it runs start without this service's
@@ -109,13 +112,46 @@ bring_env() {
   CHAIN="${CHAIN//$'\r'/}"
 }
 
+# Asks about a recorded aify-env that is not the pinned one, and brings the pinned one after a yes. Otherwise STAYED holds
+# the last lines of this install. A source given by AIFY_INSTALL_ENV_SOURCE is not the pinned one, so nothing is offered.
+STAYED=
+offer_pinned_env() {
+  local answer installed source digest node npm checkout reply="" found="" kept="" word
+  [ -z "${AIFY_INSTALL_ENV_SOURCE:-}" ] || return 0
+  answer="$(stack_record other aify-env)" || exit 78
+  [ -n "$answer" ] || return 0
+  { IFS= read -r installed; IFS= read -r source; IFS= read -r digest; IFS= read -r node; IFS= read -r npm; IFS= read -r checkout; } <<< "${answer//$'\r'/}"
+  if [ -n "$checkout" ]; then
+    STAYED="aify-env is a linked checkout and is never replaced: $checkout ($installed). This aify-comms was tested with $source."
+    return 0
+  fi
+  for word in ${AIFY_INSTALL_APPROVE:-}; do
+    if [ "$word" = "$digest" ]; then found=yes; else kept="$kept $word"; fi
+  done
+  AIFY_INSTALL_APPROVE="${kept# }"
+  if [ -z "$found" ] && [ -t 0 ]; then
+    { echo "The installed aify-env is not the one this aify-comms was tested with."
+      echo "  installed: $installed"
+      echo "  tested:    $source"
+      printf 'Bring the tested aify-env and its aify-wrapper? That can also go back a version. [y/N] '; } >&2
+    IFS= read -r reply || reply=
+  fi
+  case "$found$reply" in
+    [yY]|[yY][eE][sS]) bring_env "${node:+$(unix_path "$node")}" "$npm" ;;
+    *) STAYED="aify-env and aify-wrapper were not changed. This install kept $installed.
+This aify-comms was tested with $source.
+To bring that one and its aify-wrapper, which can also go back a version, run in Bash:
+  AIFY_INSTALL_APPROVE=\"${AIFY_INSTALL_APPROVE:+$AIFY_INSTALL_APPROVE }$digest\" bash \"$INSTALLER\" --client $CLIENT $URL" ;;
+  esac
+}
+
 if has_stack_record; then
   take_over=
   [ "${TAKE_OVER:-false}" = true ] && take_over=take-over
   answer="$(stack_record runnable aify-env "$take_over")" || exit 78
   { IFS= read -r how; IFS= read -r node; IFS= read -r file; IFS= read -r why; } <<< "${answer//$'\r'/}"
   case "$how" in
-    run) CHAIN_NODE="$(unix_path "$node")"; CHAIN="$file" ;;
+    run) CHAIN_NODE="$(unix_path "$node")"; CHAIN="$file"; offer_pinned_env ;;
     replace) echo "The recorded aify-env cannot run this install: $why." >&2
       bring_env "${node:+$(unix_path "$node")}" "$file" ;;
     *) echo "The stack record $STACK_RECORD could not be read; nothing was installed." >&2; exit 78 ;;
@@ -145,6 +181,7 @@ status=$?
 # An install that ended well while PATH still finds another aify-env would hide that the old one runs.
 if [ "$status" -eq 0 ]; then
   has_stack_record || { echo "The install ended, but it left no stack record at $STACK_RECORD, so what it installed is unknown." >&2; exit 78; }
-  stack_record on-path aify-env || exit $?
+  stack_record on-path aify-env || status=$?
 fi
+case "$status" in 0|79) [ -z "$STAYED" ] || printf '%s\n' "$STAYED" >&2 ;; esac
 exit "$status"

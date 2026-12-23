@@ -234,11 +234,9 @@ lookup means the latest version is unknown. Do not invent an update verdict.
   For a selected service update, `bash scripts/stamp.sh` then `docker compose up -d --build` after
   separate approval for the service interruption. Service runtime includes `service/`, `mcp/` outside
   `mcp/stdio/`, and `config/`. A healthy container alone is no reason to skip an outdated build.
-- **Host with a guided install:** [update it with aify-env's installer](#updating-a-guided-install),
-  after the service runs the new commit. The Comms installer alone leaves aify-env and aify-wrapper at
-  their old versions, and still ends with `chain: complete`.
 - **Client host:** use `bash install.sh --client <claude|codex|hermes> <endpoint>` to enter the
-  guided chain for each selected missing client. Use `--standalone` only for a deliberate
+  guided chain for each selected missing or outdated client. For an update, read
+  [what it asks about aify-env](#updating-a-guided-install) first. Use `--standalone` only for a deliberate
   Comms client-only install. An existing Claude or Codex notification hook is refreshed; adding a new
   one requires `--standalone --with-hook`. Hermes gets no hook, because it drops `post_tool_call`
   output: the installer removes the one an earlier install added. Read the relevant
@@ -255,9 +253,9 @@ lookup means the latest version is unknown. Do not invent an update verdict.
   missing skills but warns that it cannot record the placement. Re-running standalone does not
   upgrade existing skill trees.
 - **Environment tier:** a guided client install installs aify-env if it is missing and stores the
-  service key. Run aify-env's own installer to update a guided install, after a `--standalone` client
-  install, or to choose its version yourself. It installs copies; only `--link` makes the commands run
-  the checkout.
+  service key. If another one than the tested one is installed, it [asks](#updating-a-guided-install). Run
+  aify-env's own installer only after a `--standalone` client install, or to choose its version yourself.
+  It installs copies; only `--link` makes the commands run the checkout.
   Follow the reviewed [aify-env checkout](https://github.com/zimdin12/aify-env)
   README and `install.sh`. Register the selected service through the comms client installer first,
   so env can check its registered-service credentials. In the aify-env checkout:
@@ -281,28 +279,25 @@ rebuilds, wrapper relaunches and herdr launches. Identify affected sessions and 
 
 ### Updating a guided install
 
-One run updates the bridge, the skills, the launcher, aify-env and aify-wrapper. The service has to run
-at the new commit first. Then, in the updated aify-comms checkout, on Windows in Git Bash:
+When the service runs the new commit, run the installer of the updated aify-comms checkout again, once
+for each client:
 
 ```bash
-COMMS=$(pwd -W 2>/dev/null || pwd)
-COMMIT=$(node -p 'require("./mcp/stdio/package.json").dependencies["aify-env"].split("#")[1]')
-git clone -c core.autocrlf=false https://github.com/zimdin12/aify-env ../aify-env-update
-cd ../aify-env-update && git checkout --detach "$COMMIT"
-./install.sh --connect aify-comms=<endpoint> --client claude --installer "aify-comms=$COMMS/install.sh"
+bash install.sh --client <claude|codex|hermes> <endpoint>
 ```
 
-- **Keep `-c core.autocrlf=false`.** With Git for Windows' default line endings, aify-env's installer stops
-  with "npm did not install the packages it was given" and changes nothing.
-- **It asks for two approvals,** `comms-bridge` and then `comms-skills`. A "no" leaves the installed commands
-  and the bridge as they were. The stored service key stays and is not asked for.
-- **Without a terminal,** add `--no-prompt --approve <digest> --approve <digest>`. A run without the digests is
-  refused, and the refusal prints both.
-- **It worked when** the run ends with `chain: complete` and exit 0, **and** `aify-env --version` names the same
-  build as `node bin/aify-env.mjs --version` in the new clone. The first alone proves nothing about aify-env.
-- The running aify-env keeps its old code until its next restart. The clone can be deleted afterwards.
+It updates the bridge, the skills and the launcher. aify-env and aify-wrapper are updated only after a yes:
 
-This was tried on Windows with Claude, on a copy of a guided install. Not tried: Linux, Codex and Hermes.
+- **The question.** Each aify-comms names the aify-env it was tested with, and that one brings its
+  aify-wrapper. If the installed files are others, the installer asks whether to bring the tested ones.
+- **It can't tell which is newer,** so a yes can also go back a version. The default is no.
+- **After a no, or without a terminal,** the install still ends with `chain: complete` and exit 0. Its last
+  lines then say that aify-env and aify-wrapper were not changed, and give the command that brings them.
+  Without those lines, the tested ones are installed.
+- **A linked checkout** of aify-env is never replaced. The last line names it. Update that checkout itself.
+- **To choose another version,** run aify-env's own installer from a clone at that commit. On Windows, clone it
+  with `git clone -c core.autocrlf=false`; with Git's default line endings its installer stops and changes nothing.
+- The running aify-env keeps its old code until its next restart.
 
 ## Migrating skills copied by an older installer
 

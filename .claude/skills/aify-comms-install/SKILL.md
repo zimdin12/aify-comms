@@ -49,7 +49,7 @@ present launcher does not prove it is current.
 - **Apply:** install/update only the selected components using their owning repositories. Confirm
   the selected versions and any destructive/configuration changes before executing.
 
-For missing clients, run the installer once per client:
+For missing or outdated clients, run the installer once per client:
 
 ```bash
 bash install.sh --client <claude|codex|hermes> <endpoint> # a new hook needs --standalone --with-hook
@@ -57,8 +57,8 @@ bash install.sh --client <claude|codex|hermes> <endpoint> # a new hook needs --s
 
 From PowerShell or cmd use `.\install.cmd` with the same arguments: a bare `bash` there is WSL's.
 
-To update a guided install, follow the guide's section on it. The installer above leaves aify-env and
-aify-wrapper at their old versions.
+It asks before it replaces aify-env and aify-wrapper. Without a yes they stay and its last lines say so:
+report them.
 
 For a local service, preserve existing configuration; run setup only for first installation, then
 stamp and rebuild when selected. A running container may still need an update.

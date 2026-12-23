@@ -40,6 +40,12 @@ With a record, `scripts/chain-handoff.sh` runs the recorded aify-env with the re
 
 `scripts/stack-record.mjs` is a second reader beside aify-wrapper's, because it runs before the pinned Wrapper is installed. The example records aify-env ships, `docs/stack-install-v1-examples.json`, hold both to the same verdicts. Whether a recorded aify-env is new enough is judged by what it can do and by `MINIMUM_AIFY_ENV_VERSION`, never by its commit: commits have no order without the history.
 
+## 2026-12-23: the installer offers the aify-env it was tested with
+
+An update of Comms left aify-env and aify-wrapper at their old versions and said nothing ([Comms #122](https://github.com/zimdin12/aify-comms/issues/122)). When the recorded aify-env can run the install but is not the pinned one, the installer now asks whether to bring the pinned one. It never swaps it without a yes, because the installed one may be somebody's choice and a hash cannot say which is newer. After a no, or with nobody to ask, the install ends well and its last lines say what stayed.
+
+The two are told apart by the hash of the package's files, `aifyEnvPayload` beside the pin in `mcp/stdio/package.json`. An installed copy does not know its commit, and the build that `aify-env --version` prints leaves out `package.json`, where aify-env pins aify-wrapper. A pin moves together with its hash; `another-aify-env-is-offered.test.js` fails otherwise.
+
 ## 2026-12-22: whoever asks for a restart or removal hears how it ended
 
 A restart or removal is queued, and its host may still refuse it. The tools answered "queued" and nobody was told the rest, so a restart refused after a model pick looked like one that had worked.
