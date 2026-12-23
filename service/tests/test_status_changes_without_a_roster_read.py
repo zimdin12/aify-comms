@@ -9,7 +9,7 @@ from types import SimpleNamespace
 import httpx
 import pytest
 
-from service import change_feed, clock, db, main, status_push, usage_cache
+from service import change_feed, clock, db, env_status, main, status_push, usage_cache
 from service.api_core import agent_state_mirror, status_entry, status_refresh
 from service.change_feed import CHANGE_FEED
 from service.config import ServiceConfig
@@ -32,7 +32,7 @@ class Clock:
     def install(self, patch):
         real_datetime = datetime
 
-        class UsageClock(real_datetime):
+        class TestDatetime(real_datetime):
             @classmethod
             def now(cls, tz=None):
                 return real_datetime.fromtimestamp(self.epoch, tz)
@@ -41,7 +41,8 @@ class Clock:
         patch.setattr(clock, 'wall_epoch', lambda: self.epoch, raising=False)
         patch.setattr(agent_state_mirror, 'clock', self.stamp)
         patch.setattr(usage_routes, '_now', self.stamp)
-        patch.setattr(usage_cache, 'datetime', UsageClock)
+        patch.setattr(usage_cache, 'datetime', TestDatetime)
+        patch.setattr(env_status, 'datetime', TestDatetime)
 
     async def advance(self, seconds):
         self.epoch += seconds
