@@ -28,7 +28,7 @@ import {
   rowRealId,
   rowResumeKey,
 } from "./hermes-gateway-protocol.js";
-import { keepLeftSession, ownSessionId, ownSessionRow } from "./hermes-own-session.mjs";
+import { keepLeftSession, ownSessionId, ownSessionIds, ownSessionRow } from "./hermes-own-session.mjs";
 
 export const ATTACH_WAIT_MS = Math.max(2000, Number(process.env.AIFY_HERMES_ATTACH_WAIT_MS || 25000));
 export const ATTACH_POLL_MS = Math.max(100, Number(process.env.AIFY_HERMES_ATTACH_POLL_MS || 750));
@@ -84,17 +84,17 @@ function defaultWriteActiveSessionFile(filePath, sessionId) {
 }
 
 /**
- * Leave the agent's conversation behind, for a fresh start the operator asked for: keep its id, then remove it from both
- * places that name it, so that nothing is delivered into the old conversation before the TUI has opened the new one.
+ * Leave the agent's conversation behind: keep its id, then remove it from both places that name it. After a Reset nothing
+ * is delivered into the old conversation before the TUI has opened the new one; after a removal a new agent with the same
+ * id doesn't get it.
  * @returns {string} the file the id is kept in, or "" when there was no conversation
  */
 export function leaveOwnSession(agentId, {
   activeSessionFile = process.env.AIFY_HERMES_ACTIVE_SESSION_FILE, tempDir = TMP_DIR, readMarker = readSessionIdMarker,
-  clearMarker = clearSessionMarker, keepLeft = keepLeftSession,
+  clearMarker = clearSessionMarker, keepLeft = keepLeftSession, reason = "a fresh conversation was asked for",
 } = {}) {
-  const left = ownSessionId(agentId, { activeSessionFile, tempDir, readMarker });
-  if (!left) return "";
-  const kept = keepLeft(agentId, left, "a fresh conversation was asked for");
+  let kept = "";
+  for (const left of ownSessionIds(agentId, { activeSessionFile, tempDir, readMarker })) kept = keepLeft(agentId, left, reason);
   clearMarker(agentId, tempDir);
   if (activeSessionFile) fs.rmSync(activeSessionFile, { force: true });
   return kept;
@@ -158,9 +158,9 @@ export async function runResolveSessionCli(agentId, deps = {}) {
 
   // An unexpanded `${HERMES_SESSION_ID}` is no id (2026-06-04).
   const explicit = String(explicitId || "").trim();
-  // The agent's own saved one is asked for too: the id the service names can be out of date.
+  // The agent's own two are asked for too: the id the service names, or the one in the TUI's file, can be out of date.
   const candidates = [...new Set([isUsableSessionId(explicit) ? explicit : "",
-    ownSessionId(id, { activeSessionFile, tempDir, readMarker })])].filter(Boolean);
+    ...ownSessionIds(id, { activeSessionFile, tempDir, readMarker })])].filter(Boolean);
   if (!candidates.length) {
     say("starts its first conversation.");
     return answer("", "none");

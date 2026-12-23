@@ -106,6 +106,14 @@ test("the id the service names is gone, the agent's own saved one is not: it get
   assert.match(seen.err.join(""), /resumes its own saved conversation: hermes no longer has 20200101_outdated/);
 });
 
+test("the conversation the TUI's file names is gone, the saved one is not: it gets that one back", async () => {
+  const activeSessionFile = path.join(DIR, "outdated.json");
+  fs.writeFileSync(activeSessionFile, JSON.stringify({ session_id: "20200101_outdated" }));
+  const { seen, run } = harness({ ...saved(SAVED), activeSessionFile, stored: [row("e", SAVED)] });
+  assert.deepEqual(await run(), { agentId: AGENT, resolved: SAVED, source: "listed" });
+  assert.deepEqual(seen.left.map(([id]) => id), ["20200101_outdated"]);
+});
+
 test("both are gone: it starts fresh, and both ids are kept", async () => {
   const { seen, run } = harness({ ...saved(SAVED), explicitId: "20200101_outdated" });
   assert.deepEqual(await run(), { agentId: AGENT, resolved: "", source: "gone" });
@@ -127,7 +135,7 @@ test("a fresh context asked for keeps the old id, and removes it from the saved 
   assert.equal(seen.cleared, 1);
   assert.equal(fs.existsSync(activeSessionFile), false, "the delivery loop would still deliver into the old conversation");
   assert.deepEqual(seen.methods, [], "nothing may name a conversation after that decision");
-  assert.equal(leaveOwnSession(AGENT, { activeSessionFile, readMarker: () => "", keepLeft: () => assert.fail("nothing to keep") }), "");
+  assert.equal(leaveOwnSession(AGENT, { activeSessionFile, tempDir: DIR, readMarker: () => "", keepLeft: () => assert.fail("nothing to keep") }), "");
 });
 
 test("the kept ids are one line each, oldest first", () => {

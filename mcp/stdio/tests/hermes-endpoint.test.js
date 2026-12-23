@@ -13,6 +13,7 @@ import { tmpDir } from "./_tmpdir.js";
 import {
   writeSessionIdMarker,
   readSessionIdMarker,
+  clearSessionMarker,
   isUsableSessionId,
 } from "../hermes-endpoint.js";
 
@@ -46,6 +47,10 @@ test("writeSessionIdMarker REFUSES to persist a ${...} placeholder", () => {
     // a real id IS persisted + read back
     assert.equal(writeSessionIdMarker("ag", "20260604_050351_21531a", { tempDir: dir }), true);
     assert.equal(readSessionIdMarker("ag", { tempDir: dir }), "20260604_050351_21531a");
+    // clearing it leaves another agent's
+    writeSessionIdMarker("ag-2", "another", { tempDir: dir });
+    clearSessionMarker("ag", dir);
+    assert.deepEqual(["ag", "ag-2"].map((id) => readSessionIdMarker(id, { tempDir: dir })), ["", "another"]);
   } finally {
     cleanup(dir);
   }

@@ -16,15 +16,20 @@ import { TMP_DIR } from "./hermes-env.mjs";
 import { pickSessionRowById } from "./hermes-gateway-protocol.js";
 import { stateRoot } from "./runtime-markers.js";
 
-/** The id of the agent's own conversation, or "" when it has none yet. */
-export function ownSessionId(agentId, {
+/** The ids that name the agent's own conversation: the one its TUI has open, then the saved one. None when it has none yet. */
+export function ownSessionIds(agentId, {
   activeSessionFile = process.env.AIFY_HERMES_ACTIVE_SESSION_FILE,
   tempDir = TMP_DIR,
   readMarker = readSessionIdMarker,
 } = {}) {
-  const open = readActiveSessionFile(activeSessionFile);
-  if (open) return open;
-  try { return String(readMarker(agentId, { tempDir }) || "").trim(); } catch { return ""; }
+  let saved = "";
+  try { saved = String(readMarker(agentId, { tempDir }) || "").trim(); } catch { /* unreadable: none saved */ }
+  return [...new Set([readActiveSessionFile(activeSessionFile), saved])].filter(Boolean);
+}
+
+/** The id of the agent's own conversation, or "" when it has none yet. */
+export function ownSessionId(agentId, options = {}) {
+  return ownSessionIds(agentId, options)[0] ?? "";
 }
 
 /** The agent's own row in a session list, matched by its live id or its durable key; null when it is not listed. */
