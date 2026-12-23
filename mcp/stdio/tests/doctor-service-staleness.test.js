@@ -175,7 +175,7 @@ test("a real bridge-only commit is selected by the real pathspec", () => {
   // CONTROL: the excludes still exclude. A commit touching only service/tests must not be selected,
   // or the pathspec selects everything and every row reads stale.
   let testsOnly = null;
-  for (const sha of git("log", "--format=%H", "-80", "--", "service/tests").split("\n").filter(Boolean)) {
+  for (const sha of git("log", "--no-merges", "--format=%H", "-80", "--", "service/tests").split("\n").filter(Boolean)) {
     const touched = git("show", "--name-only", "--format=", sha).split("\n").filter(Boolean);
     if (touched.length && touched.every((f) => f.startsWith("service/tests/"))) {
       testsOnly = sha;

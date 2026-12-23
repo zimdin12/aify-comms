@@ -16,6 +16,7 @@ credit evidence, but never use it to invalidate an allowed subscription window.
 from __future__ import annotations
 
 import json
+import logging
 import os
 import time
 from pathlib import Path
@@ -27,6 +28,8 @@ from service.usage_cache import SOURCE_OPENAI_CHATGPT_CODEX
 
 CHATGPT_USAGE_URL = "https://chatgpt.com/backend-api/wham/usage"
 SOURCE_ID = SOURCE_OPENAI_CHATGPT_CODEX
+
+logger = logging.getLogger(__name__)
 
 # Searched, never guessed by platform — the same lesson as the bridge collector: every bug here was
 # a wrong guess about a path, and each failed SILENTLY (no token -> stale numbers forever).
@@ -212,7 +215,9 @@ async def collect_openai_pool(*, timeout: float = 8.0) -> Optional[dict[str, Any
                 },
             )
         if res.status_code != 200:
+            logger.warning("OpenAI quota refused (status %d)", res.status_code)
             return None
         return build_pool(res.json())
-    except Exception:
+    except Exception as exc:
+        logger.warning("OpenAI quota not read (%s)", type(exc).__name__)  # never the exception: it can quote the request
         return None

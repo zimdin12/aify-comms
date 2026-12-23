@@ -13,6 +13,7 @@ token, or any refusal, is UNKNOWN (None), never a reassuring zero.
 from __future__ import annotations
 
 import json
+import logging
 import os
 from pathlib import Path
 from typing import Any, Optional
@@ -23,6 +24,8 @@ from service.usage_cache import SOURCE_ANTHROPIC_CLAUDE_MAX
 
 ANTHROPIC_USAGE_URL = "https://api.anthropic.com/api/oauth/usage"
 SOURCE_ID = SOURCE_ANTHROPIC_CLAUDE_MAX
+
+logger = logging.getLogger(__name__)
 
 
 def _credential_candidates() -> list[Path]:
@@ -99,7 +102,9 @@ async def collect_anthropic_pool(*, timeout: float = 8.0) -> Optional[dict[str, 
                 headers={"authorization": f"Bearer {token}", "anthropic-beta": "oauth-2025-04-20", "accept": "application/json"},
             )
         if res.status_code != 200:
+            logger.warning("Anthropic quota refused (status %d)", res.status_code)
             return None
         return build_pool(res.json(), oauth)
-    except Exception:
+    except Exception as exc:
+        logger.warning("Anthropic quota not read (%s)", type(exc).__name__)  # never the exception: it can quote the request
         return None
