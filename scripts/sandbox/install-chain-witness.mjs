@@ -19,8 +19,8 @@
 // state that entry left on the same host, and no-early-store's host is prepared on purpose (aify-env installed, an
 // OLD key stored) before its entry runs. So is old-npm-install's (an aify-env in npm's global folder).
 //   unapproved        an artifact is not approved: refused naming its --approve digest; nothing connected
-//   no-policy         every artifact approved, no managed Claude policy on this host: refused with the one command that
-//                     prepares it, and that command works. Every other host starts with the file it wrote
+//   root-policy       every artifact approved, no managed Claude policy on this host: as root, which every container here
+//                     is, the install writes it and says so. Every other host starts with that file
 //   missing-key       then, no key supplied or stored: exit non-zero naming credentialRef;
 //                     no registry, no launcher
 //   render-after      cold host, aify-env's entry run from another directory with a RELATIVE key file (C6): acquires,
@@ -172,14 +172,15 @@ try {
   const digests = [];
   let refusal = sh(a, `${ENV_ENTRY} 2>&1`);
   save("unapproved.txt", refusal.out);
+  const early = exists(a, POLICY);
   row("unapproved", refusal.status !== 0 && Boolean(digestIn(refusal.out)) && !exists(a, "~/.aify/services.json"), `exit ${refusal.status}; digest ${digestIn(refusal.out) ?? "none"}`);
   for (let digest = digestIn(refusal.out); digest && !digests.includes(digest); digest = digestIn(refusal.out)) {
     digests.push(digest);
     refusal = sh(a, `${ENV_ENTRY} ${digests.map((d) => `--approve ${d}`).join(" ")} 2>&1`);
   }
-  save("no-policy.txt", refusal.out);
-  const prepare = refusal.out.split("\n").find((line) => /'prepare-policy'/.test(line)) ?? "false";
-  row("no-policy", refusal.status !== 0 && !exists(a, POLICY) && sh(a, prepare).status === 0 && exists(a, POLICY), `exit ${refusal.status}; ${prepare === "false" ? "no command named" : "command named"}`);
+  save("root-policy.txt", refusal.out);
+  const said = refusal.out.includes(`running as root: wrote Claude's channel policy, ${POLICY}`);
+  row("root-policy", !early && said && exists(a, POLICY), `before any approval ${early ? "WRITTEN" : "absent"}; then ${exists(a, POLICY) ? "written" : "ABSENT"}, ${said ? "and said so" : "but NOT said"}`);
   policyText = must("policy text", sh(a, `cat ${POLICY}`)).out;
   refusal = sh(a, `${ENV_ENTRY} ${digests.map((d) => `--approve ${d}`).join(" ")} 2>&1`);
   save("missing-key.txt", refusal.out);
