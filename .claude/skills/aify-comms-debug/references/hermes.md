@@ -56,22 +56,21 @@ fails rather than requeueing forever.
 **Symptom.** An agent resumes while the host stays up, but after a stop and start it comes up in a
 new session with its history gone.
 
-**First look [host]:** `~/.local/state/aify-comms/hermes-left-conversations/<agent>.log`. Every conversation an
-agent started without is one line there: when, its id, and why.
+**First look [host]:** `~/.local/state/aify-comms/hermes-left-conversations/<agent>.log` has one line for every
+conversation the agent started without: when, its id, and why.
 
-Before hermes 1.0.7 a session has two ids: a durable `session_key` (`YYYYMMDD_HHMMSS_hex`, what `--resume`
-needs) and a gateway `sid` (short hex, new on every gateway restart). Since 1.0.7 they are one, and new ones read
-`local-<hex>`. The saved id `aify-hermes-session-<agent>` in the temp directory must hold the durable key:
+The saved id `aify-hermes-session-<agent>` in the temp directory must hold the durable key, which `--resume` needs:
+`YYYYMMDD_HHMMSS_hex`, or `local-<hex>` since hermes 1.0.7, never a short hex `sid`.
 
-- `resolve-session` (`runResolveSessionCli`) asks hermes for the saved conversation, and opens it when it is not
-  listed. Only hermes answering that it does not exist starts a fresh one. An unreachable gateway resumes the saved id.
-- `startResumeMarkerSync` in the delivery loop keeps the saved id on the conversation the agent's own TUI has open,
-  every ~20s, so sessions the operator starts by typing are captured too.
+- `resolve-session` opens the saved conversation. Only hermes answering that it does not exist starts a fresh one;
+  without a gateway the saved id is resumed.
+- `startResumeMarkerSync` in the delivery loop saves the id the agent's own TUI has open every ~20s, also one
+  the operator started by typing.
 - hermes deletes sessions that never had a turn, so an agent whose workspace has **no** saved
   sessions starting fresh is correct.
 
-**Check [host].** `cat "${TEMP:-${TMP:-/tmp}}/aify-hermes-session-<agent>"` should be a `YYYYMMDD_HHMMSS_hex` key
-or a `local-<hex>` one before and after a restart. Whether hermes still has it, with hermes' own Python:
+**Check [host].** `cat "${TEMP:-${TMP:-/tmp}}/aify-hermes-session-<agent>"` should be the same
+durable key before and after a restart. Whether hermes still has it, with hermes' own Python:
 `python3 -c "from hermes_state import SessionDB; print(SessionDB().get_session('<key>'))"`
 (`None` = gone, fresh is correct). To restore a known conversation, set its durable key in the
 agent's **Edit…** → *Native session handle* field.

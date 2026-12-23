@@ -100,7 +100,7 @@ const CEILINGS = {
   "aify-comms-debug/references/dispatch-bridges.md": 5_764,
   "aify-comms-debug/references/dispatch-delivery.md": 6_637,  // #50: steer left the tools, -4
   "aify-comms-debug/references/dispatch-launch.md": 4_943,
-  "aify-comms-debug/references/hermes.md": 8_822,
+  "aify-comms-debug/references/hermes.md": 8_816,
   "aify-comms-debug/references/lifecycle.md": 6_448,  // 0.9.15: Stop is the kill, Hold/Release, Delete session; paid by trims, -1; 0.9.17 launch roots -6
   "aify-comms-debug/references/pi.md": 2_152,
   "aify-comms-debug/references/status-model.md": 6_915,  // #64: Claude Stop no longer reads the transcript, -72

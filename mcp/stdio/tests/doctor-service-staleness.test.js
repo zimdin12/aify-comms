@@ -152,6 +152,7 @@ test("a real bridge-only commit is selected by the real pathspec", () => {
   // The property itself, run against git rather than against the arrays: only git can say what a
   // pathspec SELECTS. The subject is found, not hardcoded: the newest commit whose every changed file
   // is under mcp/stdio/. If none exists in range the test says so rather than passing on an empty search.
+  // Merges are left out: `<merge>^..<merge>` also holds the commits it brought in.
   const git = (...args) => execFileSync("git", args, { cwd: REPO, encoding: "utf8" }).trim();
   const spec = [
     ...SERVICE_RUNTIME_PATHS,
@@ -159,7 +160,7 @@ test("a real bridge-only commit is selected by the real pathspec", () => {
   ];
 
   let bridgeOnly = null;
-  for (const sha of git("log", "--format=%H", "-40", "--", "mcp/stdio").split("\n").filter(Boolean)) {
+  for (const sha of git("log", "--no-merges", "--format=%H", "-40", "--", "mcp/stdio").split("\n").filter(Boolean)) {
     const touched = git("show", "--name-only", "--format=", sha).split("\n").filter(Boolean);
     if (touched.length && touched.every((f) => f.startsWith("mcp/stdio/"))) {
       bridgeOnly = sha;
