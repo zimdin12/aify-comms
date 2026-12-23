@@ -6,6 +6,9 @@
 //     runnable   what runs the install? 0: prints, a line each, `run`, the recorded Node and the recorded install step;
 //                or `replace`, the Node and the npm to bring a fresh aify-env with (empty when the recorded Node does
 //                not work), and why. `take-over`: also when the command file changed, because the install moves it away.
+//     other      after `run`: is that aify-env the one aify-comms is pinned to, by the hash of its files? Nothing when it
+//                is. Else a line each: the installed one's name, the pinned source, the pinned hash, the Node and the npm to
+//                bring it with (as for `replace`), and the checkout when it is a linked one, which is never replaced.
 //     on-path    after an install: is the file on PATH the recorded command? 0: yes.
 //     package    prints the recorded package's package.json when the file on PATH is the recorded command, else nothing.
 //   stack-record.mjs fresh <node> <npm prefix> <source>
@@ -14,14 +17,14 @@
 //
 // IT RUNS BEFORE ANY DEPENDENCY IS INSTALLED (chain-handoff.sh, components.sh), so it imports nothing from
 // node_modules. aify-wrapper has its own reader; the examples aify-env ships, docs/stack-install-v1-examples.json, hold
-// both to the same verdicts. It never runs a command to learn what it is: a bare `aify-env` starts the host tier. It
-// runs the recorded Node with `--version`, and an install step with one `--supports-...` question at a time.
+// both to the same verdicts. It never runs a bare `aify-env`, which starts the host tier. It runs the recorded Node and
+// aify-env with `--version`, and an install step with one `--supports-...` question at a time.
 
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { MINIMUM_AIFY_ENV_VERSION, compareVersions } from "../mcp/stdio/tier-version-check.mjs";
 
@@ -71,6 +74,7 @@ export function parseStackRecord(source, platform = process.platform) {
   return problem ? { problem } : { record };
 }
 
+const PINS = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "mcp", "stdio", "package.json");
 const UPDATE = "Run `./install.sh` in a current clone of aify-env, then rerun this.";
 const TAKE_OVER = "Rerun this with --take-over-commands, which moves that file to a backup folder and writes the command again.";
 const REPAIR = `aify-env's own install writes and repairs it. ${UPDATE}`;
@@ -143,7 +147,21 @@ function whyUnable(node, script) {
   return ABILITIES[Object.keys(ABILITIES).find((question) => answer(node, [stepBeside(script), question]) === null)] ?? "";
 }
 
+/** A package's files as one hash, without what npm installs into it: aify-env's own recipe (its lib/stack-packages.mjs). */
+export function payloadDigest(root) {
+  const sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex");
+  const walk = (dir, prefix = "") => fs.readdirSync(dir, { withFileTypes: true }).sort((a, b) => (a.name < b.name ? -1 : 1)).flatMap((entry) => {
+    if ((!prefix && entry.name === "node_modules") || entry.name === "__pycache__" || entry.name.endsWith(".pyc")) return [];
+    const file = path.join(dir, entry.name), relative = prefix + entry.name;
+    return entry.isDirectory() ? walk(file, `${relative}/`) : [[relative, sha256(fs.readFileSync(file))]];
+  });
+  return sha256(JSON.stringify(walk(root)));
+}
+
 const npmBeside = (node) => path.join(path.dirname(node), ...(process.platform === "win32" ? [] : ["..", "lib"]), "node_modules", "npm", "bin", "npm-cli.js");
+
+/** The recorded Node and its npm, or two empty words when it has none: then the ones on PATH. */
+const bringWith = (node) => (isFile(npmBeside(node)) ? [node, npmBeside(node)] : ["", ""]);
 
 /** The recorded aify-env and its Node; or, when it cannot run this install, what a fresh copy is brought with. */
 function runnable(file, name, onPath, takeOver) {
@@ -163,7 +181,18 @@ function runnable(file, name, onPath, takeOver) {
     refuse(`The recorded aify-env cannot run this install: ${why}. Nothing was installed.`,
       `It is a linked checkout: update ${checkout} (git pull) and run its ./install.sh, then rerun this.`);
   }
-  return ["replace", ...(works && isFile(npmBeside(node)) ? [node, npmBeside(node)] : ["", ""]), why];
+  return ["replace", ...(works ? bringWith(node) : ["", ""]), why];
+}
+
+/** A recorded aify-env that can run the install, and is not the pinned one. A hash cannot say which of two is newer. */
+function other(file, name) {
+  const { node: { path: node }, commands: { [name]: { script } } } = readRecord(file);
+  const { dependencies: { [name]: source }, aifyEnvPayload: pinned } = JSON.parse(fs.readFileSync(PINS, "utf8"));
+  if (!hash(pinned)) refuse(`${PINS} records no hash for the aify-env it is pinned to. Nothing was installed.`);
+  // A checkout holds more than its package, so its hash would always differ and say nothing.
+  const checkout = linkedCheckout(file, script);
+  if (!checkout && payloadDigest(path.dirname(packageFile(script))) === pinned) return [];
+  return [answer(node, [script, "--version"]) || "aify-env of an unknown version", source, pinned, ...bringWith(node), checkout];
 }
 
 /** The install step of an aify-env that npm just put under `prefix`. */
@@ -203,12 +232,12 @@ function recordedPackage(file, name, onPath) {
   return placeOf(record, name, onPath) === "ours" ? [packageFile(record.commands[name].script)] : [];
 }
 
-const VERBS = { runnable, fresh, "on-path": checkOnPath, package: recordedPackage };
+const VERBS = { runnable, other, fresh, "on-path": checkOnPath, package: recordedPackage };
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const [verb, ...args] = process.argv.slice(2);
   try {
-    if (!VERBS[verb]) refuse("usage: stack-record.mjs runnable|on-path|package <stack.json> <command> <file on PATH>, or fresh <node> <npm prefix> <source>");
+    if (!VERBS[verb]) refuse("usage: stack-record.mjs runnable|other|on-path|package <stack.json> <command> <file on PATH>, or fresh <node> <npm prefix> <source>");
     for (const line of VERBS[verb](...args)) console.log(line);
   } catch (error) {
     // Anything unforeseen refuses too: a record that could not be judged is never read as "no record".

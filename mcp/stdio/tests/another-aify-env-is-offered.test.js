@@ -8,7 +8,7 @@ import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { payloadDigest } from "../node_modules/aify-env/lib/stack-packages.mjs";
-import { handoff, host, removeHosts } from "./_stack-host.mjs";
+import { handoff, handoffAtTerminal, host, removeHosts } from "./_stack-host.mjs";
 
 const STDIO = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 const PACKAGE = JSON.parse(fs.readFileSync(path.join(STDIO, "package.json"), "utf8"));
@@ -41,7 +41,7 @@ test("with nobody to ask, another aify-env stays, the install ends well, and the
   assert.match(last, STAYED);
   assert.match(last, /build 01dbu11d/, "the installed one is not named");
   assert.ok(last.includes(PIN.split("#")[1]), "the pinned commit is not named");
-  assert.ok(last.includes(`AIFY_INSTALL_APPROVE=${OTHER}`) && /install\.sh/.test(last) && last.includes("--client claude"), "the command that brings it is not there");
+  assert.ok(last.includes(`AIFY_INSTALL_APPROVE="${OTHER}"`) && /install\.sh/.test(last) && last.includes("--client claude"), "the command that brings it is not there");
   assert.doesNotMatch(out.stderr, /\b(newer|outdated)\b/, "a hash does not tell which one is newer");
 });
 
@@ -64,6 +64,42 @@ test("another approval is not a yes to this", () => {
   assert.deepEqual([out.status, out.npm], [0, []], out.stderr);
   assert.deepEqual(approvals(out.installs[0]), [CHAINS_OWN]);
   assert.match(out.stderr, STAYED);
+  assert.ok(out.stderr.includes(`AIFY_INSTALL_APPROVE="${CHAINS_OWN} ${OTHER}"`), "the command it prints drops the approvals this run had");
+});
+
+test("at a terminal it asks once, a yes brings the pinned one, and anything else keeps the installed one", async () => {
+  const yes = await handoffAtTerminal(host({ pinned: OTHER }), "y");
+  assert.deepEqual([yes.status, yes.asked, yes.npm.length, yes.installs.length], [0, 1, 1, 1], yes.screen);
+  assert.match(yes.screen, /installed: aify-env [\s\S]*tested: [\s\S]*can also go back a version/);
+  assert.doesNotMatch(yes.screen, STAYED);
+  assert.ok(!yes.installs[0].args.includes("--no-prompt"), "CONTROL: this was not a terminal");
+  for (const reply of ["", "n", "yess"]) {
+    const no = await handoffAtTerminal(host({ pinned: OTHER }), reply);
+    assert.deepEqual([no.status, no.asked, no.npm.length, no.installs.length], [0, 1, 0, 1], `${JSON.stringify(reply)}: ${no.screen}`);
+    assert.match(no.screen, STAYED);
+  }
+  const same = await handoffAtTerminal(host(), "y");
+  assert.deepEqual([same.status, same.asked, same.npm.length], [0, 0, 0], same.screen);
+});
+
+test("a source given by hand is not the pinned one, so nothing is offered", () => {
+  const out = handoff(host({ pinned: OTHER }), { env: { AIFY_INSTALL_ENV_SOURCE: "github:somebody/aify-env#1" } });
+  assert.deepEqual([out.status, out.npm], [0, []], out.stderr);
+  assert.doesNotMatch(out.stderr, STAYED);
+});
+
+test("a checkout without the hash refuses before anything runs", () => {
+  const out = handoff(host({ pinned: "" }));
+  assert.equal(out.status, 78, out.stderr);
+  assert.match(out.stderr, /records no hash for the aify-env it is pinned to/);
+  assert.deepEqual([out.installs, out.npm, out.keys], [[], [], []]);
+});
+
+test("when only PATH is left to the user, what stayed is still said last", () => {
+  const on = host({ pinned: OTHER });
+  const out = handoff(on, { folders: [on.nvm] });
+  assert.equal(out.status, 79, out.stderr);
+  assert.match(out.stderr, /One step is left to you[\s\S]*aify-env and aify-wrapper were not changed/);
 });
 
 test("an aify-env that differs only in the aify-wrapper it pins counts as another", () => {
