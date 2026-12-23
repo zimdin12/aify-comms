@@ -18,8 +18,8 @@ import { commsBridgeEndpoint, ownedCommsLaunch } from "./service-env-names.mjs";
 import { loadSettingsEnv } from "./load-env.js";
 import { envAgentId } from "./bound-agent-id.mjs";
 import {
-  channelSessionOptsIn, collectUnseen, cueMarkForSession, hookOutput, inboxUrl, nextCue, noticeText, queuedCueText,
-  rememberSeen, seenForSession, seenRecord,
+  channelSessionOptsIn, collectUnseen, copyRecord, hookOutput, inboxUrl, nextCue, noticeText, queuedCueText, rememberSeen,
+  withCopyRecord,
 } from "./notify-notice.mjs";
 
 // Capture launch facts before filling legacy endpoint and key settings from settings.local.json.
@@ -151,23 +151,30 @@ const queuedChannel = channelSessionOptsIn(process.env);
 async function fetchPage(offset) {
   // NEVER FOLLOWED: `fetch` re-sends headers on a redirect, so a 302 would hand the key to whatever
   // it points at. A 3xx fails `res.ok` like any other non-2xx.
-  const resp = await fetch(inboxUrl(SERVER_URL, agentId, offset, { queuedChannel }), {
-    headers, redirect: "manual", signal: AbortSignal.timeout(3000),
-  });
+  let resp;
+  try {
+    resp = await fetch(inboxUrl(SERVER_URL, agentId, offset, { queuedChannel }), {
+      headers, redirect: "manual", signal: AbortSignal.timeout(3000),
+    });
+  } catch (error) {
+    // EVERY AGENT ON THIS HOST READS THE FILE, so a slow answer does not write it: it says nothing about the next one
+    // (#115). A host that drops packets looks the same from here, and is asked again at every check.
+    if (error?.name !== "TimeoutError") {
+      try { fs.writeFileSync(DOWN_FILE, String(Date.now())); } catch {}
+    }
+    throw error;
+  }
   if (!resp.ok) return null;
   try { fs.unlinkSync(DOWN_FILE); } catch {}
   return resp.json();
 }
 
 const stored = readStored();
-const seenIds = seenForSession(stored, SESSION, HARNESS);
-const cueMark = cueMarkForSession(stored, SESSION);
+const { known, ids: seenIds, lastIds, mark: cueMark } = copyRecord(stored, SESSION, HARNESS);
 let collected;
 try {
   collected = await collectUnseen(fetchPage, seenIds);
 } catch {
-  // Only a transport failure marks the server down.
-  try { fs.writeFileSync(DOWN_FILE, String(Date.now())); } catch {}
   process.exit(0);
 }
 
@@ -196,9 +203,12 @@ if (fresh.length || cue.due) {
   if (!stillOwned()) process.exit(0);
   process.stdout.write(output + "\n");
 }
-// Kept even when nothing was printed: a queued count that fell must be the one a later rise is measured from.
-if (fresh.length || cue.mark.queued !== cueMark.queued || cue.mark.namedSince !== cueMark.namedSince) {
+// Kept even when nothing was printed: a queued count that fell must be the one a later rise is measured from, and a
+// copy without a record would start over from another copy's at its next check.
+if (!known || fresh.length || cue.mark.queued !== cueMark.queued || cue.mark.namedSince !== cueMark.namedSince) {
   if (!stillOwned()) process.exit(0);
-  const last = fresh.length ? { harness: HARNESS, ids: fresh.map((m) => m.id) } : stored?.last;
-  try { fs.writeFileSync(SEEN_FILE, JSON.stringify(seenRecord(SESSION, rememberSeen(seenIds, fresh), cue.mark, last))); } catch {}
+  const record = {
+    ids: rememberSeen(seenIds, fresh), mark: cue.mark, lastIds: fresh.length ? fresh.map((m) => m.id) : lastIds,
+  };
+  try { fs.writeFileSync(SEEN_FILE, JSON.stringify(withCopyRecord(stored, SESSION, HARNESS, record))); } catch {}
 }

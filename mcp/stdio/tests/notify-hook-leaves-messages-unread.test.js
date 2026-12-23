@@ -277,13 +277,26 @@ test("collectUnseen: the reviewer's 21, an old service, and a failing later page
 });
 
 test("the pure pieces: seen ids are bounded, others' shape is unchanged, the overflow is counted", async () => {
-  const { hookOutput, inboxUrl, noticeText, rememberSeen, unseen, seenForSession, seenRecord, NOTICE_LIMIT } =
+  const { hookOutput, inboxUrl, noticeText, rememberSeen, unseen, copyRecord, withCopyRecord, NOTICE_LIMIT } =
     await import("../notify-notice.mjs");
   // Seen ids belong to one session: a new session is shown what an earlier one already was.
-  assert.deepEqual(seenForSession(seenRecord("s1", ["a"]), "s1"), ["a"]);
-  assert.deepEqual(seenForSession(seenRecord("s1", ["a"]), "s2"), []);
-  assert.deepEqual(seenForSession(["a"], "s1"), [], "a pre-session bare list belongs to no session");
-  assert.deepEqual(seenForSession(null, "s1"), []);
+  const mark = { namedSince: null, queued: 0 };
+  const written = (stored, harness, ids, lastIds) => withCopyRecord(stored, "s1", harness, { ids, mark, lastIds });
+  const seen = (stored, session, harness) => copyRecord(stored, session, harness).ids;
+  assert.deepEqual(seen(written(null, "", ["a"], ["a"]), "s1"), ["a"]);
+  assert.deepEqual(seen(written(null, "", ["a"], ["a"]), "s2"), []);
+  assert.deepEqual(seen(["a"], "s1"), [], "a pre-session bare list belongs to no session");
+  assert.deepEqual(seen(null, "s1"), []);
+  // A record written before copies had their own: its reader keeps every id, and a resumed session all but the last notice.
+  const older = { session: "s1", ids: ["a", "b"], last: { harness: "1", ids: ["b"] } };
+  assert.deepEqual([seen(older, "s1", "1"), seen(older, "s1", "2")], [["a", "b"], ["a"]]);
+  assert.deepEqual(seen({ session: "s1", ids: ["a"] }, "s1", "1"), ["a"], "one that never printed a body");
+  // Copies are kept up to a bound, the newest writers first.
+  let record = null;
+  for (let n = 1; n <= 9; n += 1) record = written(record, String(n), [`m${n}`], []);
+  record = written(record, "3", ["m3"], []);
+  assert.deepEqual([record.last.harness, ...record.others.map((copy) => copy.last.harness)], ["3", "9", "8", "7", "6", "5", "4", "2"]);
+  assert.ok(record.others.every((copy) => !copy.others), "a kept copy carries no copies of its own");
   assert.ok(Number.isInteger(NOTICE_LIMIT) && NOTICE_LIMIT > 0);
   const many = Array.from({ length: 250 }, (_, n) => ({ id: `m${n}` }));
   const remembered = rememberSeen([], many);
@@ -299,7 +312,7 @@ test("the pure pieces: seen ids are bounded, others' shape is unchanged, the ove
   });
   assert.match(inboxUrl("http://x", "a/b"), /\/inbox\/a%2Fb\?.*peek=1/);
   const text = noticeText({ messages: [{ id: "m", from: "p", body: "b" }], total: 4, agentId: "me" });
-  assert.match(text, /3 more unread/);
+  assert.match(text, /and 3 more/);
   assert.match(text, /type="response".*inReplyTo/);
   assert.doesNotMatch(text, /comms_send\(from=/);
   assert.match(text, /Stdio only:.*from="me"/);

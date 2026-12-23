@@ -96,7 +96,7 @@ test("every message queued and nothing claims them: a cue names them, without a 
       const first = await poll(url, scratch);
       assert.ok(urls.some((u) => /[?&]queuedChannel=2(&|$)/.test(u)), `the session did not ask: ${JSON.stringify(urls)}`);
       assert.doesNotMatch(first, /body of/, "a queued body was repeated");
-      assert.match(first, /2 unread message\(s\) are queued for this session's channel/);
+      assert.match(first, /2 message\(s\) are queued for this session's channel/);
       assert.match(first, /\(2 unread in this agent's whole inbox\)/);
       assert.match(first, /Newly queued, 2 named here/, "the cue says how many it names");
       assert.deepEqual(namedIds(first), ["m-2", "m-1"]);
@@ -159,7 +159,7 @@ test("an ordinary message behind any number of queued ones is shown on the first
     await withScratch(async (scratch) => {
       const context = await poll(url, scratch);
       assert.deepEqual(shownIds(context), ["m-0"]);
-      assert.match(context, /420 unread message\(s\) are queued/);
+      assert.match(context, /420 message\(s\) are queued/);
       assert.equal(namedIds(context).length, 20, "the window names the twenty newest and counts the rest");
     });
   } finally {
@@ -336,7 +336,7 @@ test("queued work no run can name is still counted: a batched message, a requeue
       assert.deepEqual(namedIds(await poll(url, scratch)), ["m-1"], "control");
       const counted = async (label) => {
         const context = await poll(url, scratch);
-        assert.match(context, new RegExp(`${population.filter((m) => m.run).length} unread message\\(s\\) are queued`), label);
+        assert.match(context, new RegExp(`${population.filter((m) => m.run).length} message\\(s\\) are queued`), label);
         assert.match(context, /None is named here/, label);
       };
       population.unshift(message(2, runAt(1, "run-m"))); // batched into the run already named
@@ -356,7 +356,7 @@ test("queued work no run can name is still counted: a batched message, a requeue
 });
 
 test("the pure pieces: who opts in, the mark, what a cue says", async () => {
-  const { channelSessionOptsIn, collectUnseen, cueMarkForSession, nextCue, queuedCueText, seenRecord } = await import("../notify-notice.mjs");
+  const { channelSessionOptsIn, collectUnseen, copyRecord, nextCue, queuedCueText, withCopyRecord } = await import("../notify-notice.mjs");
   const page = (queuedForChannel) => async () => ({ total: 0, unreadTotal: 2, messages: [], queuedForChannel });
   assert.equal((await collectUnseen(page({ total: 2 }), [])).queued, null, "a window with no list is no window");
   assert.equal((await collectUnseen(page({ total: 2, newest: [] }), [])).queued.total, 2, "control: a well-formed window");
@@ -365,9 +365,10 @@ test("the pure pieces: who opts in, the mark, what a cue says", async () => {
   assert.equal(channelSessionOptsIn({ AIFY_CHANNEL_ROUTE: "plugin" }), false, "no runtime named");
 
   const mark = { namedSince: ["t1", "r1"], queued: 3 };
-  assert.deepEqual(cueMarkForSession(seenRecord("s1", ["a"], mark), "s1"), mark);
-  assert.deepEqual(cueMarkForSession(seenRecord("s1", ["a"], mark), "s2"), { namedSince: null, queued: 0 }, "another session");
-  assert.deepEqual(cueMarkForSession({ session: "s1", ids: ["a"], cued: ["q"] }, "s1"), { namedSince: null, queued: 0 },
+  const record = withCopyRecord(null, "s1", "1", { ids: ["a"], mark, lastIds: [] });
+  assert.deepEqual(copyRecord(record, "s1", "1").mark, mark);
+  assert.deepEqual(copyRecord(record, "s2", "1").mark, { namedSince: null, queued: 0 }, "another session");
+  assert.deepEqual(copyRecord({ session: "s1", ids: ["a"], cued: ["q"] }, "s1").mark, { namedSince: null, queued: 0 },
     "a 2df43e00 record");
 
   const window = { total: 3, newest: [
@@ -383,5 +384,5 @@ test("the pure pieces: who opts in, the mark, what a cue says", async () => {
 
   const cue = queuedCueText({ named: [{ messageId: "m-1", from: "p", body: "secret body" }], queuedTotal: 5, unreadTotal: 7, agentId: "me" });
   assert.doesNotMatch(cue, /secret body/);
-  assert.match(cue, /^aify-comms: 5 unread .*\(7 unread in this agent's whole inbox\)\. Newly queued, 1 named here:\n- from p, MessageId: m-1\n/s);
+  assert.match(cue, /^aify-comms: 5 message\(s\) are queued .*\(7 unread in this agent's whole inbox\)\. Newly queued, 1 named here:\n- from p, MessageId: m-1\n/s);
 });

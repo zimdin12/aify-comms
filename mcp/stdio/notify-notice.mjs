@@ -31,6 +31,7 @@ import { DEV_ROUTE, PLUGIN_ROUTE } from "./channel-producer.mjs";
 
 const MAX_BODY = 800;
 const SEEN_LIMIT = 200;
+const OTHER_COPIES = 7;
 const INBOX_WINDOW = 20;
 export const NOTICE_LIMIT = 3;
 
@@ -47,8 +48,8 @@ export function inboxUrl(serverUrl, agentId, offset = 0, { queuedChannel = false
 
 /**
  * The first `limit` unread messages this session has not been shown, newest first, and the unread
- * total. `fetchPage(offset)` returns one inbox page, or null for a refusal; a transport failure on the
- * FIRST page is thrown, so the caller can mark the service down, and on a later page ends the walk.
+ * total. `fetchPage(offset)` returns one inbox page, or null for a refusal; a failure on the FIRST page is
+ * thrown, because then nothing is known, and on a later page ends the walk.
  *
  * It ends: every page either adds an id it has not looked at or stops the walk, which also stops it
  * against a service too old to know `offset` (it returns the first page again). And it is short: the
@@ -88,38 +89,48 @@ export async function collectUnseen(fetchPage, seenIds, limit = NOTICE_LIMIT) {
 }
 
 /**
- * The ids already shown to THIS session; a record from another session, or none, is an empty set.
+ * What THIS open copy of the session was already told. A session can be open twice, and each copy is its own reader
+ * with its own harness process, so each has a record: the newest at the top level, the rest in `others`. A record of
+ * another session, or none, tells nothing.
  *
- * THE LAST NOTICE COUNTS ONLY FOR THE HARNESS PROCESS IT WAS PRINTED FOR. A check in the background can end after that
- * process has quit, or after its last request, and then nobody read the notice. The resumed session is shown it
- * again: a message named twice across a restart is better than one never named.
- */
-export function seenForSession(stored, session, harness = "") {
-  if (!stored || typeof stored !== "object" || Array.isArray(stored)) return [];
-  if (stored.session !== session || !Array.isArray(stored.ids)) return [];
-  const unproven = Array.isArray(stored.last?.ids) && stored.last.harness !== harness ? stored.last.ids : [];
-  return stored.ids.filter((id) => !unproven.includes(id));
-}
-
-/**
- * What this session was already told about queued messages: `namedSince`, the newest ORDERED RUN it named, as
- * [requestedAt, runId], and `queued`, the count it was last told. A record of another session, or one written before
- * either existed (2df43e00 kept `cued` ids), tells nothing.
+ * A COPY WITH NO RECORD YET (`known` false) starts from the newest one, without its last notice. A check in the
+ * background can end after its harness has quit, or after its last request, and then nobody read that notice. The
+ * resumed session is shown it again: a message named twice across a restart is better than one never named.
+ *
+ * `mark` is what it was told about queued messages: `namedSince`, the newest ORDERED RUN it named, as
+ * [requestedAt, runId], and `queued`, the count it was last told. A record written before either existed (2df43e00
+ * kept `cued` ids) has neither.
  *
  * THE WATERMARK ORDERS RUNS, NOT DELIVERIES. A run requeued after a failure keeps its requestedAt and id, a message
  * batched into a queued run joins that run's key, and a run arriving later at the same instant with a lower id
  * orders before the mark (the order of ids is a declared policy, not creation order). None of those is named;
  * each raises the queued count, which is what `nextCue` reports.
  */
-export function cueMarkForSession(stored, session) {
-  const own = stored?.session === session ? stored : {};
-  const namedSince = Array.isArray(own.namedSince) && own.namedSince.length === 2 ? own.namedSince : null;
-  return { namedSince, queued: Number.isInteger(own.queued) ? own.queued : 0 };
+export function copyRecord(stored, session, harness = "") {
+  const newest = stored?.session === session && Array.isArray(stored.ids) ? stored : { ids: [] };
+  const own = [newest, ...(newest.others ?? [])].find((copy) => copy.last?.harness === harness);
+  const { ids, namedSince, queued, last } = own ?? newest;
+  const lastIds = last?.ids ?? [];
+  return {
+    known: Boolean(own),
+    ids: own ? ids : ids.filter((id) => !lastIds.includes(id)),
+    lastIds: own ? lastIds : [],
+    mark: {
+      namedSince: Array.isArray(namedSince) && namedSince.length === 2 ? namedSince : null,
+      queued: Number.isInteger(queued) ? queued : 0,
+    },
+  };
 }
 
-/** `last` is the newest notice that carried message bodies: `{ harness, ids }`. */
-export function seenRecord(session, ids, mark = { namedSince: null, queued: 0 }, last = undefined) {
-  return { session, ids, namedSince: mark.namedSince, queued: mark.queued, last };
+/**
+ * `stored` with this copy's record made the newest. `lastIds` are the ids of its newest notice that carried bodies.
+ * Nothing says when a copy is closed, so the ones that wrote longest ago are dropped; one that is still open then
+ * starts again as a new copy does.
+ */
+export function withCopyRecord(stored, session, harness, { ids, mark, lastIds }) {
+  const { others = [], ...newest } = stored?.session === session && Array.isArray(stored.ids) ? stored : {};
+  const rest = [newest, ...others].filter((copy) => copy.last && copy.last.harness !== harness);
+  return { session, ids, ...mark, last: { harness, ids: lastIds }, others: rest.slice(0, OTHER_COPIES) };
 }
 
 const runKey = (entry) => [String(entry.requestedAt || ""), String(entry.runId || "")];
@@ -145,7 +156,7 @@ export function queuedCueText({ named, queuedTotal, unreadTotal, agentId }) {
   const which = named.length
     ? `Newly queued, ${named.length} named here:\n${lines.join("\n")}`
     : "None is named here: the newer ones joined runs already named, or order before one.";
-  return `aify-comms: ${queuedTotal} unread message(s) are queued for this session's channel and arrive as channel ` +
+  return `aify-comms: ${queuedTotal} message(s) are queued for this session's channel and arrive as channel ` +
     `events, so their bodies are not repeated here (${unreadTotal} unread in this agent's whole inbox). ${which}\n` +
     `comms_inbox() lists unread messages; comms_inbox(messageId="<id>") reads one. ` +
     `Stdio only: add agentId="${agentId}".`;
@@ -175,6 +186,7 @@ function formatMessage(m) {
   ].filter((line, i) => line || i === 3).join("\n");
 }
 
+/** A notice says what ARRIVED: a message can be read between the check and the request that carries the notice. */
 export function noticeText({ messages, total, agentId }) {
   const urgent = messages.filter((m) => m.priority === "urgent").length;
   const high = messages.filter((m) => m.priority === "high").length;
@@ -182,12 +194,12 @@ export function noticeText({ messages, total, agentId }) {
     ? `INCOMING: ${urgent} URGENT message(s). Process now before continuing.`
     : high
       ? `INCOMING: ${high} high-priority message(s). Read and address now.`
-      : `INCOMING: ${messages.length} new message(s). Process these as part of your current work.`;
+      : `INCOMING: ${messages.length} message(s) arrived. Process these as part of your current work.`;
   const more = total > messages.length
-    ? `\n\n...and ${total - messages.length} more unread (call comms_inbox to see them).`
+    ? `\n\n...and ${total - messages.length} more (call comms_inbox to see them).`
     : "";
   return `${SAFETY_HEADER}\n\n${header}\n\n${messages.map(formatMessage).join("\n\n")}${more}` +
-    `\n\nThese stay unread until you read them with comms_inbox or reply. When a reply is owed, ` +
+    `\n\nThis notice marks nothing as read; comms_inbox or a reply does. When a reply is owed, ` +
     `use comms_send to the sender with type="response" and inReplyTo set to the message ID. ` +
     `Stdio only: use agentId="${agentId}" to read and from="${agentId}" to reply.`;
 }
