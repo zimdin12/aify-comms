@@ -19,8 +19,8 @@
 // state that entry left on the same host, and no-early-store's host is prepared on purpose (aify-env installed, an
 // OLD key stored) before its entry runs. So is old-npm-install's (an aify-env in npm's global folder).
 //   unapproved        an artifact is not approved: refused naming its --approve digest; nothing connected
-//   no-policy         every artifact approved, no managed Claude policy on this host: refused with the one command that
-//                     prepares it, and that command works. Every other host starts with the file it wrote
+//   root-policy       every artifact approved, no managed Claude policy on this host: as root, which every container here
+//                     is, the install writes it and says so. Every other host starts with that file
 //   missing-key       then, no key supplied or stored: exit non-zero naming credentialRef;
 //                     no registry, no launcher
 //   render-after      cold host, aify-env's entry run from another directory with a RELATIVE key file (C6): acquires,
@@ -172,14 +172,15 @@ try {
   const digests = [];
   let refusal = sh(a, `${ENV_ENTRY} 2>&1`);
   save("unapproved.txt", refusal.out);
+  const early = exists(a, POLICY);
   row("unapproved", refusal.status !== 0 && Boolean(digestIn(refusal.out)) && !exists(a, "~/.aify/services.json"), `exit ${refusal.status}; digest ${digestIn(refusal.out) ?? "none"}`);
   for (let digest = digestIn(refusal.out); digest && !digests.includes(digest); digest = digestIn(refusal.out)) {
     digests.push(digest);
     refusal = sh(a, `${ENV_ENTRY} ${digests.map((d) => `--approve ${d}`).join(" ")} 2>&1`);
   }
-  save("no-policy.txt", refusal.out);
-  const prepare = refusal.out.split("\n").find((line) => /'prepare-policy'/.test(line)) ?? "false";
-  row("no-policy", refusal.status !== 0 && !exists(a, POLICY) && sh(a, prepare).status === 0 && exists(a, POLICY), `exit ${refusal.status}; ${prepare === "false" ? "no command named" : "command named"}`);
+  save("root-policy.txt", refusal.out);
+  const said = refusal.out.includes(`running as root: wrote Claude's channel policy, ${POLICY}`);
+  row("root-policy", !early && said && exists(a, POLICY), `before any approval ${early ? "WRITTEN" : "absent"}; then ${exists(a, POLICY) ? "written" : "ABSENT"}, ${said ? "and said so" : "but NOT said"}`);
   policyText = must("policy text", sh(a, `cat ${POLICY}`)).out;
   refusal = sh(a, `${ENV_ENTRY} ${digests.map((d) => `--approve ${d}`).join(" ")} 2>&1`);
   save("missing-key.txt", refusal.out);
@@ -249,9 +250,9 @@ try {
   const pins = JSON.parse(fs.readFileSync(path.join(REPO, "mcp", "stdio", "package.json"), "utf8"));
   const installed = () => JSON.parse(must("installed versions", sh(u, `node -e '
     const { commands } = JSON.parse(require("fs").readFileSync(process.env.HOME + "/.local/share/aify/stack.json", "utf8"));
-    const root = (name) => require("path").resolve(commands[name].script, "../..");
+    const root = (name) => require("path").resolve(commands[name].script, "../.."), env = require(root("aify-env") + "/package.json");
     import("/src/aify-comms/scripts/stack-record.mjs").then(({ payloadDigest }) => console.log(JSON.stringify({ env: payloadDigest(root("aify-env")),
-      pinsWrapper: require(root("aify-env") + "/package.json").aifyWrapper, wrapper: payloadDigest(root("aify-wrapper-check")) })))'`)).out);
+      pinsWrapper: env.aifyWrapper, wrapperOfPin: env.aifyWrapperPayload, wrapper: payloadDigest(root("aify-wrapper-check")) })))'`)).out);
   const update = (approved = APPROVED) => sh(u, `cd /src/aify-comms && ${approved} bash install.sh --client claude http://comms:8800 2>&1 </dev/null`);
   must("the other aify-env", sh(u, `cd /src/aify-comms && ${APPROVED} AIFY_INSTALL_ENV_SOURCE=github:zimdin12/aify-env#${OTHER_ENV_REF} bash install.sh --client claude http://comms:8800 2>&1 </dev/null`));
   const old = installed(), kept = update(), still = installed();
@@ -262,8 +263,8 @@ try {
   const command = last.split("\n").at(-1).trim();
   const brought = sh(u, `AIFY_API_KEY=$(cat /tmp/key) ${command} 2>&1 </dev/null`), updated = installed(), next = update();
   save("other-env-brought.txt", `${command}\n${brought.out}\n${JSON.stringify(updated)}\n--- next run ---\n${next.out}`);
-  row("other-env-brought", brought.status === 0 && updated.env === pins.aifyEnvPayload && updated.pinsWrapper === pins.dependencies["aify-wrapper"] && updated.wrapper !== old.wrapper && next.status === 0 && !/were not changed/.test(next.out),
-    `exit ${brought.status}; aify-env ${updated.env === pins.aifyEnvPayload ? "the pinned one" : "NOT the pinned one"}; aify-wrapper ${updated.wrapper !== old.wrapper ? "changed with it" : "NOT changed"}; next run exit ${next.status}, ${/were not changed/.test(next.out) ? "still offers" : "offers nothing"}`);
+  row("other-env-brought", brought.status === 0 && updated.env === pins.aifyEnvPayload && updated.pinsWrapper === pins.dependencies["aify-wrapper"] && updated.wrapper === updated.wrapperOfPin && next.status === 0 && !/were not changed/.test(next.out),
+    `exit ${brought.status}; aify-env ${updated.env === pins.aifyEnvPayload ? "the pinned one" : "NOT the pinned one"}; aify-wrapper ${updated.wrapper === updated.wrapperOfPin ? "the one it pins" : "NOT the one it pins"}; next run exit ${next.status}, ${/were not changed/.test(next.out) ? "still offers" : "offers nothing"}`);
 
   // A credential already stored under the default reference survives a refused plain install (C2).
   const e = host("e");
