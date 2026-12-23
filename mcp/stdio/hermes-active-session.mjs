@@ -166,17 +166,18 @@ export async function runResolveSessionCli(agentId, deps = {}) {
     return answer("", "none");
   }
 
-  let found = { resumeId: candidates[0], how: "not checked: no gateway" };
+  let asked = candidates[0];
+  let found = { resumeId: asked, how: "not checked: no gateway" };
   const gone = [];
   const wsUrl = String(gatewayUrl).trim();
   if (wsUrl) {
     let client = null;
     try {
       client = await openClient(wsUrl);
-      for (const candidate of candidates) {
-        found = await lookUpSession(client, candidate);
+      for (asked of candidates) {
+        found = await lookUpSession(client, asked);
         if (!found.gone) break;
-        gone.push([candidate, found.gone]);
+        gone.push([asked, found.gone]);
       }
     } catch (error) {
       found.how = `not checked: ${error?.message || error}`;
@@ -196,7 +197,8 @@ export async function runResolveSessionCli(agentId, deps = {}) {
   if (activeSessionFile) {
     try { writeActiveSessionFile(activeSessionFile, found.resumeId); } catch { /* the TUI writes its own */ }
   }
-  say(`resumes ${found.resumeId} (${found.how}).`);
+  // Where the id came from is the first question when an agent resumes the wrong conversation.
+  say(`resumes ${found.resumeId}, ${asked === explicit ? "the one named at launch" : "its own last one"} (${found.how}).`);
   return answer(found.resumeId, found.how.split(":")[0]);
 }
 
