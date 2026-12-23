@@ -250,9 +250,9 @@ try {
   const pins = JSON.parse(fs.readFileSync(path.join(REPO, "mcp", "stdio", "package.json"), "utf8"));
   const installed = () => JSON.parse(must("installed versions", sh(u, `node -e '
     const { commands } = JSON.parse(require("fs").readFileSync(process.env.HOME + "/.local/share/aify/stack.json", "utf8"));
-    const root = (name) => require("path").resolve(commands[name].script, "../..");
+    const root = (name) => require("path").resolve(commands[name].script, "../.."), env = require(root("aify-env") + "/package.json");
     import("/src/aify-comms/scripts/stack-record.mjs").then(({ payloadDigest }) => console.log(JSON.stringify({ env: payloadDigest(root("aify-env")),
-      pinsWrapper: require(root("aify-env") + "/package.json").aifyWrapper, wrapper: payloadDigest(root("aify-wrapper-check")) })))'`)).out);
+      pinsWrapper: env.aifyWrapper, wrapperOfPin: env.aifyWrapperPayload, wrapper: payloadDigest(root("aify-wrapper-check")) })))'`)).out);
   const update = (approved = APPROVED) => sh(u, `cd /src/aify-comms && ${approved} bash install.sh --client claude http://comms:8800 2>&1 </dev/null`);
   must("the other aify-env", sh(u, `cd /src/aify-comms && ${APPROVED} AIFY_INSTALL_ENV_SOURCE=github:zimdin12/aify-env#${OTHER_ENV_REF} bash install.sh --client claude http://comms:8800 2>&1 </dev/null`));
   const old = installed(), kept = update(), still = installed();
@@ -263,8 +263,8 @@ try {
   const command = last.split("\n").at(-1).trim();
   const brought = sh(u, `AIFY_API_KEY=$(cat /tmp/key) ${command} 2>&1 </dev/null`), updated = installed(), next = update();
   save("other-env-brought.txt", `${command}\n${brought.out}\n${JSON.stringify(updated)}\n--- next run ---\n${next.out}`);
-  row("other-env-brought", brought.status === 0 && updated.env === pins.aifyEnvPayload && updated.pinsWrapper === pins.dependencies["aify-wrapper"] && updated.wrapper !== old.wrapper && next.status === 0 && !/were not changed/.test(next.out),
-    `exit ${brought.status}; aify-env ${updated.env === pins.aifyEnvPayload ? "the pinned one" : "NOT the pinned one"}; aify-wrapper ${updated.wrapper !== old.wrapper ? "changed with it" : "NOT changed"}; next run exit ${next.status}, ${/were not changed/.test(next.out) ? "still offers" : "offers nothing"}`);
+  row("other-env-brought", brought.status === 0 && updated.env === pins.aifyEnvPayload && updated.pinsWrapper === pins.dependencies["aify-wrapper"] && updated.wrapper === updated.wrapperOfPin && next.status === 0 && !/were not changed/.test(next.out),
+    `exit ${brought.status}; aify-env ${updated.env === pins.aifyEnvPayload ? "the pinned one" : "NOT the pinned one"}; aify-wrapper ${updated.wrapper === updated.wrapperOfPin ? "the one it pins" : "NOT the one it pins"}; next run exit ${next.status}, ${/were not changed/.test(next.out) ? "still offers" : "offers nothing"}`);
 
   // A credential already stored under the default reference survives a refused plain install (C2).
   const e = host("e");
