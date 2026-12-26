@@ -73,8 +73,23 @@ class Socket:
 
 
 async def settle():
-    # The application still chooses and runs the timer. This is only test observation time.
-    await asyncio.sleep(0.25)
+    """Pass timers already due and join the feed's own read and broadcast, including follow-up batches."""
+    loop = asyncio.get_running_loop()
+    while True:
+        if task := CHANGE_FEED._flush_task:
+            await task
+        timer = CHANGE_FEED._flush_handle
+        now = loop.time()
+        due = CHANGE_FEED._batch_at
+        if due is not None:
+            assert timer and not timer.cancelled(), 'pending feed batch lost its timer'
+            assert due <= now + max(change_feed.COALESCE_S, change_feed.LIVENESS_COALESCE_S), 'batch on another clock'
+        checkpoint = loop.create_future()
+        loop.call_at(due if due is not None else now, checkpoint.set_result, None)
+        await checkpoint
+        if CHANGE_FEED._flush_task is None and CHANGE_FEED._batch_at is None:
+            return
+        assert CHANGE_FEED._flush_handle is not timer or timer is None, 'scheduled feed timer did not run'
 
 
 def cached(agent=AGENT):
@@ -279,7 +294,24 @@ def test_a_failed_refresh_does_not_hide_peer_expiry(tmp_path, monkeypatch, renew
 
             if renew:
                 await publish(site, publication=2, every_ms=30_000)
+            # The sweep also runs when renewal leaves the status unchanged.
+            # Observe its completion, not a notification that must not arrive.
+            reconcile = main._run_dispatch_reconcile_once
+            swept = asyncio.get_running_loop().create_future()
+
+            async def observed_sweep():
+                try:
+                    result = await reconcile()
+                except Exception as error:
+                    swept.set_exception(error)
+                    raise
+                swept.set_result(result)
+                return result
+
+            monkeypatch.setattr(main, '_run_dispatch_reconcile_once', observed_sweep)
             await site.time.advance(52)  # First periodic sweep, before the renewed deadline.
+            await swept
+            await settle()
             expected = 'online' if renew else 'unknown'
             assert cached()['status'] == cached(PEER)['status'] == expected
             assert site.announced.count((AGENT, 'unknown')) == (0 if renew else 1)
