@@ -18,7 +18,7 @@ from fastapi import HTTPException
 from service.api_core.events import _append_terminal_event
 from service.api_core.session_mode_switch import adopt_parked_resident
 from service.api_core.terminal_controls_io import _clear_console_terminal_binding
-from service.api_core.terminal_status import INFERRED_ENDS
+from service.api_core.terminal_end import confirm_reported_end
 from service.clock import now as _now
 from service.reconcilers.terminal_runs import _close_active_terminal_runs_for_terminal
 from service.terminal_diagnostics import meaningful_failure_line, terminal_end_summary
@@ -108,15 +108,6 @@ async def _settle_spawn_after_inventory_omission(db, terminal, terminal_id, end_
           )
         """,
         (now, now, reason, session_id, agent_id, session_id, agent_id, session_id, terminal_id, *end_statuses),
-    )
-
-
-async def confirm_reported_end(db, terminal_id, reason="Host reported the process ended."):
-    """An explicit stop or exit supersedes an inference, even after control history expires."""
-    await db.execute(
-        "UPDATE terminal_sessions SET error=? "
-        "WHERE id=? AND error IN (SELECT value FROM json_each(?))",
-        (reason, terminal_id, json.dumps(sorted(INFERRED_ENDS))),
     )
 
 

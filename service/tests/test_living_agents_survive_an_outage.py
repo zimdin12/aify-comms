@@ -226,6 +226,26 @@ class LivingAgentsSurviveAnOutage(FastApiTestCase):
         self._sql("UPDATE agents SET status='stopped' WHERE id='held'")
         self._assert_stays_ended(terminal)
 
+    def test_releasing_an_agent_hold_does_not_restore_the_stopped_worker(self):
+        terminal = self._agent("released")
+        self._beat(terminal)
+        self._ended_by_guess(terminal)
+        for action in ("stop", "resume"):
+            response = self._client.post("/api/v1/agents/released/control",
+                                         json={"action": action, "from_agent": "dashboard"})
+            self.assertEqual(response.status_code, 200, response.text)
+        self._assert_stays_ended(terminal)
+
+    def test_a_session_stop_overrides_an_earlier_guess_without_a_terminal_control(self):
+        terminal = self._agent("paused")
+        self._beat(terminal)
+        self._ended_by_guess(terminal)
+        response = self._client.post(f"/api/v1/sessions/sess-{terminal}/control",
+                                     json={"action": "stop", "from_agent": "dashboard"})
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertFalse(self._sql("SELECT 1 FROM terminal_controls WHERE action='stop'"))
+        self._assert_stays_ended(terminal)
+
     def test_a_console_stopped_after_the_guess_stays_stopped(self):
         """A completed stop outlasts the control queue history."""
         terminal = self._agent("closed")

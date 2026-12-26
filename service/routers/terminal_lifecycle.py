@@ -34,7 +34,7 @@ from service.api_core.terminal_controls_io import (
     _clear_console_terminal_binding,
     _reconcile_stop_for_unclaimable_terminal,
 )
-from service.api_core.terminal_output_settlement import confirm_reported_end
+from service.api_core.terminal_end import confirm_reported_end
 from service.api_core.terminal_status import INFERRED_ENDS, _TERMINAL_END_STATUSES
 from service.api_core.ws import _get_ws
 from service.clock import now as _now
