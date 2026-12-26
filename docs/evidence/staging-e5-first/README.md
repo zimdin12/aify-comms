@@ -95,8 +95,7 @@ node --test mcp/stdio/tests/staging-e5.test.js
 node docs/evidence/staging-e5-first/plants.mjs
 ```
 
-The full run records (refs, executed source, input hashes, Docker receipts, rendered configuration, install and
-register output, the agent-state reads and the cleanup receipts) are kept outside the repository, under
-`C:/Users/user/aify-e5-runs/`. Run7 is current, run5 is the Node 24 count-only pass, and run3 is the
+As of 2026-12-27, the original off-repository run records are no longer available.
+Run7 is current, run5 is the Node 24 count-only pass, and run3 is the
 Node 22 history. Run7's executed staging source and refs are byte-identical to `4d9ed4bf`, the commit before this
 README.
