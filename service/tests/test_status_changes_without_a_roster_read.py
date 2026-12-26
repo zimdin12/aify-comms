@@ -76,15 +76,20 @@ async def settle():
     """Pass timers already due and join the feed's own read and broadcast, including follow-up batches."""
     loop = asyncio.get_running_loop()
     while True:
-        checkpoint = loop.create_future()
-        loop.call_at(CHANGE_FEED._batch_at or loop.time(), checkpoint.set_result, None)
-        await checkpoint
         if task := CHANGE_FEED._flush_task:
             await task
-        elif CHANGE_FEED._batch_at is None:
+        timer = CHANGE_FEED._flush_handle
+        now = loop.time()
+        due = CHANGE_FEED._batch_at
+        if due is not None:
+            assert timer and not timer.cancelled(), 'pending feed batch lost its timer'
+            assert due <= now + max(change_feed.COALESCE_S, change_feed.LIVENESS_COALESCE_S), 'batch on another clock'
+        checkpoint = loop.create_future()
+        loop.call_at(due if due is not None else now, checkpoint.set_result, None)
+        await checkpoint
+        if CHANGE_FEED._flush_task is None and CHANGE_FEED._batch_at is None:
             return
-        else:
-            assert CHANGE_FEED._flush_handle is not None, 'pending feed batch lost its timer'
+        assert CHANGE_FEED._flush_handle is not timer or timer is None, 'scheduled feed timer did not run'
 
 
 def cached(agent=AGENT):
