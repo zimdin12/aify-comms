@@ -32,10 +32,14 @@ from __future__ import annotations
 import json
 import time
 
+from service.api_core.agent_sessions import ENDED_AGENT_SESSION_STATUS_SQL
 from service.api_core.events import _append_terminal_event
 from service.api_core.terminal_output_settlement import _close_out_terminal_on_end_status
 from service.api_core.terminal_status import (
+    INFERRED_ENDS,
+    InferredEnd,
     TERMINAL_LIVE_FILTER_SQL,
+    TERMINAL_STOPPABLE_STATUS_SQL,
     TERMINAL_STOPPABLE_STATUSES,
     _TERMINAL_ACTIVE_STATUSES,
     _TERMINAL_END_STATUSES,
@@ -64,7 +68,7 @@ PEER_SILENCE_SECONDS = 90
 ENDED_STATUS = "stopped"
 
 #: Why, on the row and in its event, in words an operator reading a dead console can act on.
-ENDED_REASON = "the host no longer holds a process for this terminal (reported by its environment heartbeat)"
+ENDED_REASON = InferredEnd.OMITTED.value
 
 #: The statuses a host has CONFIRMED. `starting` is the service's own: the row exists, the host has
 #: not reported a process yet, so its absence from the list says nothing.
@@ -114,6 +118,42 @@ def _held_terminal_fact(row, environment_id):
     return {'state': 'renewed'}
 
 
+async def restore_held_console(db, row, now) -> bool:
+    """The caller holds the write lock and has matched the reporting host to this PTY."""
+    if (row["status"] not in {"stopped", "failed"} or row["error"] not in INFERRED_ENDS
+            or row["id"].startswith("vterm_") or row["command"] in VIRTUAL_RPC_COMMAND_SET):
+        return False
+    # A Stop after a mistaken closure can leave the original reason on the row.
+    # Check the control itself, and reject even an ended successor to this console.
+    restored = await db.execute(f"""
+        UPDATE terminal_sessions AS t SET status='attached', stopped_at=NULL, error='', updated_at=?
+        WHERE t.id=? AND t.status=? AND t.error=? AND t.exit_code IS NULL AND COALESCE(t.exit_signal,'')=''
+          AND EXISTS (SELECT 1 FROM agents a WHERE a.id=t.agent_id
+                      AND a.session_mode='managed' AND a.status!='stopped')
+          AND EXISTS (SELECT 1 FROM agent_sessions s WHERE s.id=t.session_id AND s.agent_id=t.agent_id
+                      AND s.status!='ended' AND COALESCE(s.terminal_id,'') IN ('',t.id))
+          AND NOT EXISTS (SELECT 1 FROM terminal_controls c WHERE c.terminal_id=t.id AND c.action='stop')
+          AND NOT EXISTS (
+              SELECT 1 FROM terminal_sessions other WHERE other.agent_id=t.agent_id
+                AND other.id!=t.id AND other.id NOT LIKE 'vterm_%'
+                AND (other.status IN {TERMINAL_STOPPABLE_STATUS_SQL}
+                     OR (other.created_at, other.rowid) > (t.created_at, t.rowid)))
+        """, (now, row["id"], row["status"], row["error"]))
+    if restored.rowcount != 1:
+        return False
+    await db.execute(f"""
+        UPDATE agent_sessions SET terminal_id=?, terminal_status='attached', last_seen=?,
+            status=CASE WHEN status IN {ENDED_AGENT_SESSION_STATUS_SQL} THEN 'running' ELSE status END,
+            ended_at=CASE WHEN status IN {ENDED_AGENT_SESSION_STATUS_SQL} THEN NULL ELSE ended_at END
+        WHERE id=? AND agent_id=?
+        """, (row["id"], now, row["session_id"], row["agent_id"]))
+    await _append_terminal_event(db, row["id"], "reconciled_managed_console_resurrected", json.dumps({
+        "agentId": row["agent_id"], "reason": "Host still holds this process", "previousReason": row["error"],
+    }))
+    await invalidate_agent_live_state(db, row["agent_id"])
+    return True
+
+
 async def renew_held_terminals(db, environment_id, bridge_id, held_terminals, now):
     """Renew listed PTYs in the proven environment, under the heartbeat's proof lock.
 
@@ -127,7 +167,7 @@ async def renew_held_terminals(db, environment_id, bridge_id, held_terminals, no
     if not ids:
         return {}
     rows = await (await db.execute('''
-        SELECT id, environment_id, status, command FROM terminal_sessions
+        SELECT id, environment_id, status, command, error, agent_id, session_id FROM terminal_sessions
         WHERE id IN (SELECT value FROM json_each(?))''', (json.dumps(ids),))).fetchall()
     by_id = {row['id']: row for row in rows}
     evidence = {terminal_id: _held_terminal_fact(by_id.get(terminal_id), environment_id)
@@ -136,6 +176,9 @@ async def renew_held_terminals(db, environment_id, bridge_id, held_terminals, no
     if renewed:
         await db.execute('''UPDATE terminal_sessions SET updated_at=?
             WHERE id IN (SELECT value FROM json_each(?))''', (now, json.dumps(renewed)))
+    for row in rows:
+        if evidence[row["id"]]["state"] == "ended" and await restore_held_console(db, row, now):
+            evidence[row["id"]] = {"state": "renewed"}
     return evidence
 
 
@@ -157,18 +200,24 @@ async def end_terminals_the_host_no_longer_holds(db, environment_id: str, held_t
         """,
         (environment_id,),
     )).fetchall()
-    ended = terminals_the_host_no_longer_holds(
+    candidates = terminals_the_host_no_longer_holds(
         rows, held_terminals, now_epoch=time.time(),
         grace_seconds=0 if offline else HELD_TERMINALS_GRACE_SECONDS, bridge_id=str(bridge_id or "").strip(),
     )
     by_id = {str(row["id"]): row for row in rows}
-    for terminal_id in ended:
+    ended = []
+    for terminal_id in candidates:
         terminal = by_id[terminal_id]
         # THE REASON FIRST, so the close-out's own commit carries it.
-        await db.execute(
-            "UPDATE terminal_sessions SET error = COALESCE(NULLIF(error, ''), ?) WHERE id = ?",
-            (ENDED_REASON, terminal_id),
+        changed = await db.execute(
+            "UPDATE terminal_sessions SET error = COALESCE(NULLIF(error, ''), ?) "
+            "WHERE id = ? AND status = ? AND updated_at = ?",
+            (ENDED_REASON, terminal_id, terminal["status"], terminal["updated_at"]),
         )
+        if not changed.rowcount:
+            await db.commit()
+            continue
+        ended.append(terminal_id)
         await _close_out_terminal_on_end_status(
             db, terminal, terminal_id, ENDED_STATUS, _TERMINAL_END_STATUSES, inventory_omission=True,
         )

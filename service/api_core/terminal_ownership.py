@@ -29,6 +29,7 @@ from service.api_core.delivery_policy import delivery_profile
 from service.api_core.events import _append_terminal_event
 from service.api_core.runtime import _normalize_runtime
 from service.api_core.settings import _load_settings
+from service.api_core.terminal_status import InferredEnd
 from service.clock import iso_to_epoch as _iso_to_epoch
 from service.clock import now as _now
 from service.env_status import environment_effective_status as _environment_effective_status
@@ -141,7 +142,7 @@ async def _active_terminal_for_agent(db, agent_id: str, *, settings: Optional[di
     env_row = await (await db.execute("SELECT * FROM environments WHERE id = ?", (row["environment_id"],))).fetchone()
     env_status = _environment_effective_status(env_row, offline_seconds=stale_after) if env_row else "offline"
     if env_status not in {"online", "degraded"}:
-        await _release_stale_terminal_owner(db, row, reason="Released unavailable Console owner before managed PTY dispatch.")
+        await _release_stale_terminal_owner(db, row, reason=InferredEnd.UNAVAILABLE.value)
         return None
     if str(row["bridge_id"] or "").strip() != str(env_row["bridge_id"] or "").strip():
         # A HOST THAT IS STILL REPORTING THIS TERMINAL OWNS IT, WHATEVER ITS ID SAYS.
@@ -168,6 +169,6 @@ async def _active_terminal_for_agent(db, agent_id: str, *, settings: Optional[di
             datetime.now(timezone.utc).timestamp() - touched
         ) <= stale_after
         if not reported_recently:
-            await _release_stale_terminal_owner(db, row, reason="Released stale Console owner before managed PTY dispatch.")
+            await _release_stale_terminal_owner(db, row, reason=InferredEnd.STALE.value)
             return None
     return row

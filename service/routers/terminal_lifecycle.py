@@ -34,7 +34,8 @@ from service.api_core.terminal_controls_io import (
     _clear_console_terminal_binding,
     _reconcile_stop_for_unclaimable_terminal,
 )
-from service.api_core.terminal_status import _TERMINAL_END_STATUSES
+from service.api_core.terminal_output_settlement import confirm_reported_end
+from service.api_core.terminal_status import INFERRED_ENDS, _TERMINAL_END_STATUSES
 from service.api_core.ws import _get_ws
 from service.clock import now as _now
 from service.db import get_db
@@ -90,6 +91,7 @@ async def stop_terminal(terminal_id: str, req: TerminalControlRequest, request: 
             json.dumps({"requestedBy": requested_by, "body": req.body or "", "controlId": control_id}),
         )
         if terminal_status in {"stopped", "failed"} or not bridge_can_claim:
+            await confirm_reported_end(db, terminal_id, "Console stop requested.")
             return await _reconcile_stop_for_unclaimable_terminal(
                 db, request, terminal, terminal_id, terminal_status, terminal_bridge_id,
                 current_bridge_id, env_status, control_id, requested_by, now,
@@ -145,8 +147,7 @@ async def report_terminal_dead(terminal_id: str, req: TerminalDeadReport, reques
             raise HTTPException(404, f'Terminal "{terminal_id}" not found')
         now = _now()
         current_status = str(terminal["status"] or "").strip().lower()
-        # Idempotent: already terminal → nothing to do.
-        if current_status in _TERMINAL_END_STATUSES:
+        if current_status in _TERMINAL_END_STATUSES and terminal["error"] not in INFERRED_ENDS:
             return {"ok": True, "terminal": _terminal_session_to_dict(terminal), "changed": False}
         # PID guard: a supplied pid must match the stored process_id so a stale
         # report can't stop a row a restarted bridge now owns with a NEW pid.
@@ -161,7 +162,14 @@ async def report_terminal_dead(terminal_id: str, req: TerminalDeadReport, reques
             )
             await db.commit()
             return {"ok": True, "terminal": _terminal_session_to_dict(terminal), "changed": False, "ignored": "pid-mismatch"}
+        if current_status in _TERMINAL_END_STATUSES:
+            await confirm_reported_end(db, terminal_id)
+            await db.commit()
+            updated = await (await db.execute("SELECT * FROM terminal_sessions WHERE id=?", (terminal_id,))).fetchone()
+            return {"ok": True, "terminal": _terminal_session_to_dict(updated), "changed": True}
         reason = str(req.reason or "").strip() or "Console PTY process is no longer alive (host-reported)."
+        if reason in INFERRED_ENDS:
+            reason = "Host reported the process ended."
         # Close any active runs bound to this terminal before stopping the row.
         await _close_active_terminal_runs_for_terminal(
             db,

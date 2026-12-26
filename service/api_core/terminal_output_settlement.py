@@ -18,6 +18,7 @@ from fastapi import HTTPException
 from service.api_core.events import _append_terminal_event
 from service.api_core.session_mode_switch import adopt_parked_resident
 from service.api_core.terminal_controls_io import _clear_console_terminal_binding
+from service.api_core.terminal_status import INFERRED_ENDS
 from service.clock import now as _now
 from service.reconcilers.terminal_runs import _close_active_terminal_runs_for_terminal
 from service.terminal_diagnostics import meaningful_failure_line, terminal_end_summary
@@ -110,6 +111,15 @@ async def _settle_spawn_after_inventory_omission(db, terminal, terminal_id, end_
     )
 
 
+async def confirm_reported_end(db, terminal_id, reason="Host reported the process ended."):
+    """An explicit stop or exit supersedes an inference, even after control history expires."""
+    await db.execute(
+        "UPDATE terminal_sessions SET error=? "
+        "WHERE id=? AND error IN (SELECT value FROM json_each(?))",
+        (reason, terminal_id, json.dumps(sorted(INFERRED_ENDS))),
+    )
+
+
 async def _close_out_terminal_on_end_status(db, terminal, terminal_id: str, status: str,
                                             _TERMINAL_END_STATUSES, *, ending_output: str = "",
                                             inventory_omission: bool = False) -> None:
@@ -131,6 +141,8 @@ async def _close_out_terminal_on_end_status(db, terminal, terminal_id: str, stat
         """
         if status in _TERMINAL_END_STATUSES:
             now = _now()
+            if not inventory_omission:
+                await confirm_reported_end(db, terminal_id)
             # HOW IT ENDED, read back rather than assumed. `_record_terminal_exit` wrote and committed
             # the exit code and signal on this same connection a few lines earlier in the request, so
             # this SELECT sees them; the `terminal` row in hand was read BEFORE that write and does

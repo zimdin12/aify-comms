@@ -1,10 +1,5 @@
 """Rebind a LIVE console that warm rotation left attached to an ended session.
 
-REPORTED 2026-08-11 by another team's tech-lead, with the rows, the root cause and a suggested fix —
-one of the better bug reports this project has had. Verified here before fixing: the healer they named
-(`_reconcile_resurrected_managed_consoles`) does only match `stopped`/`failed` terminals carrying
-`reconciled_managed_ghost_console_dead_worker`, so an `attached` terminal is never a candidate for it.
-
 THE SYMPTOM. A managed agent reads `working`, `GET /agents/{id}/console` says `live: true`, and the
 dashboard offers **"Start console"** — because `console-chooser.js` derives the terminal from the
 CURRENT session row's binding, and that binding is empty. Clicking it would spawn a SECOND console
@@ -28,7 +23,7 @@ the STATE — a live terminal whose owning session has ended, beside a current s
 `_finalize_spawns_with_dead_terminals` (v0.2.0), which replaced an event-based fix for exactly this
 reason.
 
-FAIL-CLOSED, mirroring the resurrect healer's guards. It only ever moves a binding when every one of
+It only ever moves a binding when every one of
 these holds:
   - the terminal is `attached` (never a dead or unknown one),
   - its owning session is genuinely ENDED (never a live one — two live sessions is a different bug

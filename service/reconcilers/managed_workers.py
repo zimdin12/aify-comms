@@ -23,10 +23,8 @@ from __future__ import annotations
 
 import json
 import logging
-import time
-from datetime import datetime, timezone
 
-from service.api_core.terminal_status import TERMINAL_LIVE_FILTER_SQL
+from service.api_core.terminal_status import InferredEnd, TERMINAL_LIVE_FILTER_SQL
 from service.api_core.dispatch_run_state import _mark_dispatch_run_answered
 from service.api_core.reply_contract import _message_satisfies_reply_contract
 from service.api_core.serialization import _json_loads_or  # v0.5.1c: the leaf owner, not via the router
@@ -121,12 +119,8 @@ async def _reconcile_managed_worker_hygiene(db) -> dict[str, int]:
     is a TRUE "alive now" signal: the sidecar's bridge_instances row goes
     stale within CHANNEL_SIDECAR_STALE_SECONDS after the worker dies.
 
-    B1 — ghost-console half (implemented here):
-      A managed claude wrapper dies but its `terminal_sessions` row stays in
-      an active state (`attached`, etc.), so the dashboard renders a phantom
-      "Console attached" for a dead agent. We reap that ghost row ONLY when
-      the worker is genuinely dead (no live channel sidecar) — a live-but-idle
-      console is never falsely reaped.
+    A silent console becomes a candidate only after its environment has reported
+    beyond the grace period. A positive host report can correct this inference.
 
     B2 — orphan-worker half (implemented here, 2026-06-01): the inverse. The
     console PTY died but the channel-sidecar keeps beating, so the agent looks
@@ -159,9 +153,10 @@ async def _reconcile_managed_worker_hygiene(db) -> dict[str, int]:
     cursor = await db.execute(
         """
         SELECT t.id AS terminal_id, t.agent_id AS agent_id, a.runtime AS runtime,
-               t.updated_at AS updated_at
+               t.updated_at, e.id AS environment, e.last_seen AS environment_seen
         FROM terminal_sessions t
         JOIN agents a ON a.id = t.agent_id
+        LEFT JOIN environments e ON e.id = t.environment_id
         WHERE a.session_mode = 'managed'
           AND a.runtime IN ({placeholders})
           AND t.status IN {terminal_active}
@@ -183,43 +178,31 @@ async def _reconcile_managed_worker_hygiene(db) -> dict[str, int]:
             # Worker alive — a live-but-idle console stays. The orphan-worker
             # half below handles "live sidecar + no live console".
             continue
-        # DETERMINISTIC BOOT-RACE GUARD (2026-06-04): the claimer bridges
-        # (claude-channel.js sidecar / managed-wrapper-child MCP) only register
-        # AFTER claude finishes init — which includes SessionStart hooks that can
-        # run for MINUTES (observed: a 1m28s one-time plugin dep-install). During
-        # that boot the PTY is alive and STREAMING (the hook progress spinner),
-        # but no claimer bridge exists yet, so the sidecar check alone cannot tell
-        # "booting" from "dead" and would reap a live worker mid-boot (→ launches-
-        # then-dies, agent stuck `available`). Gate the reap on PROCESS-liveness
-        # signals instead of the lagging claimer — both EVENT-driven, not a fixed
-        # boot timer:
-        #   (a) a live managed-wrapper-child (the in-session aify MCP), or
-        #   (b) fresh terminal output activity — `updated_at` is bumped by every
-        #       bridge output frame (see _append_terminal_output), so a streaming
-        #       PTY (booting or running) is provably alive.
-        # Only when BOTH are absent (no claimer, no wrapper-child, no recent
-        # output) is the worker genuinely dead and the console a ghost.
         if await _has_live_managed_wrapper_child(db, agent_id):
             continue
-        term_updated = _iso_to_epoch(str(row["updated_at"] or "")) if "updated_at" in row.keys() else 0
-        if term_updated and (
-            datetime.now(timezone.utc).timestamp() - term_updated
-        ) <= MANAGED_ORPHAN_GRACE_SECONDS:
-            # The bridge is still streaming this PTY (e.g. booting through a long
-            # SessionStart hook) → alive, not a ghost. Leave it.
+        # An outage cannot add evidence against any terminal on the silent host.
+        observed = _iso_to_epoch(now)
+        if row["environment"] is not None:
+            last_seen = _iso_to_epoch(row["environment_seen"], default=None)
+            if last_seen is None:
+                continue
+            observed = min(observed, last_seen)
+        updated = _iso_to_epoch(row["updated_at"], default=None)
+        if updated is None or observed - updated <= MANAGED_ORPHAN_GRACE_SECONDS:
             continue
-        # Worker dead → this active terminal row is a ghost. Reap it.
-        await db.execute(
-            """
+        changed = await db.execute(
+            f"""
             UPDATE terminal_sessions
             SET status = 'stopped',
                 stopped_at = ?,
                 updated_at = ?,
-                error = COALESCE(NULLIF(error, ''), 'reconciled_managed_ghost_console_dead_worker')
-            WHERE id = ?
+                error = COALESCE(NULLIF(error, ''), ?)
+            WHERE id = ? AND updated_at = ? AND status IN {TERMINAL_LIVE_FILTER_SQL}
             """,
-            (now, now, terminal_id),
+            (now, now, InferredEnd.GHOST.value, terminal_id, row["updated_at"]),
         )
+        if not changed.rowcount:
+            continue
         # WS3 Task 3.4: runtime-aware reason. For hermes the dead claimer is the
         # delivery loop (hermes-managed-host.js, registered as a channel-sidecar);
         # for claude it is the claude-channel.js sidecar inside the wrapper PTY.
@@ -373,10 +356,10 @@ async def _reconcile_managed_worker_hygiene(db) -> dict[str, int]:
         if orphan_runtime == "hermes":
             orphan_reason = (
                 "live hermes delivery loop (channel sidecar) but no console PTY = headless "
-                "orphan (visible-TUI violation); worker killed host-side"
+                "orphan (visible-TUI violation); no stop requested"
             )
         else:
-            orphan_reason = "live sidecar but no console PTY = headless orphan; worker killed host-side"
+            orphan_reason = "live sidecar but no console PTY = headless orphan; no stop requested"
         await _append_terminal_event(
             db,
             terminal_id,
