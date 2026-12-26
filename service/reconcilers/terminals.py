@@ -1,146 +1,22 @@
-"""Terminal reconcilers, group A: history pruning, resurrection, idle RPC workers, stale rebinding.
-
-v0.5 slice 5, extracted from `service/routers/api_v2.py`. Dependency table measured with the
-every-name scan before the move (see docs/V0.5_SLICE3.md for why a call-only scan is not enough).
-
-BORROWED, NOT MOVED — decided on measured caller count, the same rule as slice 4:
-`_append_terminal_event` (36 call sites in the router), `_append_terminal_control`,
-`_has_live_channel_sidecar`, `_has_live_terminal_session`, and the constants
-`MANAGED_ORPHAN_GRACE_SECONDS` / `VIRTUAL_RPC_COMMAND_SET`. Each is read through a function-scope
-import so there is exactly one owner and no second copy that can drift. Safe in this direction: the
-router is fully loaded by the time any reconciler runs.
-
-Those borrows are the visible debt of this slice. A later terminal-helper consolidation is what
-deletes them.
-"""
+"""Close idle workers and clear stale managed terminals after a switch to resident."""
 
 from __future__ import annotations
 
 import json
 import logging
-import time
-from datetime import datetime, timezone
 
 from service.api_core.terminal_status import TERMINAL_LIVE_FILTER_SQL
-from service.api_core.agent_sessions import ENDED_AGENT_SESSION_STATUS_SQL
 from service.api_core.idle_worker_query import _select_idle_virtual_rpc_workers
 from service.api_core.serialization import _json_loads_or  # v0.5.1c: the leaf owner, not via the router
 from service.api_core.events import (
     _append_terminal_control,
     _append_terminal_event,
 )
-from service.api_core.live_process_probes import _has_live_channel_sidecar, _has_live_terminal_session
 from service.api_core.virtual_rpc import VIRTUAL_RPC_COMMAND_SET
 from service.clock import now as _now
-from service.clock import iso_to_epoch as _iso_to_epoch
 from service.reconcilers.status_cache import invalidate_agent_live_state as _invalidate_agent_live_state
-from service.api_core.tuning import MANAGED_ORPHAN_GRACE_SECONDS
 
 logger = logging.getLogger(__name__)
-
-
-
-
-
-
-
-
-
-
-
-
-async def _reconcile_resurrected_managed_consoles(db) -> int:
-    """Self-heal the INVERSE of the ghost reap: a managed console reaped as
-    `reconciled_managed_ghost_console_dead_worker` (an INFERRED death — all three liveness
-    signals lapsed at once, e.g. host/WSL starvation paused the heartbeats) whose worker is now
-    provably ALIVE again. The reap is monotonic (a `stopped` row can't go active via output —
-    `_terminal_status_transition`), so a starved-but-alive worker that resumes stays stranded
-    `available` while it works HEADLESS, claiming and completing channel runs, until a console is
-    manually re-attached (the manager incident, 2026-06-08). Re-activate the row so the agent
-    recovers `online`/`working`.
-
-    STRICTLY scoped to never resurrect a genuinely-dead or operator-stopped console:
-      - only rows stopped with the ghost-reap error (an explicit Stop / real PTY exit / any other
-        reason is NEVER touched — those are authoritative);
-      - only when the worker is UNAMBIGUOUSLY alive RIGHT NOW: a live channel-sidecar AND fresh
-        terminal output (updated_at within MANAGED_ORPHAN_GRACE_SECONDS) — a trailing frame from a
-        dying process or a stale ghost that never came back is left dead;
-      - only when the agent has NO OTHER live terminal (`_has_live_terminal_session`): if a new
-        console was already attached the agent has already recovered, so re-activating the old row
-        would create a duplicate console + clobber the newer binding. Idempotent: once a row is
-        re-activated it counts as live, so the next pass skips the agent.
-    """
-    healed = 0
-    rows = await (await db.execute(
-        """
-        SELECT t.id AS terminal_id, t.agent_id AS agent_id, t.session_id AS session_id,
-               t.updated_at AS updated_at, t.stopped_at AS stopped_at
-        FROM terminal_sessions t
-        JOIN agents a ON a.id = t.agent_id
-        WHERE a.session_mode = 'managed'
-          AND a.status != 'stopped'
-          AND t.status IN ('stopped', 'failed')
-          AND t.error = 'reconciled_managed_ghost_console_dead_worker'
-          AND t.id NOT LIKE 'vterm_%'
-        ORDER BY t.updated_at DESC
-        """
-    )).fetchall()
-    now = _now()
-    for row in (rows or []):
-        agent_id = row["agent_id"]
-        terminal_id = row["terminal_id"]
-        # Already has a live console (a new one attached, or a sibling row already healed) → the
-        # agent has recovered; do NOT resurrect this old row (avoids a duplicate + binding clobber).
-        if await _has_live_terminal_session(db, agent_id):
-            continue
-        # Output must be FRESH — the worker is streaming right now, not a trailing/stale frame.
-        updated = _iso_to_epoch(str(row["updated_at"] or ""))
-        if not updated or (datetime.now(timezone.utc).timestamp() - updated) > MANAGED_ORPHAN_GRACE_SECONDS:
-            continue
-        # And it must be REAL output SINCE the reap: the reap itself wrote updated_at = stopped_at
-        # = now, so for ~90s after a reap the freshness gate above is satisfied by the reap's own
-        # write. A genuine post-reap output frame bumps updated_at PAST stopped_at; a reap-only row
-        # has them equal — without this, a dead PTY whose (separate) sidecar recovered would be
-        # resurrected and then permanently shield the dead console from both reapers (review M2,
-        # 2026-06-10).
-        stopped = _iso_to_epoch(str(row["stopped_at"] or "")) if "stopped_at" in row.keys() else 0
-        if stopped and updated <= stopped:
-            continue
-        # AND the worker must be reachable now (live, non-superseded channel-sidecar).
-        if not await _has_live_channel_sidecar(db, agent_id):
-            continue
-        # Provably alive → un-reap (guard the UPDATE to the still-stopped row).
-        await db.execute(
-            "UPDATE terminal_sessions SET status = 'attached', stopped_at = NULL, error = '' "
-            "WHERE id = ? AND status IN ('stopped', 'failed')",
-            (terminal_id,),
-        )
-        # Restore the session→terminal binding so the dashboard re-attaches the live console.
-        # Safe from clobber: we only reach here when the agent has NO other live terminal.
-        session_id = str(row["session_id"] or "").strip()
-        if session_id:
-            await db.execute(
-                "UPDATE agent_sessions SET terminal_id = ?, terminal_status = 'attached', "
-                # Re-binding the resurrected live console is a "backing is running" event — also
-                # promote a dead-state session denorm (same rule as the other bind sites), else
-                # the Console label reads "Console stopped" over a live attached terminal.
-                f"status = CASE WHEN status IN {ENDED_AGENT_SESSION_STATUS_SQL} THEN 'running' ELSE status END, "
-                f"ended_at = CASE WHEN status IN {ENDED_AGENT_SESSION_STATUS_SQL} THEN NULL ELSE ended_at END, "
-                "last_seen = ? WHERE id = ?",
-                (terminal_id, now, session_id),
-            )
-        await _append_terminal_event(
-            db,
-            terminal_id,
-            "reconciled_managed_console_resurrected",
-            json.dumps({
-                "agentId": agent_id,
-                "reason": "ghost-reaped console is alive again (live channel-sidecar + fresh output); re-activated",
-            }),
-        )
-        await _invalidate_agent_live_state(db, agent_id)
-        healed += 1
-    return healed
 
 
 async def _close_idle_virtual_rpc_workers(db, *, idle_close_minutes: int, limit: int = 200) -> list[dict[str, str]]:

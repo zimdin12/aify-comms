@@ -46,7 +46,9 @@ from service.api_core.serialization import _json_loads_or
 from service.api_core.settings import _load_settings
 from service.api_core.virtual_rpc import VIRTUAL_RPC_COMMAND_SET
 from service.api_core.ws import _get_ws
+from service.clock import now as _now
 from service.db import get_db
+from service.reconcilers.host_held_terminals import restore_held_console
 from service.terminal_snapshot import TERMINAL_MAX_COLS, TERMINAL_MAX_ROWS
 # Imported for ANNOTATIONS as well as calls: under postponed evaluation a missing model does not
 # fail import, it silently demotes the request body to a query parameter.
@@ -532,33 +534,7 @@ async def append_terminal_output(terminal_id: str, req: TerminalOutputRequest, r
         existing_bridge_id = str(terminal["bridge_id"] or "").strip()
         terminal_command = str(terminal["command"] or "")
         is_virtual_rpc = terminal_command in VIRTUAL_RPC_COMMAND_SET
-        # A LIVENESS FRAME SETTLES NOTHING, and this guard is the whole of the 2026-09-04 change
-        # (external review, Round 8 M6).
-        #
-        # `_settle_bridge_takeover_for_output` adopts a virtual-rpc terminal from another bridge and
-        # REVIVES a stopped row, and the reasoning it gives is exact: an arriving POST is HARD PROOF
-        # the new bridge is actively driving this terminal. It rescued a real incident --
-        # supersession racing an in-flight dispatch on 2026-05-22, the row reading stopped while
-        # frames arrived and the dashboard saying "terminal is not running" while the agent replied.
-        #
-        # A FRAME WITH NO BYTES AND NO STATUS IS NOT THAT PROOF. It is the host saying "this process
-        # is still mine" -- a claim, not evidence -- so `{output: ""}` was enough to adopt a terminal
-        # and resurrect a stopped row. Every case the rescue was built for carries real output, so
-        # none of them is affected.
-        #
-        # SKIPPED, NOT REFUSED. A 409 here would reintroduce the race the rescue exists for, on a
-        # path where being wrong shows as a console reading dead while an agent works. The row is
-        # left exactly as it was and the next real frame settles it.
-        #
-        # NOT AN AUTHORISATION FIX, and it does not pretend to be: the operator ruled on 2026-09-04
-        # that there are no per-agent tokens, so a key holder can still drive terminals. What is
-        # removed is a CONTENTLESS message being treated as work.
-        #
-        # `req.status` IS READ DIRECTLY rather than through the `status` local below, which is
-        # deliberate: moving that line above this guard broke an unrelated declared edit in
-        # `test_append_terminal_output_split_is_inert.py` (retired in v0.6.13), whose own text begins with it. A split
-        # proof that has to be re-declared for a change that did not need to move anything is a cost
-        # with nothing bought.
+        # An empty liveness frame cannot transfer a PTY or reopen a virtual console.
         if req.output or str(req.status or "").strip():
             await _settle_bridge_takeover_for_output(
                 db, terminal, terminal_id, new_bridge_id, existing_bridge_id, is_virtual_rpc,
@@ -584,31 +560,6 @@ async def append_terminal_output(terminal_id: str, req: TerminalOutputRequest, r
         # `_append_terminal_output` returns before its UPDATE. See `_record_host_reported_alive`
         # for what that silence cost.
         if not chunk_text and not status:
-            # AND THE REPORTING HOST IS RECORDED AS THE OWNER, because the service already RULES that
-            # it is one and only the row disagreed.
-            #
-            # `_active_terminal_for_agent` says it in as many words: "A HOST THAT IS STILL REPORTING
-            # THIS TERMINAL OWNS IT, WHATEVER ITS ID SAYS", and rejects `bridge_id` as a proxy
-            # because aify-env mints a fresh one every start, so after a restart EVERY terminal
-            # mismatches. That rule kept the terminal alive — and left the row naming a bridge that
-            # no longer exists.
-            #
-            # WHAT THE STALE ID COSTS is one layer along, where nothing re-derives the rule:
-            # `terminal_controls` are queued with the ROW's `bridge_id` and claimed by an EXACT match
-            # (`terminal_controls_io`), so console input and resize for that terminal are addressed to
-            # a bridge nobody presents, and sit pending until they fail. The terminal is alive, the
-            # dashboard shows it, and typing into it does nothing.
-            #
-            # SO THE ROW LEARNS WHAT THE SERVICE ALREADY BELIEVES — one owner of the ownership
-            # question, recorded once, instead of every reader re-deriving it and one of them getting
-            # it wrong. This is strictly narrower than the takeover guarded above: it moves an id on a
-            # terminal a host says it is RUNNING, and never revives a stopped row or changes a status.
-            # ONLY FOR A TERMINAL THAT IS ACTIVE, and the boundary is the point rather than a
-            # concession. Ownership has consequences only while something is running: it decides who
-            # may claim the controls. On a STOPPED row it decides nothing, and moving it there would
-            # edge into exactly the revive semantics the guard above exists to refuse — which is why
-            # `a liveness frame cannot take a terminal` seeds a stopped row and asserts the owner
-            # stays put. That assertion is untouched by this.
             terminal_active = (
                 str(terminal["status"] or "").strip().lower() in _TERMINAL_ACTIVE_STATUSES
             )
@@ -645,6 +596,17 @@ async def append_terminal_output(terminal_id: str, req: TerminalOutputRequest, r
                     json.dumps({"from": existing_bridge_id, "to": new_bridge_id}),
                 )
             await _record_host_reported_alive(db, terminal)
+            # The touch acquired the write lock. Return the corrected row on this very
+            # frame: a host can act on its answer before the next heartbeat arrives.
+            if (new_bridge_id and new_bridge_id == existing_bridge_id and not is_virtual_rpc
+                    and terminal["status"] in _TERMINAL_END_STATUSES):
+                current = await (await db.execute(
+                    "SELECT * FROM terminal_sessions WHERE id=?", (terminal_id,),
+                )).fetchone()
+                if current is not None and current["bridge_id"] == new_bridge_id:
+                    terminal = current
+                    if await restore_held_console(db, current, _now()):
+                        terminal = {**dict(current), "status": "attached", "stopped_at": None, "error": ""}
             await db.commit()
             edge = ready_edge(req.activity)
             if edge:

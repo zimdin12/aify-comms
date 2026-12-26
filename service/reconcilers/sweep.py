@@ -90,7 +90,6 @@ async def _run_dispatch_reconcile_once() -> dict[str, int]:
     from service.reconcilers.terminal_runs import _reconcile_stuck_terminal_and_session_rows
     from service.reconcilers.terminals import (
         _close_idle_virtual_rpc_workers,
-        _reconcile_resurrected_managed_consoles,
         _reconcile_stale_managed_terminals_for_resident_agents,
     )
     from service.reconcilers.dead_session_status import _reconcile_dead_session_status
@@ -196,8 +195,7 @@ async def _run_dispatch_reconcile_once() -> dict[str, int]:
         # just ended, so the dashboard offers "Start console" for an agent whose PTY is alive and
         # clicking it spawns a second one. State-based on purpose — agent_sessions is written from
         # many sites, so keying on "live terminal, ended owner, current row unbound" cannot be
-        # defeated by a new rotation path. Runs AFTER the resurrect healer, which owns the DEAD
-        # terminal case; this one only ever touches `attached`.
+        # defeated by a new rotation path.
         rebound_consoles = await _commit_step(await rebind_orphaned_live_consoles(db))
         stale_resident_terminals = await _commit_step(await _reconcile_stale_managed_terminals_for_resident_agents(db))
         # Auto-close persistent workers idle longer than the configured
@@ -282,13 +280,6 @@ async def _run_dispatch_reconcile_once() -> dict[str, int]:
         # claude is either online-with-console or fully down — never a headless
         # background worker (visible-TUI hard requirement).
         managed_hygiene = await _commit_step(await _reconcile_managed_worker_hygiene(db))
-        # Self-heal the inverse: a console ghost-reaped on an INFERRED death (heartbeat lapse /
-        # host starvation) whose worker is provably alive again (live channel-sidecar + fresh
-        # output) is re-activated so the agent recovers `online` instead of staying stranded
-        # `available` while it works headless (the manager incident, 2026-06-08). Runs AFTER
-        # the reaper — they never fight in one pass (the reaper only reaps when signals are stale;
-        # this only resurrects when they are fresh). Strictly scoped to the ghost-reap reason.
-        resurrected_consoles = await _commit_step(await _reconcile_resurrected_managed_consoles(db))
         # Downgrade a live-status agent_sessions row to 'stopped' once its backing is
         # dead (2026-06-03): a managed session whose terminal is failed/stopped/
         # exited/lost, a session whose agent is stopped, or a resident session whose
@@ -380,7 +371,6 @@ async def _run_dispatch_reconcile_once() -> dict[str, int]:
             # Reported ALONGSIDE the reap count, not folded into it. "2 reaped" every minute for
             # three hours read as continuous cleanup; it was two agents stuck in one state.
             "orphan_workers_still_orphaned": managed_hygiene.get("orphan_workers_still_orphaned", 0),
-            "resurrected_consoles": resurrected_consoles,
             "reaped_orphan_bridges": reaped_orphan_bridges,
             # A METRIC THAT MOVES IS HOW A LEAK BECOMES VISIBLE. A number nobody reports is a sweep
             # nobody can tell ran, and this one exists because the previous release path was silent.

@@ -19,6 +19,7 @@ from __future__ import annotations
 import asyncio
 
 
+from service.api_core.terminal_end import confirm_agent_stop
 from service.api_core.terminal_status import TERMINAL_LIVE_FILTER_SQL, TERMINAL_STOPPABLE_STATUS_SQL
 from service.api_core.events import _append_terminal_control
 from service.api_core.serialization import _json_loads_or
@@ -43,6 +44,7 @@ async def _request_stop_agent_terminals(
     stop also tears down the detached triad (gateway/loop/daemon) on the bridge,
     even when the agent row is already gone (REMOVE) and session_mode can't be
     resolved at claim time."""
+    await confirm_agent_stop(db, agent_id)
     cursor = await db.execute(
         f"""
         SELECT id, environment_id, bridge_id, session_id FROM terminal_sessions

@@ -31,6 +31,7 @@ from service.api_core.events import _append_terminal_event
 from service.api_core.runtime import _normalize_runtime
 from service.api_core.serialization import _dedupe_preserve
 from service.api_core.settings import _load_settings
+from service.api_core.terminal_status import InferredEnd
 from service.clock import now as _now
 from service.env_status import environment_effective_status as _environment_effective_status
 from service.models import DispatchClaimRequest
@@ -224,7 +225,8 @@ async def _release_stale_console_owner_for_claim(db, owner_session, req: Dispatc
         }
 
     now = _now()
-    reason = "Released stale Console owner before managed dispatch claim."
+    reason = (InferredEnd.CLAIM.value if active_status else
+              "Released stale Console owner after its terminal had already ended or was stopping.")
     await db.execute(
         """
         UPDATE agent_sessions

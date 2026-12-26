@@ -23,6 +23,7 @@ proof close, and both read the one owner.
 """
 from __future__ import annotations
 
+from service.api_core.terminal_end import confirm_reported_end
 from service.api_core.terminal_controls_io import _clear_console_terminal_binding
 from service.api_core.terminal_status import _TERMINAL_END_STATUSES
 from service.reconcilers.status_cache import invalidate_agent_live_state as _invalidate_agent_live_state
@@ -73,6 +74,7 @@ async def _apply_terminal_status_from_control(db, req, control, terminal, status
         if terminal_status:
             terminal_status_norm = terminal_status.strip().lower()
             if terminal_status_norm in _TERMINAL_END_STATUSES:
+                await confirm_reported_end(db, terminal["id"])
                 await _close_active_terminal_runs_for_terminal(
                     db,
                     terminal,
