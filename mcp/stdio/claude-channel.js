@@ -35,6 +35,7 @@ import { TRUST_RULE } from "./tool-response-format.mjs";
 import { channelSource, isThisRoutesProducer, PLUGIN_ROUTE, USER_SCOPE_CHANNEL_SOURCE } from "./channel-producer.mjs";
 import { commsBridgeEndpoint, ownedCommsLaunch } from "./service-env-names.mjs";
 import { SERVICE_NAME } from "./service-name.mjs";
+import { ChannelRecovery } from "./channel-recovery.mjs";
 import { ResidentDuties, holdsResidentDuties } from "./resident-duties.mjs";
 import { SHARED_FILE_TOOLS, callSharedFileTool } from "./shared-file-transfer.mjs";
 
@@ -283,7 +284,7 @@ function pidIsAlive(pid) {
   }
 }
 
-async function pollLoop(onParentGone) {
+async function pollLoop(onParentGone, recovery, residency) {
   // Capture the original controlling parent pid ONCE (the managed claude.exe),
   // up front so both the liveness-beat gate (below) and the self-exit guard
   // (further down) read the same value.
@@ -347,6 +348,7 @@ async function pollLoop(onParentGone) {
       }
 
       const agentId = readBoundAgentId();
+      if (recovery) void recovery.tick(agentId, residency);
       if (!agentId) {
         await sleep(POLL_MS);
         continue;
@@ -499,6 +501,7 @@ async function pollLoop(onParentGone) {
         });
       }
     } catch (error) {
+      recovery?.lost(error);
       console.error("[aify-channel] tick error:", error?.message || String(error));
     }
 
@@ -558,8 +561,13 @@ export async function runChannel({ fromPlugin = false } = {}) {
   process.on("SIGHUP", () => { leave(129); });
   await mcp.connect(new StdioServerTransport());
   process.stdin.once("end", () => { leave(0); });
-  if (holdsResidency) residency = new ResidentDuties().start();
-  pollLoop(() => leave(0)).catch((error) => {
+  const recovery = holdsResidency ? new ChannelRecovery({
+    url: SERVER_URL, keyFor, agentId: launchTurnAddress.agentId, terminalId: launchTerminalId,
+    lifetime: launchTurnAddress.lifetime, managed: process.env.AIFY_SESSION_MODE === "managed",
+    notify: emitChannel, timeoutMs: HTTP_TIMEOUT_MS,
+  }) : null;
+  if (holdsResidency) residency = new ResidentDuties({ onUnavailable: error => recovery.lost(error, true) }).start();
+  pollLoop(() => leave(0), recovery, residency).catch((error) => {
     console.error("[aify-channel] fatal:", error);
     process.exit(1);
   });

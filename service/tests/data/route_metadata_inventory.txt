@@ -89,6 +89,7 @@ JsonApiRoute POST /api/v1/agents/{agent_id}/control name=control_agent status=- 
 JsonApiRoute POST /api/v1/agents/{agent_id}/environment name=assign_agent_environment status=- response_model=- tags=api deps=0 in_schema=True
 JsonApiRoute POST /api/v1/agents/{agent_id}/heartbeat name=agent_heartbeat status=- response_model=- tags=api deps=0 in_schema=True
 JsonApiRoute POST /api/v1/agents/{agent_id}/lifecycle-requests name=submit_lifecycle status=- response_model=- tags=api deps=0 in_schema=True
+JsonApiRoute POST /api/v1/agents/{agent_id}/mcp/reconnect name=reconnect_tools status=- response_model=- tags=api deps=0 in_schema=True
 JsonApiRoute POST /api/v1/agents/{agent_id}/rename name=rename_agent status=- response_model=- tags=api deps=0 in_schema=True
 JsonApiRoute POST /api/v1/agents/{agent_id}/resident-lost name=resident_lost status=- response_model=- tags=api deps=0 in_schema=True
 JsonApiRoute POST /api/v1/agents/{agent_id}/session/confirm name=confirm_agent_session status=- response_model=- tags=api deps=0 in_schema=True

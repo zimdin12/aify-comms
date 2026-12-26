@@ -93,7 +93,7 @@ export function registersAsTheAgent({ sessionMode, nestedSession }) {
 // `active`: whether a retry may still run. A process that has begun to leave answers false, so a refusal's
 // retry cannot register a process that already reported itself gone. `onAttempt` receives each retry as it
 // starts, so an owner that waits for registration before leaving waits for that one too (review of e1dfe132).
-export function makeAutoRegister({ ensureDispatchLoop, active = () => true, onAttempt = () => {} }) {
+export function makeAutoRegister({ ensureDispatchLoop, active = () => true, onAttempt = () => {}, onUnavailable }) {
   async function autoRegisterConfiguredAgent(_retriesLeft = 8) {
     // Audit 2026-06-28: the environment bridge must NEVER auto-register as an agent, because
     // inheriting a parent agent's AIFY_AGENT_ID would make it self-register as a resident and
@@ -232,6 +232,7 @@ export function makeAutoRegister({ ensureDispatchLoop, active = () => true, onAt
           console.error(`[aify] auto-register retries exhausted for "${AIFY_AGENT_ID}" — run comms_register in this session to bind it.`);
         }
       } else {
+        onUnavailable?.(error);
         console.error(`[aify] auto-register failed for "${AIFY_AGENT_ID}": ${msg}`);
       }
     }
