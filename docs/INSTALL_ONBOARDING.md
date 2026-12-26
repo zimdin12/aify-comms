@@ -295,8 +295,8 @@ It updates the bridge, the skills and the launcher. aify-env and aify-wrapper ar
   lines then say that aify-env and aify-wrapper were not changed, and give the command that brings them.
   Without those lines, the tested ones are installed.
 - **A linked checkout** of aify-env is never replaced. The last line names it. Update that checkout itself.
-- **To choose another version,** run aify-env's own installer from a clone at that commit. On Windows, clone it
-  with `git clone -c core.autocrlf=false`; with Git's default line endings its installer stops and changes nothing.
+- **To choose another version,** run aify-env's own installer from a clone at that commit. On Windows, only versions
+  before `f1db6d56` need `git clone -c core.autocrlf=false` to preserve the installer's line endings.
 - The running aify-env keeps its old code until its next restart.
 
 ## Migrating skills copied by an older installer
