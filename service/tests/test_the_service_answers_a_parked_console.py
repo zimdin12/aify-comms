@@ -78,10 +78,16 @@ class TheServiceAnswersAParkedConsoleTests(unittest.TestCase):
         screen = _rendered(RAW_CAPTURE.read_text(encoding="utf-8"), "t-render")
         if not screen:
             self.skipTest("pyte is not installed, so this service renders no live screen")
-        answer = answer_for_screen(screen)
-        self.assertIsNotNone(answer, "the dialog that parks every fresh worker was not answered")
-        self.assertEqual(answer.keys, ENTER)
-        self.assertEqual(answer.rule, "dev-channels-accept")
+        # Only the original was captured. The synthetic variant uses the
+        # lowercase key hint seen on the folder question in Claude 2.1.358.
+        lowercase = plain_text(screen).replace("Enter to confirm", "enter to confirm")
+        self.assertIn("enter to confirm", lowercase)
+        for variant, dialog in (("captured", screen), ("synthetic", lowercase)):
+            with self.subTest(variant=variant):
+                answer = answer_for_screen(dialog)
+                self.assertIsNotNone(answer)
+                self.assertEqual((answer.rule, answer.keys), ("dev-channels-accept", ENTER))
+        self.assertIsNone(answer_for_screen(lowercase.replace("I am using", "I AM USING")))
 
     def test_THE_RAW_BYTES_DO_NOT_CONTAIN_THE_PHRASE(self):
         """The control for the control. If this becomes true, claude changed how it renders and the
@@ -119,6 +125,7 @@ class TheServiceAnswersAParkedConsoleTests(unittest.TestCase):
         highlighted."""
         on_exit = "    1. I am using this for local development\n  ❯ 2. Exit\n  Enter to confirm\n"
         self.assertIsNone(answer_for_screen(on_exit))
+        self.assertIsNone(answer_for_screen(on_exit.replace("Enter to confirm", "enter to confirm")))
 
     def test_the_dialogs_own_chrome_is_required(self):
         prose = "  ❯ 1. I am using this for local development\n  (no confirm line here)\n"

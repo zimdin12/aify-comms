@@ -206,7 +206,7 @@ def answer_for_screen(screen: str, *, resume_policy: str = "") -> PromptAnswer |
     #
     # MATCHED ON THE DIALOG'S OWN QUESTION LINE, never on the flag name -- the flag appears in every
     # worker's boot output, and matching it is how the bridge came to press Enter into a resume menu.
-    if "I am using this for local development" in text and "Enter to confirm" in text:
+    if "I am using this for local development" in text and "enter to confirm" in text.casefold():
         if "I am using this for local development" in cursor_line:
             return PromptAnswer(
                 rule="dev-channels-accept",
