@@ -29,7 +29,8 @@ from service.api_core.records import _agent_session_to_dict
 from service.api_core.session_currentness import refuse_unless_current
 from service.api_core.routing import domain_router
 from service.api_core.validation import validate_sender
-from service.api_core.terminal_status import _TERMINAL_ACTIVE_STATUSES
+from service.api_core.terminal_end import confirm_reported_end
+from service.api_core.terminal_status import INFERRED_ENDS, _TERMINAL_ACTIVE_STATUSES
 from service.api_core.ws import _get_ws
 from service.clock import now as _now
 from service.db import get_db
@@ -143,10 +144,12 @@ async def control_session(session_id: str, req: SessionControlRequest, request: 
         # 'stop' for the session's live terminal(s). Resume is unaffected — it carries via the
         # durable session_handle, not the live PTY.
         live_terminals = await (await db.execute(
-            "SELECT id, environment_id, bridge_id, status FROM terminal_sessions WHERE session_id = ?",
+            "SELECT id, environment_id, bridge_id, status, error FROM terminal_sessions WHERE session_id = ?",
             (session_id,),
         )).fetchall()
         for term_row in live_terminals:
+            if term_row["error"] in INFERRED_ENDS:
+                await confirm_reported_end(db, term_row["id"], f"Session {action} requested.")
             if str(term_row["status"] or "").strip().lower() in _TERMINAL_ACTIVE_STATUSES:
                 await _append_terminal_control(
                     db,

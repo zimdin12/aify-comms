@@ -19,6 +19,22 @@ only thing that reads both sets, and a transition rule belongs with the vocabula
 
 from __future__ import annotations
 
+from enum import Enum
+
+
+class InferredEnd(str, Enum):
+    """Only these service decisions can be contradicted by a positive process report."""
+
+    GHOST = "reconciled_managed_ghost_console_dead_worker"
+    OMITTED = "the host no longer holds a process for this terminal (reported by its environment heartbeat)"
+    UNAVAILABLE = "Released unavailable Console owner before managed PTY dispatch."
+    STALE = "Released stale Console owner before managed PTY dispatch."
+    CLAIM = "Released stale Console owner before managed dispatch claim."
+
+
+INFERRED_ENDS = frozenset(reason.value for reason in InferredEnd)
+
+
 _TERMINAL_ACTIVE_STATUSES = {"starting", "attached", "running", "active", "idle"}
 _TERMINAL_MONOTONIC_STATUSES = {"stopping", "stopped", "failed", "lost", "ended", "completed", "cancelled"}
 
