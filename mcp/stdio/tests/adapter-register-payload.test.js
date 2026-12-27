@@ -111,20 +111,8 @@ test("fillSessionHandleFromAdapter is a no-op with null adapter", async () => {
 
 // ─── The llama-fixtureowner defect, 2026-08-19 ────────────────────────────────────
 //
-// A resident claude agent registered by hand, then showed "No pinned session handle yet"
-// in the dashboard forever — re-registering never helped. Cause: this helper asked
-// `getCurrentSessionId()`, which for claude reads CLAUDE_SESSION_ID, and CLAUDE CODE NEVER
-// SETS THAT VARIABLE. The adapter's `discoverSessionId()` — capture store, then env, then
-// the freshest transcript in the agent's OWN project dir — was never consulted on this path,
-// though the session-handle heartbeat has consulted it since Plan 6.
-//
-// WHY DISCOVERY IS A FALLBACK HERE AND FIRST IN THE HEARTBEAT, which is a real asymmetry and
-// not an oversight: the heartbeat is a long-lived correcting loop, so discover-first lets it
-// walk away from a stale env value an operator left in a shell. Registration happens ONCE, and
-// its env-read path is the behaviour four live runtimes are already tested against — so here
-// discovery may only ADD a handle where there was none. It can never change a case that
-// currently produces one.
-
+// Manual registration can recover a captured id without a launcher variable. The final
+// outbound payload still needs a resumable transcript for a resident Claude session.
 test("fillSessionHandleFromAdapter discovers a claude handle when the env var is absent", async () => {
   delete process.env.CLAUDE_SESSION_ID;
   const dir = tmpDir("aify-register-discover-");
@@ -145,9 +133,7 @@ test("fillSessionHandleFromAdapter discovers a claude handle when the env var is
   }
 });
 
-test("fillSessionHandleFromAdapter discovers a claude handle from the agent's own transcript dir", async () => {
-  // Path (c) of the adapter's precedence — the one that would have saved llama-fixtureowner,
-  // whose capture store was empty because it launched without AIFY_AGENT_ID.
+test("a manual resident registration without a capture ignores the shared transcript dir", async () => {
   delete process.env.CLAUDE_SESSION_ID;
   const home = tmpDir("aify-register-transcripts-");
   const workspace = "C:/Docker/aify-llamacpp-router";
@@ -161,7 +147,7 @@ test("fillSessionHandleFromAdapter discovers a claude handle from the agent's ow
       adapter,
       { dir: home, homeDir: home },
     );
-    assert.strictEqual(out.sessionHandle, "d0147165-c9cd-42ab-9464-f5d147ca3ca8");
+    assert.strictEqual(out.sessionHandle, undefined);
   } finally {
     fs.rmSync(home, { recursive: true, force: true });
   }

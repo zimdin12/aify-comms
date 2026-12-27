@@ -72,6 +72,8 @@ async def update_agent_session_handle(agent_id: str, req: AgentSessionHandleUpda
         raise HTTPException(400, "sessionHandle must be 512 characters or fewer")
     db = await get_db()
     try:
+        # A successor must not register between the ownership check and the mirror writes.
+        await db.execute("BEGIN IMMEDIATE")
         now = _now()
         row = await (await db.execute("SELECT * FROM agents WHERE id = ?", (agent_id,))).fetchone()
         if not row:
@@ -96,18 +98,23 @@ async def update_agent_session_handle(agent_id: str, req: AgentSessionHandleUpda
         #   • Clearing (empty handle) → allowed (heal paths clear poisoned ids).
         #   • Deliberate operator re-pin (any other requestedBy, e.g. dashboard
         #     manual set, console attach) → unguarded, as before.
-        #   • Re-register (POST /agents) is a separate write site and remains a
-        #     full state refresh — it is NOT routed through here. It applies the
-        #     same cross-agent guard itself (registration_handle_collision.py).
+        #   • Re-registration checks ownership separately (registration_handle_collision.py).
         requested_by = str(req.requestedBy or "").strip()
         persisted_handle = str(row["session_handle"] or "").strip()
 
-        # A bridge's report counts only from a bridge that holds this agent (bridge_report_gate.py): a
-        # refused nested bridge rewrote its live parent's handle before this.
-        if requested_by == "bridge-heartbeat" and not await bridge_may_report(
-            db, agent_id, str(req.bridgeId or "").strip()
-        ):
-            return {"ok": True, "ignored": True, "state": "bridge-not-registered", "agentId": agent_id}
+        runtime = _normalize_runtime(row["runtime"] or "generic")
+        session_mode = _normalize_session_mode(row["session_mode"] or "resident")
+        resident_bridge = None
+        if requested_by == "bridge-heartbeat":
+            bridge = str(req.bridgeId or "").strip()
+            if runtime == "claude-code" and session_mode == "resident":
+                # A channel sidecar may also be registered. Only the owner reports the conversation.
+                resident_bridge = _json_loads_or(row["runtime_state"], {}).get("bridgeInstanceId") or ""
+            if ((resident_bridge is not None and resident_bridge != bridge)
+                    or not await bridge_may_report(db, agent_id, bridge)):
+                return {"ok": True, "ignored": True, "state": "bridge-not-registered", "agentId": agent_id}
+            if resident_bridge and not session_handle:
+                return {"ok": True, "ignored": True, "agentId": agent_id, "sessionHandle": persisted_handle}
 
         # ── Cross-agent collision guard (root-cause fix, 2026-05-31) ──
         # A runtime session id must be owned by at most ONE live agent. Never let
@@ -159,8 +166,6 @@ async def update_agent_session_handle(agent_id: str, req: AgentSessionHandleUpda
                 persisted_handle, now,
             )
 
-        runtime = _normalize_runtime(row["runtime"] or "generic")
-        session_mode = _normalize_session_mode(row["session_mode"] or "resident")
         runtime_config = _json_loads_or(row["runtime_config"], {})
         runtime_state = _runtime_state_replacing_handle(runtime, row["runtime_state"], session_handle)
         capabilities = _default_capabilities_for(runtime, session_mode, session_handle, runtime_config)
@@ -207,7 +212,8 @@ async def update_agent_session_handle(agent_id: str, req: AgentSessionHandleUpda
             ),
         )
         await _mirror_handle_onto_live_session(
-            db, agent_id, runtime, session_handle, registered_handle, now
+            db, agent_id, runtime, session_handle, registered_handle, now,
+            resident_bridge=resident_bridge,
         )
         await db.commit()
 

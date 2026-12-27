@@ -228,14 +228,19 @@ async def _register_agent(req: AgentRegister, request: Request):
         model_value = req.model or ""
         if managed_wrapper_child and not model_value and row and "model" in row.keys():
             model_value = row["model"] or ""
-        # Re-register is a full state refresh: sessionHandle and runtime_state come
-        # from the new request only. Preserving them across re-register let stale
+        # Re-register normally refreshes the handle. Preserving it for Codex let stale
         # Codex thread IDs survive a fresh codex-aify start, which then made
         # thread/resume fail with AbsolutePathBuf or "no rollout found".
         # Reject unexpanded shell placeholders (e.g. "$HERMES_SESSION_ID") so a
         # literal never gets stored as the resume handle — see
         # _sanitize_session_handle.
         session_handle = _sanitize_session_handle(req.sessionHandle or "")
+        resident_claude = normalized_runtime == "claude-code" and normalized_session_mode == "resident"
+        # SessionStart can precede the transcript. Only after the ownership gates may we keep the prior pin.
+        if (resident_claude and not session_handle and row
+                and _normalize_runtime(row["runtime"]) == normalized_runtime
+                and _normalize_session_mode(row["session_mode"]) == normalized_session_mode):
+            session_handle = _sanitize_session_handle(row["session_handle"] or "")
         # A DIFFERENT live agent holding this id keeps it: register without it and park it, as the
         # session-handle route does. See service/api_core/registration_handle_collision.py.
         requested_handle = session_handle
@@ -325,7 +330,9 @@ async def _register_agent(req: AgentRegister, request: Request):
             resolved_cwd, description_value, model_value, capabilities, runtime_config,
             existing_state, bridge_id, now,
         )
-        await _record_registered_session_handle(db, req, normalized_runtime, runtime_config, session_handle, now)
+        # The resident upsert below targets the owning process. A history row can be newer.
+        if not resident_claude:
+            await _record_registered_session_handle(db, req, normalized_runtime, runtime_config, session_handle, now)
         if bridge_id:
             await _record_bridge_registration(
                 db,

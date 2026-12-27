@@ -34,9 +34,6 @@ export const MANAGED_CODEX_HOME = '$HOME/.local/state/aify-comms/managed-codex-h
 import { sessionAgentId, sessionRuntime } from './record-fields.mjs';
 
 export function continueCliInfo(agent, session, { sessionRuntime = () => '', sessionAgentId = () => '' } = {}) {
-  const handle = String(
-    agent?.sessionHandle || session?.sessionHandle || '',
-  ).trim();
   const runtime = String(agent?.runtime || sessionRuntime(session) || '').trim().toLowerCase();
   const id = String(agent?.id || sessionAgentId(session) || '').trim();
   // N10: the machine the session actually lives on. A resume command is only meaningful THERE —
@@ -44,6 +41,9 @@ export function continueCliInfo(agent, session, { sessionRuntime = () => '', ses
   const machine = String(agent?.machineId || '').trim();
   const mode = String(agent?.sessionMode || '').trim().toLowerCase();
 
+  // A drawer can also receive a historical session. Only the agent holds the resident's pin.
+  const residentClaude = runtime === 'claude-code' && mode === 'resident';
+  const handle = String(agent?.sessionHandle || (!residentClaude && session?.sessionHandle) || '').trim();
   if (!handle) {
     return {
       command: '',

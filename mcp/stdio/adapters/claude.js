@@ -1,6 +1,7 @@
 import { RuntimeAdapter } from "./base.js";
 import { ClaudeController } from "../controllers/claude-controller.js";
 import { readClaudeSessionId } from "../claude-session-store.js";
+import { ClaudeTranscripts } from "aify-wrapper/lib/claude-sessions.mjs";
 import path from "path";
 import os from "os";
 import { promises as fs } from "fs";
@@ -53,6 +54,13 @@ export class ClaudeAdapter extends RuntimeAdapter {
     return new ClaudeController(opts);
   }
 
+  // ASYMMETRY(claude): SessionStart can precede the file the launcher needs to resume.
+  reportableSessionId(id, env = process.env, mode = env.AIFY_SESSION_MODE) {
+    if (!id || String(mode || "").trim().toLowerCase() === "managed") return id;
+    const transcripts = new ClaudeTranscripts({ env, home: os.homedir() });
+    return transcripts.find(id) ? id : "";
+  }
+
   async discoverSessionId(opts = {}) {
     // Session-id truth (2026-05-30, #138): managed claude agents must report
     // their OWN session id, not a machine-global filesystem guess. Precedence:
@@ -80,7 +88,9 @@ export class ClaudeAdapter extends RuntimeAdapter {
     const envId = String(env.CLAUDE_SESSION_ID || "").trim();
     if (envId) return envId;
 
-    // (c) cwd-scoped freshest within the agent's own project dir only
+    // A resident can share a project with other sessions. Only a capture or launch id names its own.
+    if (String(opts.sessionMode || env.AIFY_SESSION_MODE || "").trim().toLowerCase() !== "managed") return null;
+    // (c) managed launch fallback
     const scopedCwd = cwd || env.AIFY_AGENT_CWD || process.cwd();
     const projDir = path.join(homeDir, ".claude", "projects", encodeClaudeCwd(scopedCwd));
     let files;

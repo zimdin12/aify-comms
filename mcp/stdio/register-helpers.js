@@ -20,7 +20,7 @@ export async function fillSessionHandleFromAdapter(args, adapter, opts = {}) {
   // registered by hand got no handle, the dashboard showed "No pinned session handle yet"
   // permanently, and re-registering could not help because this path asks the one question that
   // always returns nothing. Meanwhile the adapter's own `discoverSessionId()` finds it: capture
-  // store (keyed by agent id), then env, then the freshest transcript in THIS agent's project dir.
+  // store keyed by agent id. A resident cannot infer ownership from a shared project directory.
   //
   // ORDER: env FIRST, discovery SECOND — deliberately the reverse of the session-handle heartbeat,
   // which discovers first. The heartbeat is a long-lived correcting loop, so discover-first lets it
@@ -29,14 +29,12 @@ export async function fillSessionHandleFromAdapter(args, adapter, opts = {}) {
   // tested against, so here discovery may only ADD a handle where there was none. Making the two
   // consistent would be changing live registration for three runtimes to fix one — a test pins this.
   //
-  // SCOPED BY THE ARGUMENTS BEING REGISTERED, not by ambient process state: the agent id keys the
-  // capture store and the cwd bounds the transcript scan, so a bridge whose own cwd differs from the
-  // agent's workspace still looks in the right place — and one agent can never adopt another's
-  // session id, which is the contamination this adapter's precedence was written to defeat (#138).
+  // Scope discovery to the registration, not the bridge's working directory or mode.
   if (typeof adapter.discoverSessionId !== "function") return args;
   try {
     const discovered = await adapter.discoverSessionId({
       agentId: args?.agentId,
+      sessionMode: args?.sessionMode || "resident",
       cwd: args?.cwd,
       ...opts,
     });

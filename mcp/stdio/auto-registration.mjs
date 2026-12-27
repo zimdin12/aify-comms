@@ -64,14 +64,12 @@ const MACHINE_ID = defaultMachineId();
 export async function computeInitialSessionHandle({ adapter, envHandle, env = process.env }) {
   // A claude started from another claude's shell registers its own session, never the one it inherited.
   const ownSession = adapter?.sessionWhenStartedFromAClaudeShell?.(env) || "";
-  if (ownSession) return ownSession;
-  if (adapter && typeof adapter.discoverSessionId === "function") {
-    try {
-      const discovered = await adapter.discoverSessionId();
-      if (discovered) return String(discovered).trim();
-    } catch { /* swallow; fall through to env */ }
+  let candidate = ownSession;
+  if (!candidate && adapter?.discoverSessionId) {
+    try { candidate = await adapter.discoverSessionId({ env }); } catch { /* fall through to env */ }
   }
-  return String(envHandle || "").trim();
+  const id = String(candidate || envHandle || "").trim();
+  return adapter?.reportableSessionId?.(id, env) ?? id;
 }
 
 /**
@@ -265,7 +263,8 @@ export async function reregisterAgentFromState(agentId, state) {
     bridgeId: BRIDGE_INSTANCE_ID,
     launchMode: info.launchMode || "detached",
     sessionMode: info.sessionMode || "resident",
-    sessionHandle: info.sessionHandle || "",
+    sessionHandle: __runtimeAdapter?.reportableSessionId?.(info.sessionHandle || "", process.env, info.sessionMode)
+      ?? (info.sessionHandle || ""),
     managedBy: info.managedBy || "",
     capabilities: info.capabilities || [],
     // THE CACHED RECORD IS WHAT THE SERVICE SERVED, and it serves credentials redacted (688d8525). Posted back, the

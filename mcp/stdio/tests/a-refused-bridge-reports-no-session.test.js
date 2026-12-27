@@ -9,6 +9,9 @@
 // session it registered, names itself, and offers an ignored report again.
 
 import { test } from "node:test";
+import fs from "node:fs";
+import path from "node:path";
+import { tmpDir } from "./_tmpdir.js";
 import assert from "node:assert/strict";
 
 import { startSessionHandleHeartbeat, makeDefaultHandlePoster } from "../session-handle-heartbeat.js";
@@ -23,6 +26,14 @@ async function untilPosted(posted, count, deadlineMs = 3000) {
 
 function claudeAdapter(env, discovered) {
   const adapter = new ClaudeAdapter();
+  const profile = tmpDir("heartbeat-profile-");
+  const project = path.join(profile, "projects", "workspace");
+  fs.mkdirSync(project, { recursive: true });
+  for (const id of [discovered, env.CLAUDE_CODE_SESSION_ID].filter(Boolean)) {
+    fs.writeFileSync(path.join(project, `${id}.jsonl`), "{}\n");
+  }
+  const reportable = adapter.reportableSessionId.bind(adapter);
+  adapter.reportableSessionId = id => reportable(id, { CLAUDE_CONFIG_DIR: profile });
   const own = adapter.sessionWhenStartedFromAClaudeShell.bind(adapter);
   adapter.sessionWhenStartedFromAClaudeShell = () => own(env);
   adapter.discoverSessionId = async () => discovered;

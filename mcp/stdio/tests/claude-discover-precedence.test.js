@@ -101,7 +101,7 @@ test("cross-repo isolation: fresher transcript in a DIFFERENT project dir is NOT
     writeTranscript(homeDir, otherCwd, UUID_OTHER, Date.now());
     const a = new ClaudeAdapter();
     const got = await a.discoverSessionId({
-      env: {}, homeDir, cwd: myCwd, agentId: "no-captured-agent", dir,
+      env: { AIFY_SESSION_MODE: "managed" }, homeDir, cwd: myCwd, agentId: "no-captured-agent", dir,
     });
     assert.strictEqual(got, UUID_B, "must return own-dir id, never the fresher foreign one");
   } finally {
@@ -110,7 +110,7 @@ test("cross-repo isolation: fresher transcript in a DIFFERENT project dir is NOT
   }
 });
 
-test("cwd-scoped returns the newest .jsonl within the OWN project dir", async () => {
+test("managed cwd-scoped fallback returns the newest .jsonl within its own project dir", async () => {
   const homeDir = makeHome();
   const dir = makeStoreDir();
   const cwd = "C:/Users/dev/project_s";
@@ -118,7 +118,7 @@ test("cwd-scoped returns the newest .jsonl within the OWN project dir", async ()
     writeTranscript(homeDir, cwd, UUID_A, Date.now() - 60000);
     writeTranscript(homeDir, cwd, UUID_B, Date.now());
     const a = new ClaudeAdapter();
-    const got = await a.discoverSessionId({ env: {}, homeDir, cwd, agentId: "no-captured-agent", dir });
+    const got = await a.discoverSessionId({ env: { AIFY_SESSION_MODE: "managed" }, homeDir, cwd, agentId: "no-captured-agent", dir });
     assert.strictEqual(got, UUID_B);
   } finally {
     fs.rmSync(homeDir, { recursive: true, force: true });
@@ -134,7 +134,7 @@ test("falls back to AIFY_AGENT_CWD when cwd not passed", async () => {
     writeTranscript(homeDir, cwd, UUID_A, Date.now());
     const a = new ClaudeAdapter();
     const got = await a.discoverSessionId({
-      env: { AIFY_AGENT_CWD: cwd }, homeDir, agentId: "no-captured-agent", dir,
+      env: { AIFY_SESSION_MODE: "managed", AIFY_AGENT_CWD: cwd }, homeDir, agentId: "no-captured-agent", dir,
     });
     assert.strictEqual(got, UUID_A);
   } finally {

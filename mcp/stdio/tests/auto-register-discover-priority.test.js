@@ -10,6 +10,8 @@ import assert from "node:assert/strict";
 // Imported from its OWNER, not from `server.js`. It used to come from the bin entry point, which meant
 // testing nine lines of session-handle precedence loaded the entire bridge.
 import fs from "node:fs";
+import path from "node:path";
+import { tmpDir } from "./_tmpdir.js";
 import { computeInitialSessionHandle, registersAsTheAgent } from "../auto-registration.mjs";
 import { ClaudeAdapter } from "../adapters/claude.js";
 
@@ -68,6 +70,11 @@ test("computeInitialSessionHandle trims whitespace from discover result", async 
 // shells and CLAUDE_CODE_SESSION_ID in its MCP servers, so only such a bridge sees both.
 const PARENT = "11111111-parent-session";
 const NESTED = "22222222-nested-session";
+const profile = tmpDir("nested-profile-");
+const project = path.join(profile, "projects", "workspace");
+fs.mkdirSync(project, { recursive: true });
+for (const id of [PARENT, NESTED]) fs.writeFileSync(path.join(project, `${id}.jsonl`), "{}\n");
+
 function claudeDiscovering(handle) {
   const adapter = new ClaudeAdapter();
   adapter.discoverSessionId = async () => handle;
@@ -78,7 +85,7 @@ test("a claude started from a Claude Code shell registers the session Claude Cod
   const result = await computeInitialSessionHandle({
     adapter: claudeDiscovering(PARENT),
     envHandle: PARENT,
-    env: { CLAUDE_PID: "4242", CLAUDE_CODE_SESSION_ID: NESTED, CLAUDE_SESSION_ID: PARENT },
+    env: { CLAUDE_CONFIG_DIR: profile, CLAUDE_PID: "4242", CLAUDE_CODE_SESSION_ID: NESTED, CLAUDE_SESSION_ID: PARENT },
   });
   assert.equal(result, NESTED);
 });
@@ -89,7 +96,7 @@ test("CONTROL: any other claude keeps discovery's answer, even where Claude Code
   const result = await computeInitialSessionHandle({
     adapter: claudeDiscovering(PARENT),
     envHandle: "",
-    env: { CLAUDE_CODE_SESSION_ID: "33333333-fresh-launch" },
+    env: { CLAUDE_CONFIG_DIR: profile, CLAUDE_CODE_SESSION_ID: "33333333-fresh-launch" },
   });
   assert.equal(result, PARENT);
 });
@@ -98,7 +105,7 @@ test("CONTROL: CLAUDE_PID without a session from Claude Code falls back to disco
   const result = await computeInitialSessionHandle({
     adapter: claudeDiscovering(PARENT),
     envHandle: "",
-    env: { CLAUDE_PID: "4242" },
+    env: { CLAUDE_CONFIG_DIR: profile, CLAUDE_PID: "4242" },
   });
   assert.equal(result, PARENT);
 });

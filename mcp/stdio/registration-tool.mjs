@@ -163,7 +163,8 @@ export function registerRegistrationTool(server, z, { ensureDispatchLoop }) {
           runtimeConfig = { ...runtimeConfig, ...codexLiveBinding.runtimeConfig };
         }
       }
-      const resolvedSessionHandle = initialSessionHandle;
+      const resolvedSessionHandle = __runtimeAdapter?.reportableSessionId?.(initialSessionHandle, process.env, resolvedSessionMode)
+        ?? initialSessionHandle;
       // Native-session-id model (2026-06-03): comms_register binds this agent's
       // identity to its REAL hermes session id by persisting the per-agent marker,
       // so a relaunch resumes the SAME session and the delivery loop targets it.

@@ -31,6 +31,7 @@ export function startSessionHandleHeartbeat({ adapter, agentId, intervalMs, post
       try { current = adapter.getCurrentSessionId(); } catch { /* swallow */ }
     }
     if (!current || current === lastHandle) return;
+    if (adapter.reportableSessionId && !adapter.reportableSessionId(current)) return;
     try {
       const answer = await postFn(agentId, current);
       // A REFUSAL IS NOT A DELIVERY. The service answers "another live agent holds this id" with HTTP 200

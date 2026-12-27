@@ -28,6 +28,7 @@ from __future__ import annotations
 
 import json
 
+from service.api_core.agent_sessions import ENDED_AGENT_SESSION_STATUS_SQL
 from service.api_core.terminal_status import TERMINAL_ACTIVE_STATUS_SQL
 from service.api_core.dispatch_state import _get_dispatch_state_for_agent
 from service.api_core.records import _agent_record_to_dict
@@ -77,22 +78,35 @@ async def _detect_fresh_start_terminal(
 
 
 async def _mirror_handle_onto_live_session(
-    db, agent_id, runtime, session_handle, registered_handle, now
+    db, agent_id, runtime, session_handle, registered_handle, now, *, resident_bridge=None
 ) -> None:
         """Copy the accepted handle, its capabilities and its telemetry onto the live session row."""
+        owner_filter = ""
+        params = (agent_id, runtime)
+        if resident_bridge is not None:
+            await db.execute(
+                "UPDATE bridge_instances SET session_handle=? WHERE id=? AND agent_id=?",
+                (session_handle, resident_bridge, agent_id),
+            )
+            owner_filter = ("AND owner_bridge_id = ? AND mode = 'resident' AND ended_at IS NULL "
+                            f"AND status NOT IN {ENDED_AGENT_SESSION_STATUS_SQL}")
+            params += (resident_bridge,)
         latest_session = await (await db.execute(
-            """
+            f"""
             SELECT id, capabilities, telemetry
             FROM agent_sessions
             WHERE agent_id = ?
               AND runtime = ?
+              {owner_filter}
             ORDER BY last_seen DESC
             LIMIT 1
             """,
-            (agent_id, runtime),
+            params,
         )).fetchone()
         if latest_session:
             session_telemetry = _json_loads_or(latest_session["telemetry"], {})
+            if resident_bridge is not None:
+                session_telemetry["nativeResume"] = bool(session_handle)
             if registered_handle:
                 session_telemetry["registeredHandle"] = registered_handle
             else:
