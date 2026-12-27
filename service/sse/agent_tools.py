@@ -14,7 +14,7 @@ from __future__ import annotations
 
 from urllib.parse import quote
 
-from mcp.server.fastmcp import Context
+from service.sse.sdk import Context
 
 from service.api_core.serialization import _quote_untrusted_subject
 from service.sse.agent_summary import runtime_summary, wake_mode_summary

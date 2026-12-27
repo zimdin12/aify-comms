@@ -63,7 +63,7 @@ class AgentToolTests(unittest.TestCase):
             raise ServiceError(httpx.Response(404, json={"detail": "Agent 'a' not found"}))
         with patch.object(ag, "call", not_found):
             out = asyncio.run(ag.comms_register(ctx=_caller("a"), role="coder"))
-        self.assertTrue(out.isError)
+        self.assertTrue(out.is_error)
         self.assertEqual(ag.NOT_REGISTERED, out.content[0].text)
 
     def test_any_other_failure_is_reported_as_it_happened(self):

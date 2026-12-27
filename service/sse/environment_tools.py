@@ -13,7 +13,7 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 
-from mcp.server.fastmcp import Context
+from service.sse.sdk import Context
 from pydantic import Field
 
 from service.api_core.runtime import _normalize_runtime

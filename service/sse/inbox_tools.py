@@ -16,7 +16,7 @@ from __future__ import annotations
 from typing import Literal
 from urllib.parse import quote, urlencode
 
-from mcp.server.fastmcp import Context
+from service.sse.sdk import Context
 from pydantic import Field
 
 from service.api_core.message_view import _sender_label

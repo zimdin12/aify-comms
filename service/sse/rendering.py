@@ -18,12 +18,12 @@ original alias, so no call site moved.
 
 from __future__ import annotations
 
-from mcp.types import CallToolResult, TextContent
+from service.sse.sdk import error_result
 
 
-def tool_error(text: str) -> CallToolResult:
+def tool_error(text: str):
     """A failed tool call: the agent sees `text` with `isError` set, as the JS tools report one."""
-    return CallToolResult(content=[TextContent(type="text", text=text)], isError=True)
+    return error_result(text)
 
 # Safety header for inbox messages (matches stdio server behavior)
 SAFETY_HEADER = (

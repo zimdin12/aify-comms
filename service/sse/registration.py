@@ -10,7 +10,7 @@ error text without a try/except the JS did not have.
 
 `compact_schema`: the published input schema without what pydantic adds and an agent cannot use: a `title`
 on every argument, and an optional argument spelled `anyOf: [type, null]` with `default: null`. 5,560 of
-the list's 24,500 bytes (measured 2026-10-27). Calls are still validated against FastMCP's own argument
+the list's 24,500 bytes (measured 2026-10-27). Calls are still validated against the SDK's own argument
 model; what the folded schema refuses that the service accepts is stated on `compact_schema`.
 """
 
@@ -19,6 +19,7 @@ from __future__ import annotations
 import functools
 
 from service.sse.rendering import tool_error
+from service.sse.sdk import registered_tool
 
 _NULL = {"type": "null"}
 
@@ -62,6 +63,6 @@ def reports_errors(tool):
 def register_tools(mcp_server, tools) -> None:
     for tool in tools:
         mcp_server.tool(structured_output=False)(reports_errors(tool))
-        # FastMCP keeps the registered Tool on its manager; its `parameters` is what tools/list publishes.
-        registered = mcp_server._tool_manager.get_tool(tool.__name__)
+        # The SDK keeps the registered Tool on its manager; its `parameters` is what tools/list publishes.
+        registered = registered_tool(mcp_server, tool.__name__)
         registered.parameters = compact_schema(registered.parameters)

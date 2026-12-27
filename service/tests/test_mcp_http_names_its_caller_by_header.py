@@ -15,10 +15,11 @@ from unittest.mock import AsyncMock, patch
 import httpx
 import pytest
 from fastapi import FastAPI
-from mcp.server.fastmcp import Context
+from service.sse.sdk import Context
 
 from service.sse import agent_tools
 from service.sse.caller import caller_id
+from service.sse.registration import register_tools
 
 SSE_SERVER = Path(__file__).resolve().parents[2] / "mcp" / "sse_server.py"
 ACCEPT = "application/json, text/event-stream"
@@ -48,10 +49,10 @@ def _tool_call(name, args=None):
 def transport():
     module = _load_transport()
 
-    async def whoami(ctx: Context) -> str:
+    async def test_whoami(ctx: Context) -> str:
         return caller_id(ctx)
 
-    module.mcp_server.tool(name="test_whoami")(whoami)
+    register_tools(module.mcp_server, [test_whoami])
     return module
 
 
@@ -98,7 +99,7 @@ def test_an_unexpanded_header_is_refused_not_taken_as_an_agent(transport, unexpa
 
 
 def test_a_host_other_than_localhost_is_served(transport):
-    """FastMCP's default answers 421 to any Host but localhost; an agent on WSL or another PC uses another name."""
+    """The SDK default answers 421 to any Host but localhost; an agent on WSL or another PC uses another name."""
     response = asyncio.run(_call(
         transport, _tool_call("test_whoami"), {"x-aify-agent-id": "agent-a", "host": "host.docker.internal:8800"},
     ))

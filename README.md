@@ -56,6 +56,11 @@ exits 2 and points at aify-env. Inside an agent, the everyday tools are `comms_s
 `comms_read`, `comms_agents` and `comms_console_tail`; the full list is in
 [`.claude/skills/aify-comms/SKILL.md`](.claude/skills/aify-comms/SKILL.md).
 
+The HTTP tools at `/mcp/http` support MCP 2026-07-28 discovery and the older `initialize`
+handshake. Each POST is limited to **4 MiB** including JSON framing and metadata. Larger requests
+return HTTP 413 before the tool runs. For large files, use `comms_share_file` on a host with the
+local channel. The channel keeps the older handshake so it can deliver messages.
+
 ## Quick start
 
 **If you have a coding agent, point it at this repo and ask it to install aify-comms.** It will find

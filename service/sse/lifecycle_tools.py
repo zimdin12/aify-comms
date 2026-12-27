@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from urllib.parse import quote
 
-from mcp.server.fastmcp import Context
+from service.sse.sdk import Context
 from pydantic import Field
 
 from service.sse.api_client import call

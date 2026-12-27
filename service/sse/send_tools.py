@@ -15,7 +15,7 @@ import uuid
 from typing import Literal
 from urllib.parse import quote
 
-from mcp.server.fastmcp import Context
+from service.sse.sdk import Context
 from pydantic import Field
 
 from service.api_core.serialization import _quote_untrusted_subject

@@ -1,6 +1,6 @@
 """A model with nothing for an optional field often sends it anyway, empty. Each case is one way that changed what
 the service's `/mcp/http` tools sent before the empty values were left out at the edge (`service/sse/empty_optionals.py`,
-installed by `mcp/sse_server.py`). Every call goes through the real mount, as the case's caller by header, against the
+applied by `service/sse/sdk.py`). Every call goes through the real mount, as the case's caller by header, against the
 tool-replies loopback recorder, so the assertion is on the request the service would have received.
 """
 
@@ -11,7 +11,7 @@ import json
 import pytest
 
 from service.sse import api_client
-from service.sse.empty_optionals import is_empty_value, leave_out_empty_optionals, without_empty_optionals
+from service.sse.empty_optionals import is_empty_value, without_empty_optionals
 from service.tests.test_tool_replies_match_the_js import CALLER, SSE_SERVER, FakeService, _call, load_cases
 
 CASES = {param.values[0]["name"]: param.values[0] for param in load_cases()}
@@ -93,17 +93,12 @@ def test_only_the_empty_values_of_optional_fields_are_dropped_and_false_is_a_val
     assert without_empty_optionals({"a": "", "b": False, "c": 0, "need": ""}, schema) == {"b": False, "need": ""}
 
 
-def test_a_server_with_no_tool_manager_step_fails_at_start():
-    with pytest.raises(RuntimeError, match="no tool manager call step"):
-        leave_out_empty_optionals(object())
-
-
 def test_the_published_schemas_are_the_ones_the_tools_declare():
     """The step changes calls, not tools/list: the same tools registered without it publish the same list."""
-    from mcp.server.fastmcp import FastMCP
+    from mcp.server.mcpserver import MCPServer
 
     served = _transport()
-    bare = FastMCP("bare")
+    bare = MCPServer("bare")
     for module in served.TOOL_MODULES:
         module.register(bare)
     def listing(server):

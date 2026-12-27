@@ -28,7 +28,7 @@ def caller_or_none(ctx) -> str | None:
 def caller_id(ctx) -> str:
     """The agent id the request names. Raises `NoCaller` when there is no request or no header."""
     try:
-        # FastMCP raises ValueError for a context outside a request, and a stdio request has no HTTP request.
+        # The SDK raises ValueError for a context outside a request, and a stdio request has no HTTP request.
         headers = ctx.request_context.request.headers
     except (AttributeError, ValueError):
         headers = None

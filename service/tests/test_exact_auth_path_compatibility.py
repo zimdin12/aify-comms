@@ -12,13 +12,14 @@ from unittest import mock
 
 import httpx
 from fastapi.testclient import TestClient
-from mcp.server.fastmcp import Context
+from service.sse.sdk import Context
 from starlette.websockets import WebSocketDisconnect
 
 from service import main, new_dashboard_app as dashboard
 from service.config import ServiceConfig
 from service.dashboard_access import COOKIE as DASHBOARD_COOKIE
 from service.sse.caller import caller_id
+from service.sse.registration import register_tools
 from service.tests.test_mcp_http_names_its_caller_by_header import _text, _tool_call
 from service.ws import ConnectionManager
 
@@ -96,9 +97,10 @@ class ExactAuthCompatibility(unittest.TestCase):
             spec = importlib.util.spec_from_file_location('issue43_mcp_fixture', path)
             module = importlib.util.module_from_spec(spec)
             spec.loader.exec_module(module)
-            @module.mcp_server.tool()
-            def whoami(ctx: Context) -> str:
+            async def whoami(ctx: Context) -> str:
                 return caller_id(ctx)
+
+            register_tools(module.mcp_server, [whoami])
 
             # Only the transport's lifetime; main.lifespan would start unrelated workers.
             async with module.setup_mcp_server(app):
