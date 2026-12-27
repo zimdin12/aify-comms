@@ -1,13 +1,14 @@
 #!/usr/bin/env node
+// `node tests/run-all.mjs` runs the suite; `node tests/run-all.mjs tests/x.test.js ...` runs those files the same way.
 import { mkdtempSync, readdirSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, join } from "node:path";
+import { basename, join, normalize } from "node:path";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
 import { withoutAgentSession } from "aify-wrapper/lib/inherited-session.mjs";
 import { disabledBy } from "./deprecated-runtimes.mjs";
-import { sweepLeftBehind } from "./left-behind.mjs";
+import { removeOrName, sweepLeftBehind } from "./left-behind.mjs";
 import { skippedFrom, slowest, summarise } from "./run-all-summary.mjs";
 import { orderLongestFirst, readTimings, writeTimings } from "./run-all-timings.mjs";
 
@@ -24,7 +25,13 @@ const found = testDirs.flatMap((dir) => (
 const disabled = found
   .map((file) => ({ file, runtime: disabledBy(join(fileURLToPath(root), file)) }))
   .filter(({ runtime }) => runtime);
-const files = found.filter((file) => !disabled.some((entry) => entry.file === file));
+const named = process.argv.slice(2).map((file) => normalize(file));
+const unknown = named.filter((file) => !found.includes(file));
+if (unknown.length > 0) {
+  console.error(`[run-all] not a test file of this suite (name it from mcp/stdio, as tests/x.test.js): ${unknown.join(", ")}`);
+  process.exit(2);
+}
+const files = named.length > 0 ? named : found.filter((file) => !disabled.some((entry) => entry.file === file));
 
 // stdout is PIPED rather than inherited, so the runner can see what a file reported. Exit status
 // alone cannot distinguish a file that proved something from one whose tests all skipped, and this
@@ -71,14 +78,19 @@ const inherited = withoutAgentSession(process.env);
 for (const name of Object.keys(inherited)) if (/^(AIFY_)?HERDR_/i.test(name)) delete inherited[name];
 const childEnv = { ...inherited, TMPDIR: tempRoot, TEMP: tempRoot, TMP: tempRoot };
 
-/** Kill what the run left running, then remove the whole root. Called on every exit path, including the failing one. */
+/**
+ * Kill what the run left running, then remove the whole root. Called on every exit path, including the failing one.
+ * False, and what is left is named, when the root could not be removed.
+ */
 //: Every test file this run spawned, pid -> `{ startedAt, exitedAt }`: what one leaves running still names it as its
 //: parent after it exits, and was born while it lived (another holder of the pid had its children before or after).
 const spawned = new Map();
 
 function removeTempRoot() {
   sweepLeftBehind(basename(tempRoot), { owners: spawned });
-  try { rmSync(tempRoot, { recursive: true, force: true }); } catch { /* pruned next run */ }
+  const left = removeOrName(tempRoot);
+  if (left.length > 0) console.error(`\n[run-all] could not remove from ${tempRoot}: ${left.join(", ")}`);
+  return left.length === 0;
 }
 
 const failed = [];
@@ -163,7 +175,7 @@ async function worker() {
 const startedWholeRun = Date.now();
 await Promise.all(Array.from({ length: Math.min(CONCURRENCY, queue.length) }, () => worker()));
 const wallMs = Date.now() - startedWholeRun;
-writeTimings(TIMINGS_FILE, results);
+if (named.length === 0) writeTimings(TIMINGS_FILE, results);
 if (failed.length > 0) {
   console.error(`\n[run-all] ${failed.length} suite(s) FAILED:`);
   for (const { file, status } of failed) {
@@ -181,7 +193,7 @@ if (summary.skipped.length > 0) {
     console.error(`  - ${file} (${skipped} test(s))`);
   }
 }
-if (disabled.length > 0) {
+if (disabled.length > 0 && named.length === 0) {
   console.error(`\n[run-all] disabled, deprecated runtime (AIFY_TEST_DEPRECATED=<runtime> runs them):`);
   for (const { file, runtime } of disabled) console.error(`  - ${file} (${runtime})`);
 }
@@ -206,4 +218,4 @@ for (const { file, ms, share } of timing.ranked) {
   console.error(`  ${seconds(ms).padStart(7)}s  ${percent(share).padStart(6)}  ${file}`);
 }
 
-removeTempRoot();
+if (!removeTempRoot()) process.exitCode = 1;
