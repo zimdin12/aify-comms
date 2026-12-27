@@ -18,6 +18,11 @@ def registered_tool(server, name):
 
 
 class ToolServer(MCPServer):
+    def __init__(self, name):
+        # The tool list is fixed while the service runs. Announced change notices would only make each client hold a
+        # `subscriptions/listen` request open, which a restart or outage then breaks.
+        super().__init__(name, subscriptions=False)
+
     async def call_tool(self, name, arguments, context=None):
         tool = registered_tool(self, name)
         if tool is not None:

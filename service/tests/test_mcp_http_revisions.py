@@ -65,6 +65,21 @@ def test_discovery_and_legacy_handshake_list_identical_tools():
     asyncio.run(run())
 
 
+def test_neither_revision_announces_change_notices_the_service_never_sends():
+    async def run():
+        async with mounted() as client:
+            for method, opts in (('server/discover', {}), ('initialize', {'version': None, 'meta': None})):
+                announced = (await client.post('/mcp/http', **request(method, **opts))).json()['result']['capabilities']
+                assert 'tools' in announced
+                assert not [(kind, flag) for kind, flags in announced.items() for flag, on in flags.items() if on], method
+            listen = request('subscriptions/listen')
+            listen['json']['params']['notifications'] = {'toolsListChanged': True}
+            async with asyncio.timeout(10):
+                refused = await client.post('/mcp/http', **listen)
+            assert refused.json()['error']['code'] == -32601, refused.text[:300]
+    asyncio.run(run())
+
+
 def test_only_authenticated_callers_write_and_each_keeps_its_identity():
     seen = []
 
