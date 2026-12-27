@@ -7,7 +7,7 @@ import { ClaudeAdapter } from '../adapters/claude.js';
 import { computeInitialSessionHandle } from '../auto-registration.mjs';
 import { handleClaudeSessionHook } from '../claude-session-hook.js';
 import { claimCapturedClaudeSession } from '../registration-inputs.mjs';
-import { claudeSessionStorePath, writeCapturedClaudeSessionIdForPid } from '../claude-session-store.js';
+import { claudeSessionStorePath, readClaudeSessionId, watchClaudeSessionId, writeCapturedClaudeSessionIdForPid } from '../claude-session-store.js';
 import { startSessionHandleHeartbeat } from '../session-handle-heartbeat.js';
 import { tmpDir } from './_tmpdir.js';
 
@@ -141,28 +141,65 @@ test('the capture keeps the fields aify-env reads', t => {
   assert.deepEqual({ sessionId, agentId }, { sessionId: 'first', agentId: 'reader' });
 });
 
-test('the first turn is reported within seconds, not at the next heartbeat', async t => {
-  const p = profile(t, 'managed'), posted = [];
+function mockedHeartbeat(t, p) {
+  const posted = [];
+  let looks = 0;
+  const discover = p.adapter.discoverSessionId.bind(p.adapter);
+  p.adapter.discoverSessionId = opts => { looks++; return discover(opts); };
   t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
-  const settle = async () => { for (let i = 0; i < 50; i++) await flush(); };
   const stop = startSessionHandleHeartbeat({ adapter: p.adapter, agentId: 'reader', intervalMs: 60_000,
     postFn: async (_, id) => { posted.push(id); } });
-  await settle();
+  t.after(stop);
+  // The file's change notice arrives in real time; only the timers are mocked.
+  const settle = async () => { for (const end = Date.now() + 250; Date.now() < end;) await flush(); };
+  return { posted, stop, settle, looks: () => looks,
+    pass: async ms => { await settle(); t.mock.timers.tick(ms); await settle(); } };
+}
+
+for (const mode of MODES) test(`${mode}: the first turn is reported 5 s after its prompt, not at the next heartbeat`, async t => {
+  const p = profile(t, mode), beat = mockedHeartbeat(t, p);
+  await beat.pass(5_000);
   p.capture('first');
-  t.mock.timers.tick(5_000);
-  await settle();
-  assert.deepEqual(posted, [], 'no turn yet');
+  await beat.pass(5_000);
+  assert.deepEqual(beat.posted, [], 'started, no turn yet');
+  p.capture('first');
   p.transcript('first');
-  t.mock.timers.tick(5_000);
-  await settle();
-  assert.deepEqual(posted, ['first']);
-  p.capture('next');
-  p.transcript('next');
-  t.mock.timers.tick(5_000);
-  await settle();
-  assert.deepEqual(posted, ['first'], 'CONTROL: once one is reported the ordinary interval applies');
-  stop();
-  t.mock.timers.tick(120_000);
-  await settle();
-  assert.deepEqual(posted, ['first'], 'a stopped heartbeat reports nothing');
+  await beat.pass(5_000);
+  assert.deepEqual(beat.posted, ['first']);
+});
+
+test('an agent nobody speaks to is not looked at between heartbeats, nor one whose conversation is reported', async t => {
+  const p = profile(t, 'managed'), beat = mockedHeartbeat(t, p);
+  p.capture('first');
+  await beat.pass(5_000);
+  const idle = beat.looks();
+  await beat.pass(50_000);
+  assert.equal(beat.looks(), idle);
+  p.transcript('first');
+  await beat.pass(5_000);
+  assert.deepEqual(beat.posted, ['first'], 'CONTROL: the heartbeat itself still reports');
+  const reported = beat.looks();
+  p.capture('first');
+  await beat.pass(5_000);
+  assert.equal(beat.looks(), reported);
+});
+
+test('a stopped heartbeat neither looks nor holds the capture', async t => {
+  const p = profile(t, 'managed'), beat = mockedHeartbeat(t, p);
+  await beat.settle();
+  beat.stop();
+  p.capture('first');
+  p.transcript('first');
+  await beat.pass(120_000);
+  assert.deepEqual([beat.posted, beat.looks()], [[], 1]);
+});
+
+test('watching an agent with no capture yet leaves one that names no conversation, and keeps a written one', t => {
+  const p = profile(t), file = claudeSessionStorePath('reader');
+  watchClaudeSessionId({ agentId: 'reader' }, () => {})();
+  assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')), { sessionId: '', agentId: 'reader' });
+  assert.equal(readClaudeSessionId({ agentId: 'reader' }), null);
+  p.capture('first');
+  watchClaudeSessionId({ agentId: 'reader' }, () => {})();
+  assert.equal(readClaudeSessionId({ agentId: 'reader' }), 'first');
 });

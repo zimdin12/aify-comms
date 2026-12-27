@@ -4,9 +4,9 @@
 // canonical "report-back" path that lets the dashboard Console launch with
 // --resume even after a fresh runtime spawn.
 
-// How soon to look again while a session has a conversation to report but no turn in it yet. A restart before the
-// report starts a new conversation, so the wait is kept well inside a turn; each look reads one short file.
-const UNREPORTED_RETRY_MS = 5_000;
+// A session is captured by the prompt hook, and Claude writes the prompt to its transcript once the hooks are done;
+// those have 3 s. So a look this long after a capture finds the turn, and the heartbeat is there if one does not.
+const LOOK_AFTER_CAPTURE_MS = 5_000;
 
 export function startSessionHandleHeartbeat({ adapter, agentId, intervalMs, postFn }) {
   const noop = () => {};
@@ -15,14 +15,21 @@ export function startSessionHandleHeartbeat({ adapter, agentId, intervalMs, post
   }
   let lastHandle = null;
   let stopped = false;
-  let retry = null;
+  let look = null;
+  let unwatch = null;
 
-  const lookAgainSoon = () => {
-    clearTimeout(retry);
-    if (stopped) return;
-    retry = setTimeout(tick, Math.min(intervalMs, UNREPORTED_RETRY_MS));
-    if (typeof retry.unref === "function") retry.unref();
+  const lookSoon = () => {
+    if (stopped || look) return;
+    look = setTimeout(() => { look = null; tick(); }, LOOK_AFTER_CAPTURE_MS);
+    if (typeof look.unref === "function") look.unref();
   };
+  // Only while a conversation waits for its first turn: a restart before the report would lose it.
+  const watchForTurn = () => {
+    if (stopped || unwatch) return;
+    unwatch = adapter.watchSessionId?.({ agentId }, lookSoon) ?? noop;
+    lookSoon(); // A capture just before the watch began.
+  };
+  const stopWatching = () => { unwatch?.(); unwatch = null; };
 
   const tick = async () => {
     if (stopped) return;
@@ -43,7 +50,7 @@ export function startSessionHandleHeartbeat({ adapter, agentId, intervalMs, post
       try { current = adapter.getCurrentSessionId(); } catch { /* swallow */ }
     }
     if (current && current === lastHandle) return;
-    if (adapter.reportableSessionId && !(current && await adapter.reportableSessionId(current))) return lookAgainSoon();
+    if (adapter.reportableSessionId && !(current && await adapter.reportableSessionId(current))) return watchForTurn();
     if (!current) return;
     if (stopped) return;
     try {
@@ -55,7 +62,10 @@ export function startSessionHandleHeartbeat({ adapter, agentId, intervalMs, post
       // id waits for an operator's Confirm, and sending it again changes nothing.
       // `bridge-not-registered` is the same kind of answer: this bridge holds no registration YET (a retry
       // after a 409 can still win), so the id is offered again rather than recorded as sent.
-      if (answer?.state !== "session-collision" && answer?.state !== "bridge-not-registered") lastHandle = current;
+      if (answer?.state !== "session-collision" && answer?.state !== "bridge-not-registered") {
+        lastHandle = current;
+        stopWatching();
+      }
     } catch {
       // best-effort — next tick will retry
     }
@@ -70,7 +80,8 @@ export function startSessionHandleHeartbeat({ adapter, agentId, intervalMs, post
   return () => {
     stopped = true;
     clearInterval(timer);
-    clearTimeout(retry);
+    clearTimeout(look);
+    stopWatching();
   };
 }
 

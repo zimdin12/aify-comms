@@ -1,6 +1,6 @@
 import { RuntimeAdapter } from "./base.js";
 import { ClaudeController } from "../controllers/claude-controller.js";
-import { readClaudeSessionId } from "../claude-session-store.js";
+import { readClaudeSessionId, watchClaudeSessionId } from "../claude-session-store.js";
 import { ClaudeTranscripts } from "aify-wrapper/lib/claude-sessions.mjs";
 import os from "os";
 import { promises as fs } from "fs";
@@ -83,6 +83,11 @@ export class ClaudeAdapter extends RuntimeAdapter {
       }
     } catch { /* Missing or unreadable: offer nothing until the next beat. */ }
     return "";
+  }
+
+  /** Call `onCapture` each time the hook captures a session for this agent: at its start and at every prompt. */
+  watchSessionId({ agentId, dir }, onCapture) {
+    return watchClaudeSessionId({ agentId, dir }, onCapture);
   }
 
   async discoverSessionId(opts = {}) {

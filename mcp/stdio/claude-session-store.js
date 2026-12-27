@@ -115,3 +115,21 @@ export function readClaudeSessionId({ agentId, lease = "", dir = "" } = {}) {
     return null;
   }
 }
+
+/** Call `onWrite` whenever this agent's capture is written; returns the stop. A watch that cannot be had is no watch. */
+export function watchClaudeSessionId({ agentId, dir = "" } = {}, onWrite) {
+  const id = String(agentId || "").trim();
+  if (!id) return () => {};
+  const file = claudeSessionStorePath(id, dir);
+  try {
+    // An agent's first launch has no file to watch yet. `wx` never touches a capture the hook has written.
+    fs.writeFileSync(file, JSON.stringify({ sessionId: "", agentId: id }), { flag: "wx" });
+  } catch { /* It is there, or the watch below fails too. */ }
+  try {
+    const watcher = fs.watch(file, { persistent: false }, () => onWrite());
+    watcher.on("error", () => watcher.close());
+    return () => watcher.close();
+  } catch {
+    return () => {};
+  }
+}
