@@ -1,60 +1,67 @@
-"""Saving the service's settings, and applying the managed defaults to existing agents, are the operator's.
-
-the owner, 2026-10-02: changing an agent's model and data is operator-protected. The per-agent effort and
-usage-source routes were gated; the bulk pair beside them was not. comms-fixturedeveloper's whole-range review
-of 0.8 executed it behind the real middleware: a caller holding only the service key saved new defaults
-and rewrote an undefined managed agent's model and effort, while the same caller's per-agent effort PATCH
-got 403. With no OPERATOR_KEY set the API key stays the boundary, as on every operator route.
-"""
-from __future__ import annotations
-
+"""Old forms can neither restore nor remove defaults; only an explicit operator action removes one."""
 import json
+import sqlite3
+from contextlib import closing
 
 from service.tests._base import FastApiTestCase
 
-KEY = "s3cret"
-
 
 class TheSettingsAreTheOperators(FastApiTestCase):
-    DB_NAME = "aify-test-settings-operator.db"
+    def seed(self, **values):
+        with closing(sqlite3.connect(self._db_path)) as db, db:
+            db.executemany('INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)',
+                           [(k, json.dumps(v)) for k, v in values.items()])
 
-    def setUp(self):
-        super().setUp()
-        reply = self.client.post("/api/v1/agents", json={
-            "agentId": "worker", "role": "coder", "runtime": "hermes", "sessionMode": "managed",
-            "model": "old-model", "runtimeConfig": {"thinking": "high"}})
-        self.assertEqual(reply.status_code, 200, reply.text)
+    def offers(self):
+        schema = self.client.get('/api/v1/settings/schema').json()
+        self.assertIn('movedDefaults', schema)
+        return schema['movedDefaults']
 
-    def keyed(self):
-        self.client.app.state.config.operator_key = KEY
-        self.addCleanup(setattr, self.client.app.state.config, "operator_key", "")
+    def test_only_stored_nonempty_defaults_are_offered_until_explicitly_removed(self):
+        self.assertEqual(self.offers(), {})
+        old = {'managed_hermes_model': 'provider/model', 'managed_codex_effort': 'low'}
+        self.seed(**old, managed_claude_model='', managed_pi_model='retired')
+        self.assertEqual(self.offers(), old)
+        self.assertEqual(self.client.put('/api/v1/settings', json={'managed_codex_effort': 'high'}).status_code, 200)
+        self.assertEqual(self.offers(), old)
+        self.assertEqual(len(self.client.get('/api/v1/settings').json()), 18)
+        remove = {'removeMovedDefault': {'key': 'managed_codex_effort', 'value': 'low'}}
+        self.seed(managed_codex_effort='medium')
+        self.assertEqual(self.client.put('/api/v1/settings', json=remove).status_code, 409)
+        self.assertEqual(self.offers(), {**old, 'managed_codex_effort': 'medium'})
+        remove['removeMovedDefault']['value'] = 'medium'
+        result = self.client.put('/api/v1/settings', json=remove)
+        self.assertEqual(result.status_code, 200, result.text)
+        self.assertEqual(result.json()['removedDefault'], 'managed_codex_effort')
+        self.assertEqual(self.offers(), {'managed_hermes_model': 'provider/model'})
+        with closing(sqlite3.connect(self._db_path)) as db:
+            self.assertIsNone(db.execute("SELECT 1 FROM settings WHERE key='managed_codex_effort'").fetchone())
 
-    def worker(self):
-        agent = self.client.get("/api/v1/agents/worker").json()["agent"]
-        return agent.get("model"), json.dumps(agent.get("runtimeConfig"), sort_keys=True)
+    def test_removal_cannot_target_another_setting_or_mix_with_a_save(self):
+        self.seed(dashboard_title='kept', managed_claude_model='old')
+        for body in [{'removeMovedDefault': {'key': 'dashboard_title', 'value': 'kept'}},
+                     {'removeMovedDefault': {'key': 'managed_claude_model', 'value': 'old'}, 'dashboard_title': 'changed'},
+                     {'removeMovedDefault': None}]:
+            self.assertEqual(self.client.put('/api/v1/settings', json=body).status_code, 400)
+        self.assertEqual(self.client.get('/api/v1/settings').json()['dashboard_title'], 'kept')
+        self.assertEqual(self.offers(), {'managed_claude_model': 'old'})
 
-    def test_CONTROL_with_no_operator_key_both_stay_open(self):
-        self.assertEqual(self.client.put("/api/v1/settings", json={"managed_hermes_model": "new-model"}).status_code, 200)
-        self.assertEqual(self.client.post("/api/v1/settings/apply-managed-defaults").status_code, 200)
-        self.assertEqual(self.worker()[0], "new-model", "the control must show the bulk path does change the agent")
-
-    def test_an_unproven_caller_saves_nothing_and_rewrites_no_agent(self):
-        self.keyed()
-        before_settings = self.client.get("/api/v1/settings").json()
-        before_worker = self.worker()
-        for headers in ({}, {"X-Aify-Operator-Key": "wrong"}):
-            saved = self.client.put("/api/v1/settings", json={"managed_hermes_model": "new-model"}, headers=headers)
-            self.assertEqual(saved.status_code, 403, f"{headers}: {saved.text}")
-            applied = self.client.post("/api/v1/settings/apply-managed-defaults", headers=headers)
-            self.assertEqual(applied.status_code, 403, f"{headers}: {applied.text}")
-        unread = self.client.put("/api/v1/settings", content=b"{not json")
-        self.assertEqual(unread.status_code, 403, "refused before the body is read")
-        self.assertEqual(self.client.get("/api/v1/settings").json(), before_settings)
-        self.assertEqual(self.worker(), before_worker)
-
-    def test_the_operator_saves_and_applies(self):
-        self.keyed()
-        proof = {"X-Aify-Operator-Key": KEY}
-        self.assertEqual(self.client.put("/api/v1/settings", json={"managed_hermes_model": "new-model"}, headers=proof).status_code, 200)
-        self.assertEqual(self.client.post("/api/v1/settings/apply-managed-defaults", headers=proof).status_code, 200)
-        self.assertEqual(self.worker()[0], "new-model")
+    def test_the_operator_alone_can_save_or_remove(self):
+        self.seed(managed_claude_model='old')
+        config = self.client.app.state.config
+        self.addCleanup(setattr, config, 'operator_key', getattr(config, 'operator_key', ''))
+        config.operator_key = 'operator-fixture'
+        remove = {'removeMovedDefault': {'key': 'managed_claude_model', 'value': 'old'}}
+        save = {'dashboard_title': 'changed'}
+        before = self.client.get('/api/v1/settings').json()
+        for headers in ({}, {'X-Aify-Operator-Key': 'wrong'}):
+            for body in (save, remove):
+                self.assertEqual(self.client.put('/api/v1/settings', json=body, headers=headers).status_code, 403)
+        self.assertEqual(self.client.put('/api/v1/settings', content=b'{not json').status_code, 403)
+        self.assertEqual(self.client.get('/api/v1/settings').json(), before)
+        self.assertEqual(self.offers(), {'managed_claude_model': 'old'})
+        for body in (save, remove):
+            result = self.client.put('/api/v1/settings', json=body, headers={'X-Aify-Operator-Key': config.operator_key})
+            self.assertEqual(result.status_code, 200, result.text)
+        self.assertEqual(self.client.get('/api/v1/settings').json()['dashboard_title'], 'changed')
+        self.assertEqual(self.offers(), {})

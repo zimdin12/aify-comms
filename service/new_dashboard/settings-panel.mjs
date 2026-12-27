@@ -24,12 +24,11 @@ import { esc } from './util.js';
 
 export const SETTINGS_SCHEMA = []; // filled from GET /settings/schema by adoptSettingsSchema()
 const SETTINGS_TAB_LABELS = {
-  'Replies & messages': 'Replies', 'Managed workers': 'Workers',
+  'Replies & messages': 'Replies',
   'Files & retention': 'Files', 'Appearance': 'Appearance', 'Usage': 'Usage',
 };
 const SETTINGS_TAB_DESC = {
   'Replies & messages': 'When agents are reminded to reply, and what happens when they do not.',
-  'Managed workers': 'What new dashboard-spawned workers start with. Saving changes only new workers; use the button to update existing ones.',
   'Files & retention': "Shared file size, and how long messages and a removed agent's run history are kept.",
   'Appearance': 'Theme, accent colours, and the dashboard title.',
   'Usage': 'How often the subscription quota of each provider is read.',
@@ -59,15 +58,47 @@ export function renderSettings() {
     <section class="settings-panel${grp.group === active ? ' active' : ''}${grp.appearance ? ' settings-appearance' : ''}" data-settings-panel="${esc(grp.group)}">
       ${SETTINGS_TAB_DESC[grp.group] ? `<p class="settings-panel-desc">${esc(SETTINGS_TAB_DESC[grp.group])}</p>` : ''}
       ${grp.items.map((item) => settingsFieldHtml(item, s[item.key], s)).join('')}
-      ${grp.group === 'Managed workers' ? '<button type="button" class="btn" id="settings-apply-defaults">Apply model and effort to existing workers</button>' : ''}
     </section>`).join('');
-  host.innerHTML = tabBar + panels;
+  host.innerHTML = tabBar + panels + `<div id="host-defaults">${hostDefaultsHtml()}</div>`;
   // Help tab shows the static help-band; schema tabs hide it. Save/Classic buttons hide on Help.
   const helpBand = byId('help-band');
   if (helpBand) helpBand.hidden = active !== HELP_TAB;
   const saveBtn = byId('settings-save');
   if (saveBtn) saveBtn.style.display = active === HELP_TAB ? 'none' : '';
 }
+
+// Empty arguments would clear a host default. Never turn arbitrary stored text into shell syntax.
+function migrationRow(key, value) {
+  const match = /^managed_([a-z]+)_(model|effort)$/.exec(key);
+  if (!match || typeof value !== 'string' || !value.trim()) return '';
+  const [, harness, field] = match;
+  const command = !/[^A-Za-z0-9._:/@+ =,-]/.test(value)
+    ? `aify-env agents defaults ${harness} "${field}=${value}"` : '';
+  const action = command
+    ? `<code>${esc(command)}</code> <button type="button" class="ghost" data-copy-text="${esc(command)}">Copy command</button>`
+    : `Set ${esc(harness)} ${esc(field)} manually in the host config: <code>${esc(value)}</code>`;
+  return `<p class="settings-panel-desc">${action}
+    <button type="button" class="ghost" data-remove-default="${esc(key)}">I moved it, remove it here</button></p>`;
+}
+
+function hostDefaultsHtml() {
+  const rows = Object.entries(state.movedDefaults || {}).map(([key, value]) => migrationRow(key, value)).join('');
+  return `<p class="settings-panel-desc"><b>New agents</b> use the model and effort set on their host.
+    Run <code>aify-env agents defaults</code> there to see them. Existing agents keep their own values.</p>`
+    + (rows ? `<p class="settings-panel-desc">These old defaults no longer apply. Run each command on the hosts that should use it,
+        then remove the saved copy here. This changes only the named field in <code>~/.aify/config.json</code>.</p>${rows}` : '');
+}
+
+export async function removeMovedDefault(key, api) {
+  const value = state.movedDefaults?.[key];
+  if (!value) throw new Error('Reload Settings to check this default.');
+  const result = await api('/settings', { method: 'PUT', body: JSON.stringify({ removeMovedDefault: { key, value } }) });
+  if (result?.removedDefault !== key) throw new Error('Removal was not confirmed. Reload Settings to check.');
+  if (state.movedDefaults[key] === value) delete state.movedDefaults[key];
+  const host = byId('host-defaults');
+  if (host) host.innerHTML = hostDefaultsHtml(); // leave unsaved fields on all tabs alone
+}
+
 function readAppearanceInputs() {
   const val = (k) => byId(`set-${k}`)?.value;
   return {
@@ -170,14 +201,11 @@ function showActiveSettingsTab() {
 // THE PANEL IS DRAWN FROM THE SERVICE'S DECLARATIONS (service/api_core/settings_spec.py), served by
 // GET /settings/schema, so a setting's type, bounds, label and help exist in one place. Until
 // 2026-09-19 this module hand-listed them, and the list and the service disagreed about bounds.
-const WIDGET = { bool: 'toggle', int: 'number', model: 'text', text: 'text', color: 'color' };
-const APPLIES_NOTE = { 'next worker start': 'Takes effect when a worker next starts.', 'next rotation': '' };
-
+const WIDGET = { bool: 'toggle', int: 'number', text: 'text', color: 'color' };
 export function settingsItemFromDeclaration(d) {
   const type = d.kind === 'choice' ? (d.key === 'dashboard_theme' ? 'theme' : 'select') : (WIDGET[d.kind] || 'text');
-  const hint = [d.help, APPLIES_NOTE[d.applies] || ''].filter(Boolean).join(' ');
   const item = { key: d.key, label: d.unit ? `${d.label} (${d.unit})` : d.label, type };
-  if (hint) item.hint = hint;
+  if (d.help) item.hint = d.help;
   if (d.min != null) item.min = d.min;
   if (d.max != null) item.max = d.max;
   if (type === 'select') {
@@ -188,6 +216,7 @@ export function settingsItemFromDeclaration(d) {
 }
 
 export function adoptSettingsSchema(served) {
+  state.movedDefaults = { ...served?.movedDefaults };
   const declarations = Array.isArray(served?.settings) ? served.settings : [];
   const groups = (Array.isArray(served?.groups) ? served.groups : []).map((group) => ({
     group,

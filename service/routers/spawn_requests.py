@@ -61,8 +61,6 @@ from service.env_status import (
     BRIDGE_STAMP_INVALID, BRIDGE_STAMP_SKEW_TOLERANCE_SECONDS, SPAWN_CLAIMER_FRESH_SECONDS,
     bridge_stamp_state as _bridge_stamp_state,
 )
-from service.api_core.harness_defaults import with_defaults
-from service.api_core.settings import _load_settings
 from service.api_core.spawn_env import spawn_env_problems
 from service.api_core.validation import validate_name
 from service.api_core.ws import _get_ws
@@ -376,14 +374,12 @@ async def create_spawn_request(req: SpawnRequestCreate, request: Request):
         if uncarried:
             raise HTTPException(422, f'runtimeConfig: {", ".join(uncarried)} cannot be carried; an agent definition '
                                      f'holds a model and an effort only')
-        settings = await _load_settings(db)
-        model, runtime_config = with_defaults(settings, normalized_runtime, str(req.model or "").strip(), req.runtimeConfig or {})
         # D8: THE HOST DEFINES IT, THEN IT IS SPAWNED from that definition (definition_creation.py). What a
         # definition cannot hold is not carried: profile, channels and the budget, context and restart
         # policies, none of which anything read.
         agent = created_agent(
             req.agentId, name=req.name or req.agentId, role=req.role or "coder", runtime=normalized_runtime,
-            workspace=workspace, model=model, effort=str(runtime_config.get("effort") or ""),
+            workspace=workspace, model=req.model or "", effort=str((req.runtimeConfig or {}).get("effort") or "").strip(),
             instructions="\n\n".join(text for text in (req.systemPrompt, req.instructions) if text),
             env=req.envVars or {})
         brief = ({"subject": req.subject or f"Spawn {req.agentId}", "body": req.initialMessage,

@@ -16,7 +16,6 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from service.api_core.vocabulary import RUNTIME_HARNESS
-from service.api_core.harness_defaults import defaulted_runtimes
 from service.db import get_db, init_db
 from service import main as service_main
 from service.reconcilers import status_cache
@@ -481,36 +480,6 @@ class ApiV2RegressionTests(FastApiTestCase):
         self.assertEqual(updated.json()["dashboard_secondary_color"], "#8ebaf1")
         self.assertEqual(updated.json()["dashboard_tertiary_color"], "#e78776")
 
-    def test_settings_reject_a_malformed_managed_model(self):
-        """The THIRD model ingress, and the one with the longest fuse.
-
-        `managed_*_model` is substituted into a spawn AFTER Pydantic has validated the request, and
-        `_apply_managed_runtime_defaults` writes it onto agents and spawn_specs. So a malformed value
-        set here reaches a runtime CLI for every future managed spawn of that runtime, with no
-        request to trace it back to. Review found this bypass after I claimed "every path gets it"
-        with a validator on one request model.
-
-        It 400s rather than silently skipping like the numeric branches: a clamped number is still a
-        number, but silently ignoring this would leave the operator believing they had changed the
-        fleet's model.
-        """
-        base = self.client.get("/api/v1/settings").json()
-        for hostile in ["opus\n5", "opus;rm -rf /", "m" * 500, "$(id)"]:
-            with self.subTest(hostile):
-                r = self.client.put("/api/v1/settings", json={"managed_claude_model": hostile})
-                self.assertEqual(r.status_code, 400, f"{hostile!r} must be refused, not stored")
-                self.assertIn("managed_claude_model", r.text)
-        # Refusal must not have partially applied anything.
-        after = self.client.get("/api/v1/settings").json()
-        self.assertEqual(after["managed_claude_model"], base["managed_claude_model"])
-        # A real name still works, and so does clearing it back to the runtime default.
-        r = self.client.put("/api/v1/settings", json={"managed_claude_model": "  opus  "})
-        self.assertEqual(r.status_code, 200, r.text)
-        self.assertEqual(r.json()["managed_claude_model"], "opus", "surrounding whitespace is trimmed")
-        r = self.client.put("/api/v1/settings", json={"managed_claude_model": ""})
-        self.assertEqual(r.status_code, 200, r.text)
-        self.assertEqual(r.json()["managed_claude_model"], "")
-
     def test_settings_schema_serves_every_declaration_and_retired_keys_are_ignored(self):
         # The dashboard draws its settings panel from this route, so what it serves IS the panel.
         from service.api_core.settings_spec import GROUPS, RETIRED, SETTINGS
@@ -648,10 +617,7 @@ class ApiV2RegressionTests(FastApiTestCase):
             "a silent bridge must not be counted as reachable, and a fresh degraded one must be",
         )
 
-    def test_managed_spawn_uses_settings_defaults_and_persists_runtime_config(self):
-        # One case per runtime with its own settings keys: the managed_<runtime>_model/effort
-        # defaults reach the agent a spawn asks its host to define (D8), the running transition of
-        # the spawn built from that definition persists them on the agent, and agent info says so.
+    def test_managed_spawn_preserves_explicit_model_and_effort_through_launch(self):
         cases = [
             {
                 "runtime": "claude-code", "agent": "default-claude", "role": "manager",
@@ -662,7 +628,6 @@ class ApiV2RegressionTests(FastApiTestCase):
                                   "capabilities": {"bridgeResume": True, "interrupt": True}}],
                 },
                 "workspace": "C:/workspace/project",
-                "settings": {"managed_claude_model": "opus", "managed_claude_effort": "medium"},
                 "running": {"machineId": "win32:test-host", "sessionHandle": "claude-session-default",
                             "runtimeState": {"sessionId": "claude-session-default"}},
                 "model": "opus", "effort": "medium",
@@ -671,7 +636,6 @@ class ApiV2RegressionTests(FastApiTestCase):
                 "runtime": "codex", "agent": "default-codex", "role": "coder",
                 "environment": {"id": "wsl:test-host:default"},
                 "workspace": "/workspace/project",
-                "settings": {"managed_codex_model": "gpt-test-default", "managed_codex_effort": "xhigh"},
                 "running": {"machineId": "linux:test-host", "sessionHandle": "thread-default",
                             "runtimeState": {"threadId": "thread-default"}},
                 "model": "gpt-test-default", "effort": "xhigh",
@@ -683,16 +647,11 @@ class ApiV2RegressionTests(FastApiTestCase):
                     "runtimes": [{"runtime": "hermes", "modes": ["managed-warm"], "capabilities": {"interrupt": True}}],
                 },
                 "workspace": "/workspace/project",
-                "settings": {"managed_hermes_model": "anthropic/claude-sonnet-4.6", "managed_hermes_effort": "low"},
                 "running": {"machineId": "linux:test-host"},
                 "model": "anthropic/claude-sonnet-4.6", "effort": "low",
             },
         ]
-        # EVERY runtime the settings give defaults to that a definition can name has a case: a list typed
-        # here would miss the next one, as the three service sites missed hermes (P0 C12). pi has defaults
-        # but no harness, so since D8 it cannot be spawned at all.
-        self.assertEqual(sorted(case["runtime"] for case in cases),
-                         sorted(set(defaulted_runtimes()) & set(RUNTIME_HARNESS)))
+        self.assertEqual(sorted(case["runtime"] for case in cases), sorted(RUNTIME_HARNESS))
         for case in cases:
             with self.subTest(runtime=case["runtime"]):
                 environment_id = case["environment"]["id"]
@@ -700,8 +659,6 @@ class ApiV2RegressionTests(FastApiTestCase):
                         "machine_id": case["environment"].get("machineId", "linux:test-host"),
                         "bridge_id": "bridge-current"}
                 self._heartbeat_environment(bridgeId="bridge-current", **case["environment"])
-                settings = self.client.put("/api/v1/settings", json=case["settings"])
-                self.assertEqual(settings.status_code, 200, settings.text)
                 publish(self, **host)
 
                 created = self.client.post(
@@ -713,6 +670,7 @@ class ApiV2RegressionTests(FastApiTestCase):
                         "role": case["role"],
                         "runtime": case["runtime"],
                         "workspace": case["workspace"],
+                        "model": case["model"], "runtimeConfig": {"effort": case["effort"]},
                     },
                 )
                 self.assertEqual(created.status_code, 200, created.text)
@@ -805,101 +763,6 @@ class ApiV2RegressionTests(FastApiTestCase):
         self.assertEqual(runtime_config["effort"], "xhigh")
         self.assertEqual(runtime_config["quietTimeoutMs"], 0)
         self.assertEqual(runtime_config["appServerUrl"], "ws://127.0.0.1:9999")
-
-    def test_managed_spawn_blank_model_uses_runtime_default_latest(self):
-        self._heartbeat_environment(id="wsl:test-host:default", bridgeId="bridge-current")
-        settings = self.client.get("/api/v1/settings")
-        self.assertEqual(settings.status_code, 200, settings.text)
-        self.assertEqual(settings.json().get("managed_codex_model"), "")
-        self.assertEqual(settings.json().get("managed_claude_model"), "")
-        publish(self, environment_id="wsl:test-host:default", machine_id="linux:test-host", bridge_id="bridge-current")
-
-        created = self.client.post(
-            "/api/v1/spawn-requests",
-            json={
-                "createdBy": "dashboard",
-                "environmentId": "wsl:test-host:default",
-                "agentId": "runtime-default-codex",
-                "role": "coder",
-                "runtime": "codex",
-                "workspace": "/workspace/project",
-            },
-        )
-        self.assertEqual(created.status_code, 200, created.text)
-        # D8: the defaults land in the agent the spawn asks its host to define.
-        patch = created.json()["definitionRequest"]["patch"]
-        self.assertEqual(patch["model"], "")
-        self.assertEqual(patch["effort"], "high")
-
-    def test_managed_codex_spawn_override_wins_over_settings_defaults(self):
-        self._heartbeat_environment(id="wsl:test-host:default", bridgeId="bridge-current")
-        self.client.put(
-            "/api/v1/settings",
-            json={"managed_codex_model": "gpt-default", "managed_codex_effort": "medium"},
-        )
-        publish(self, environment_id="wsl:test-host:default", machine_id="linux:test-host", bridge_id="bridge-current")
-
-        created = self.client.post(
-            "/api/v1/spawn-requests",
-            json={
-                "createdBy": "dashboard",
-                "environmentId": "wsl:test-host:default",
-                "agentId": "override-codex",
-                "role": "coder",
-                "runtime": "codex",
-                "workspace": "/workspace/project",
-                "model": "gpt-custom",
-                "runtimeConfig": {"effort": "high"},
-            },
-        )
-        self.assertEqual(created.status_code, 200, created.text)
-        # D8: the overrides land in the agent the spawn asks its host to define. A definition holds no
-        # runtimeConfig beyond effort, and any other option is refused (test_a_spawn_defines_its_agent_first.py).
-        patch = created.json()["definitionRequest"]["patch"]
-        self.assertEqual(patch["model"], "gpt-custom")
-        self.assertEqual(patch["effort"], "high")
-
-    def test_runtime_defaults_reach_existing_agents_only_when_applied(self):
-        # Saving a runtime's managed model/effort default changes NEW workers only. Until 2026-09-19 every
-        # save of the settings page -- whatever field changed -- rewrote the model and effort of every
-        # existing managed agent. Existing agents now change only through the explicit apply route.
-        cases = [
-            {
-                "runtime": "codex", "agent": "global-codex",
-                "environment": {"id": "wsl:test-host:default"},
-                "running": {"sessionHandle": "thread-global", "runtimeState": {"threadId": "thread-global"}},
-                "settings": {"managed_codex_model": "gpt-global", "managed_codex_effort": "xhigh"},
-                "model": "gpt-global", "effort": "xhigh",
-            },
-        ]
-        for case in cases:
-            with self.subTest(runtime=case["runtime"]):
-                environment_id = case["environment"]["id"]
-                self._heartbeat_environment(bridgeId="bridge-current", **case["environment"])
-                spawn = self._spawn(case["agent"], runtime=case["runtime"], environment_id=environment_id)
-                updated = self.client.patch(
-                    f"/api/v1/spawn-requests/{spawn['id']}",
-                    json={"status": "running", "bridgeId": "bridge-current", "machineId": "linux:test-host",
-                          **case["running"]},
-                )
-                self.assertEqual(updated.status_code, 200, updated.text)
-                # Running before D8 with no definition: the agents the apply route rewrites (a defined one's
-                # model and effort are its definition's, and the route skips it).
-                undefine(self, case["agent"])
-
-                before = self._fetchone("SELECT model, runtime_config FROM agents WHERE id = ?", (case["agent"],))
-                settings = self.client.put("/api/v1/settings", json=case["settings"])
-                self.assertEqual(settings.status_code, 200, settings.text)
-                saved = self._fetchone("SELECT model, runtime_config FROM agents WHERE id = ?", (case["agent"],))
-                self.assertEqual((saved["model"], saved["runtime_config"]), (before["model"], before["runtime_config"]),
-                                 "saving a default must not rewrite an existing agent")
-                self.assertNotEqual(saved["model"], case["model"], "the fixture must start from a different model")
-
-                applied = self.client.post("/api/v1/settings/apply-managed-defaults")
-                self.assertEqual(applied.status_code, 200, applied.text)
-                agent = self._fetchone("SELECT model, runtime_config FROM agents WHERE id = ?", (case["agent"],))
-                self.assertEqual(agent["model"], case["model"])
-                self.assertEqual(json.loads(agent["runtime_config"])["effort"], case["effort"])
 
     def test_environment_list_marks_missing_heartbeat_offline_and_orders_stably(self):
         self._heartbeat_environment(

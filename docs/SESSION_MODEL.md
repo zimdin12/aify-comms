@@ -143,12 +143,12 @@ The runtime supports a durable session/thread.
 
 Runtime model defaults and overrides:
 
-- managed Claude Code and Codex model fields are blank by default; blank means the installed runtime chooses its default/latest model
-- managed Claude Code and Codex both default to `high` effort/reasoning effort
-- managed Oh My Pi uses its runtime defaults unless model/thinking are supplied through Dashboard Runtime settings or runtime config; blank or `default` model means no explicit `--model` override, and Pi effort maps to OMP `--thinking`
+- aify-env fills a new definition's empty model and effort from the host's `agents.defaults` in `~/.aify/config.json`. A supplied field wins. Without a host default the field stays empty, leaving the choice to the harness.
+- To see the defaults, run `aify-env agents defaults` on the host. For example, `aify-env agents defaults codex effort=high` sets only the effort for new Codex agents. It does not update existing agents.
+- managed Oh My Pi uses its runtime defaults unless model/thinking are supplied through runtime config; blank or `default` model means no explicit `--model` override, and Pi effort maps to OMP `--thinking`
 - managed Oh My Pi supports active-run steering by sending OMP's native RPC `steer` command; explicit queueing remains available with `queueIfBusy=true`
 - managed Hermes uses the wrapper-backed visible-TUI gateway path; the agent's real Hermes session id is captured and stored (native-session-id model), and an active wrapper PTY attached to the per-agent gateway host is the primary warm backing while it is alive
-- dashboard settings define operator defaults; normal dashboard spawn/agent edit flows do not tune model/effort per agent
+- Settings offers a command for each nonempty default stored by an older service. Run it on each intended host and check the result before choosing **I moved it, remove it here**. That removes just the saved copy in Comms.
 - Bridge-spawned `claude-aify` receives model/effort through managed wrapper env and passes them to Claude as `--model` / `--effort` at wrapper launch; existing running PTYs need restart after a policy change
 - Codex uses the managed `CODEX_HOME` plus explicit turn effort values, and only sends thread/turn model values when the global model override is set
 

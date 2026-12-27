@@ -181,25 +181,6 @@ class ADefinedAgentsDescriptionIsItsDefinitions(FastApiTestCase):
         self.assertEqual(self.rows("SELECT machine_id FROM agent_definitions WHERE agent_id = 'early'"),
                          [{"machine_id": A["machine"]}])
 
-    def test_applying_the_managed_defaults_skips_a_defined_agent_and_says_so(self):
-        self.define(valid("lead", model="opus", effort="high"))
-        for agent_id in ("lead", "plain"):
-            self.register(agent_id, runtime="claude-code", model="opus", runtimeConfig={"effort": "max"})
-            self.execute("INSERT INTO spawn_specs (id, agent_id, environment_id, runtime, model, metadata, created_at, "
-                         "updated_at) VALUES (?, ?, ?, 'claude-code', 'opus', '{}', 'now', 'now')",
-                         (f"spec-{agent_id}", agent_id, A["env"]))
-        applied = self.client.post("/api/v1/settings/apply-managed-defaults")
-        self.assertEqual(applied.status_code, 200, applied.text)
-        self.assertEqual(applied.json()["skippedDefined"], 1)
-        agents = {r["id"]: (r["model"], json.loads(r["runtime_config"] or "{}").get("effort"))
-                  for r in self.rows("SELECT id, model, runtime_config FROM agents WHERE id IN ('lead', 'plain')")}
-        specs = {r["agent_id"]: (r["model"], json.loads(r["metadata"] or "{}").get("runtimeConfig", {}).get("effort"))
-                 for r in self.rows("SELECT agent_id, model, metadata FROM spawn_specs")}
-        self.assertEqual((agents["lead"], specs["lead"]), (("opus", "max"), ("opus", None)),
-                         "a defined agent and its spec keep their model and effort")
-        self.assertNotIn("opus", (agents["plain"][0], specs["plain"][0]), "control: an undefined agent takes the default")
-        self.assertNotEqual(agents["plain"][1], "max", "control: and its effort")
-
     def test_a_defined_agents_live_updates_still_land(self):
         """The guard covers the descriptive columns only: liveness, handle, lease and quota are the worker's."""
         self.define(valid("lead"))

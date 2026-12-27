@@ -438,11 +438,13 @@ A PUT is checked against the declarations. A value the setting cannot hold is re
 names it, where before it was dropped behind a 200 that the dashboard reported as "Saved". The
 dashboard now sends only the fields that changed.
 
-Saving a managed model or effort default no longer rewrites existing agents. It used to run on every
-save carrying any `managed_` key, and the dashboard sent every field on every save, so changing the
-theme reset the model of every managed agent, including those spawned with a model of their own.
-Existing agents change only through `POST /settings/apply-managed-defaults`, which is the button
-under Workers.
+The host chooses a new agent's model and effort (2026-12-27, #128). A spawn passes both fields, empty when
+unspecified. The host fills each empty field when it creates the definition. Existing definitions stay as they are.
+The old bulk update skipped defined agents and is gone. See [the session model](docs/SESSION_MODEL.md).
+
+The settings schema lists nonempty saved defaults separately, for migration only. Settings shows a command to run
+on each intended host. The operator can remove a saved copy through `PUT /settings` with `removeMovedDefault`
+containing its `key` and `value`. A changed value is refused; reading the page or saving an old form removes nothing.
 
 Retired keys (`RETIRED` in `service/api_core/settings_spec.py`) are ignored on PUT, and old rows are left out on read,
 so an open dashboard tab or a stored row does no harm.

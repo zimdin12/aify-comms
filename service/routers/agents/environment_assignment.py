@@ -34,8 +34,6 @@ from service.api_core.routing import domain_router
 from service.api_core.runtime import _normalize_runtime, _normalize_session_mode, _runtime_capability_for_environment
 from service.api_core.runtime_state import _runtime_handle_from_state, _runtime_state_with_handle
 from service.api_core.serialization import _json_loads_or, _normalize_machine_id
-from service.api_core.harness_defaults import with_defaults
-from service.api_core.settings import _load_settings
 from service.api_core.spawn_spec_assignment import _upsert_spawn_spec_for_assignment
 from service.api_core.validation import validate_name
 from service.api_core.workspace import _workspace_for_environment
@@ -96,10 +94,8 @@ async def assign_agent_environment(agent_id: str, req: AgentEnvironmentAssignReq
         if not _runtime_capability_for_environment(environment, runtime):
             raise HTTPException(400, f'Environment "{environment_id}" does not advertise runtime "{runtime}"')
         workspace, workspace_root = _workspace_for_environment(environment, req.workspace, agent["cwd"] or "")
-        settings = await _load_settings(db)
-        model, runtime_config = with_defaults(
-            settings, runtime, str(req.model if req.model is not None else (agent["model"] or "")).strip(),
-            {**_json_loads_or(agent["runtime_config"], {}), **(req.runtimeConfig or {})})
+        model = str(req.model if req.model is not None else (agent["model"] or "")).strip()
+        runtime_config = {**_json_loads_or(agent["runtime_config"], {}), **(req.runtimeConfig or {})}
         now = _now()
         previous_runtime = _normalize_runtime(agent["runtime"] or runtime)
         latest_session = await (await db.execute(

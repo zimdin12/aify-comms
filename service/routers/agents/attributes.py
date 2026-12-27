@@ -218,7 +218,7 @@ async def _respecify_effort(db, agent_id: str, effort: str) -> None:
 
     A restart starts from the agent's stored spec, and a start going running copies that spec's
     `runtimeConfig` over the agent's (running_spawn.py). Changing only the agent's record was undone by
-    the very start it was for. The apply-defaults route writes both for the same reason (settings.py).
+    the very start it was for.
     """
     specs = await (await db.execute("SELECT id, metadata FROM spawn_specs WHERE agent_id = ?", (agent_id,))).fetchall()
     for spec in specs:

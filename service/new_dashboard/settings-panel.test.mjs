@@ -106,7 +106,7 @@ test("refreshActiveTerminalTheme is a no-op when no console is open", () => {
 // and "SETTINGS_SCHEMA.map". Every one of those broke when the code moved here, though nothing about the
 // behaviour changed — and none of them could ever have failed on a schema that rendered wrongly.
 
-import { HELP_TAB, SETTINGS_SCHEMA, adoptSettingsSchema, renderSettings, settingsItemFromDeclaration } from "./settings-panel.mjs";
+import { HELP_TAB, SETTINGS_SCHEMA, adoptSettingsSchema, removeMovedDefault, renderSettings, settingsItemFromDeclaration } from "./settings-panel.mjs";
 import { esc } from "./util.js";
 import { _settingsSig, renderSection } from "./render-memo.mjs";
 
@@ -114,12 +114,11 @@ import { _settingsSig, renderSection } from "./render-memo.mjs";
 // kind. The real declarations are checked end to end by the Python gates, which feed the served schema
 // through this module; these tests pin the MAPPING from a declaration to a control.
 const SERVED = {
-  groups: ["Replies & messages", "Replies", "Appearance", "Managed workers", "Empty group"],
+  groups: ["Replies & messages", "Replies", "Appearance", "Empty group"],
   settings: [
     { key: "reply_contracts_enabled", default: true, kind: "bool", group: "Replies & messages", label: "Remind agents", help: "", unit: "", min: null, max: null, choices: [], applies: "now" },
     { key: "reply_reminder_minutes", default: 10, kind: "int", group: "Replies", label: "First reminder after", help: "Also when a reply counts as overdue.", unit: "min", min: 1, max: 240, choices: [], applies: "now" },
     { key: "dashboard_theme", default: "default", kind: "choice", group: "Appearance", label: "Colour scheme", help: "", unit: "", min: null, max: null, choices: ["default", "ember"], applies: "now" },
-    { key: "managed_claude_effort", default: "high", kind: "choice", group: "Managed workers", label: "Effort", help: "", unit: "", min: null, max: null, choices: ["low", "high"], applies: "next worker start" },
   ],
 };
 const allItems = () => SETTINGS_SCHEMA.flatMap((g) => g.items);
@@ -134,13 +133,11 @@ test("a declaration becomes the control its kind promises, with its unit, bounds
   );
   assert.equal(item("reply_reminder_minutes").hint, "Also when a reply counts as overdue.");
   assert.equal(item("dashboard_theme").type, "theme", "the theme keeps its preview tiles");
-  assert.deepEqual([item("managed_claude_effort").type, item("managed_claude_effort").options], ["select", ["low", "high"]]);
-  assert.match(item("managed_claude_effort").hint, /next starts/, "a setting that waits for a restart must say so");
 });
 
 test("groups keep the served order, and a group with nothing shown is not a tab", () => {
   adoptSettingsSchema(SERVED);
-  assert.deepEqual(SETTINGS_SCHEMA.map((g) => g.group), ["Replies & messages", "Replies", "Appearance", "Managed workers"]);
+  assert.deepEqual(SETTINGS_SCHEMA.map((g) => g.group), ["Replies & messages", "Replies", "Appearance"]);
   assert.equal(SETTINGS_SCHEMA.find((g) => g.group === "Appearance").appearance, true);
 });
 
@@ -394,8 +391,6 @@ test("settingsItemFromDeclaration maps each declared kind to the control that ca
   const minutes = item({ key: "m", kind: "int", label: "Idle", unit: "minutes", min: 0, max: 60 });
   assert.deepEqual([minutes.type, minutes.label, minutes.min, minutes.max], ["number", "Idle (minutes)", 0, 60]);
   assert.equal(item({ key: "c", kind: "color", label: "C" }).type, "color");
-  assert.equal(item({ key: "w", kind: "int", label: "W", applies: "next worker start" }).hint,
-    "Takes effect when a worker next starts.");
 });
 
 // --- switching tabs keeps unsaved edits (v0.7 C1) -------------------------------------------------
@@ -441,4 +436,57 @@ test("SWITCHING SETTINGS TABS KEEPS AN UNSAVED EDIT ON ANOTHER TAB", () => {
     assert.deepEqual(form.tabs.map((t) => t.classList.contains("active")), [...groups, HELP_TAB].map((g) => g === groups[1]),
       "only the chosen tab is marked");
   }));
+});
+
+test('host defaults stay visible, and only stored values get migration commands', () => {
+  const paint = () => {
+    let html;
+    withSettingsDom({}, (els) => { renderSettings(); html = els['settings-form'].innerHTML; });
+    return html;
+  };
+  adoptSettingsSchema({ ...SERVED, movedDefaults: { managed_codex_model: 'Provider A/model-2', managed_hermes_effort: 'low' } });
+  for (const html of [paint(), paint()]) {
+    assert.ok(html.includes(`data-copy-text="${esc('aify-env agents defaults codex "model=Provider A/model-2"')}"`));
+    assert.ok(html.includes(`data-copy-text="${esc('aify-env agents defaults hermes "effort=low"')}"`));
+    assert.equal(html.match(/I moved it, remove it here/g)?.length, 2);
+    assert.doesNotMatch(html, /settings-apply-defaults/);
+  }
+  adoptSettingsSchema(SERVED);
+  assert.match(paint(), /aify-env agents defaults/);
+  assert.doesNotMatch(paint(), /data-remove-default/);
+});
+
+test('a saved value cannot put shell syntax or markup into a copy button', () => {
+  adoptSettingsSchema({ ...SERVED, movedDefaults: { managed_codex_model: '$(echo x)<i>', managed_claude_model: 'safe' } });
+  withSettingsDom({}, (els) => {
+    renderSettings();
+    const html = els['settings-form'].innerHTML;
+    assert.ok(html.includes(esc('$(echo x)<i>')));
+    assert.doesNotMatch(html, /<i>|data-copy-text="[^"]*echo/);
+    assert.equal(html.match(/data-copy-text=/g)?.length, 1);
+  });
+});
+
+test('removing a saved default needs a matching receipt and leaves the other offers intact', async () => {
+  const key = 'managed_codex_model';
+  const old = { [key]: 'old-model', managed_codex_effort: 'high' };
+  adoptSettingsSchema({ ...SERVED, movedDefaults: old });
+  const host = { innerHTML: 'still visible' };
+  const prior = globalThis.document;
+  globalThis.document = { getElementById: (id) => id === 'host-defaults' ? host : null };
+  try {
+    await assert.rejects(removeMovedDefault(key, async () => { throw Error('refused'); }), /refused/);
+    await assert.rejects(removeMovedDefault(key, async () => ({})), /not confirmed/);
+    assert.deepEqual(state.movedDefaults, old);
+    assert.equal(host.innerHTML, 'still visible');
+    await removeMovedDefault(key, async (path, { method, body }) => {
+      assert.deepEqual([path, method, JSON.parse(body)], ['/settings', 'PUT', { removeMovedDefault: { key, value: 'old-model' } }]);
+      return { removedDefault: key };
+    });
+    assert.doesNotMatch(host.innerHTML, /old-model/);
+    assert.match(host.innerHTML, /effort=high/);
+  } finally {
+    if (prior === undefined) delete globalThis.document; else globalThis.document = prior;
+    adoptSettingsSchema(SERVED);
+  }
 });

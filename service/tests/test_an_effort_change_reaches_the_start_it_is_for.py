@@ -8,7 +8,6 @@ Each case is a route chain the review of 3ada3809 ran and found broken, kept as 
   committed between the two was lost behind two 200s.
 - C3: `runsWith` read the record one way and the launch another, for inputs registration accepts.
 - C4: one damaged stored config took the whole agent list down with a 500.
-- G2: apply-defaults with hermes' empty effort left `thinking` behind, so the launch still said high.
 
 The reader every expectation is checked against is the real launch route, not a copy of its rule.
 """
@@ -202,13 +201,3 @@ class AnEffortChangeReachesItsStart(FastApiTestCase):
         self.assertIn("neighbour", listed, "one damaged row must not hide every other agent")
         self.assertEqual(listed["worker"]["runsWith"]["effort"], {"value": "", "from": "runtime"})
         self.ok(self.client.get("/api/v1/agents/worker"))
-
-    def test_g2_an_empty_default_applied_to_hermes_clears_the_old_thinking(self):
-        self.ok(self.client.post("/api/v1/agents", json={
-            "agentId": "worker", "role": "coder", "runtime": "hermes", "sessionMode": "managed",
-            "runtimeConfig": {"thinking": "high", "model": "old-model", "keep": 5}}))
-        self.ok(self.client.put("/api/v1/settings", json={"managed_hermes_effort": "", "managed_hermes_model": ""}))
-        self.ok(self.client.post("/api/v1/settings/apply-managed-defaults"))
-        self.assertEqual(self.config(), {"effort": "", "keep": 5})
-        shown = self.ok(self.client.get("/api/v1/agents/worker"))["agent"]["runsWith"]
-        self.assertEqual(shown, {"model": {"value": "", "from": "runtime"}, "effort": {"value": "", "from": "runtime"}})

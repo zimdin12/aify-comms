@@ -7,7 +7,7 @@ floor 10 on the server, 30 in the panel), the route dropped bad values silently 
 (`GET /settings/schema`), the write route validates against it and refuses with the reason, and
 `DEFAULT_SETTINGS` is derived from it.
 
-A key that stopped being a setting joins `RETIRED`. Its stored row is ignored, not deleted.
+A key that stopped being a setting joins `RETIRED`. Its stored row never affects the service defaults.
 """
 
 from __future__ import annotations
@@ -16,15 +16,12 @@ import math
 import re
 from typing import Any, Optional
 
-from service.models import validate_model_shape
-
 #: The dashboard's colour schemes (`service/new_dashboard/theme.js` THEMES).
 THEMES = ("default", "forest", "violet", "ember", "ocean", "graphite", "crimson", "indigo")
-EFFORTS = ("low", "medium", "high", "xhigh")
 _HEX = re.compile(r"\A#[0-9a-fA-F]{6}\Z")
 
 #: Groups in the order the panel shows them.
-GROUPS = ("Replies & messages", "Managed workers", "Files & retention", "Appearance", "Usage")
+GROUPS = ("Replies & messages", "Files & retention", "Appearance", "Usage")
 
 
 class SettingError(ValueError):
@@ -39,7 +36,7 @@ class Setting:
                  choices: tuple = (), applies: str = "now") -> None:
         self.key = key
         self.default = default
-        self.kind = kind  # bool | int | text | choice | model | color
+        self.kind = kind  # bool | int | text | choice | color
         self.group = group
         self.label = label
         self.help = help
@@ -47,7 +44,7 @@ class Setting:
         self.min = min
         self.max = max
         self.choices = choices
-        self.applies = applies  # now | next worker start | next rotation
+        self.applies = applies
 
     def validate(self, value: Any) -> Any:
         """The value to store, or SettingError saying why it cannot be stored."""
@@ -74,11 +71,6 @@ class Setting:
             if text not in self.choices:
                 raise SettingError(f'"{self.key}" must be one of: {", ".join(c or "(default)" for c in self.choices)}')
             return text
-        if self.kind == "model":
-            try:
-                return validate_model_shape(text) or ""
-            except ValueError as exc:
-                raise SettingError(f'"{self.key}": {exc}') from None
         if self.kind == "color":
             if text and not _HEX.match(text):
                 raise SettingError(f'"{self.key}" must be a colour like #aabbcc, or empty for the scheme default')
@@ -96,7 +88,7 @@ class Setting:
         }
 
 
-_R, _W, _F, _A, _U = GROUPS
+_R, _F, _A, _U = GROUPS
 
 SETTINGS: tuple[Setting, ...] = (
     # ── Replies & messages ──
@@ -117,19 +109,6 @@ SETTINGS: tuple[Setting, ...] = (
     Setting("away_briefing_hours", 4, "int", _R, "Brief agents returning after",
             "An agent back after this long is sent what arrived while it was gone. 0 = off.",
             unit="h", min=0, max=720),
-    # ── Managed workers ──
-    Setting("managed_claude_model", "", "model", _W, "Claude model for new workers", "Empty = Claude's default.",
-            applies="next worker start"),
-    Setting("managed_claude_effort", "high", "choice", _W, "Claude effort for new workers", choices=EFFORTS,
-            applies="next worker start"),
-    Setting("managed_codex_model", "", "model", _W, "Codex model for new workers", "Empty = Codex's default.",
-            applies="next worker start"),
-    Setting("managed_codex_effort", "high", "choice", _W, "Codex effort for new workers", choices=EFFORTS,
-            applies="next worker start"),
-    Setting("managed_hermes_model", "", "model", _W, "Hermes model for new workers", "Empty = hermes' own configuration.",
-            applies="next worker start"),
-    Setting("managed_hermes_effort", "", "choice", _W, "Hermes effort for new workers",
-            "Empty = hermes' own configuration.", choices=("",) + EFFORTS, applies="next worker start"),
     # ── Files & retention ──
     Setting("max_shared_size_mb", 500, "int", _F, "Largest shared file", unit="MB", min=1, max=100000),
     Setting("message_retention_days", 0, "int", _F, "Delete messages older than", unit="days",
@@ -154,9 +133,13 @@ SETTINGS: tuple[Setting, ...] = (
 
 BY_KEY: dict[str, Setting] = {setting.key: setting for setting in SETTINGS}
 
+# Historical keys only. A future host harness never had a default stored here.
+MOVED_DEFAULTS = frozenset(f"managed_{harness}_{field}" for harness in ("claude", "codex", "hermes")
+                           for field in ("model", "effort"))
+
 #: Keys that were settings once. A PUT naming one (a dashboard tab opened before the upgrade) is
-#: ignored rather than refused; a stored row for one is never read.
-RETIRED = frozenset({
+#: ignored rather than refused. Only the migration offer reads old model and effort values.
+RETIRED = MOVED_DEFAULTS | frozenset({
     "console_auto_confirm_claude_dev_channels", "console_auto_confirm_claude_compaction",
     "manual_session_mode", "worker_idle_close_enabled",
     "idle_minutes", "offline_minutes", "stale_agent_hours", "status_engine",

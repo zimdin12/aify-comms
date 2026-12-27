@@ -22,5 +22,4 @@ only with `AIFY_TEST_DEPRECATED=pi`; run them first if you bring Pi back.
 Managed Pi has not been verified end to end since aify-env became the host tier. Treat it as
 unsupported until its tests pass again.
 
-Pi's model and effort defaults are in the dashboard under **Settings → Advanced**; blank means no
-override.
+The dashboard no longer sets model or effort defaults for Pi.

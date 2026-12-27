@@ -43,7 +43,7 @@ By default `claude-aify` launches Claude with the operator's FULL `~/.claude.jso
 
 ## Runtime settings
 
-Managed runtime defaults are configured in the **Managed workers** section of Dashboard **Settings**. Managed model fields are blank by default; blank means Claude Code/Codex use their installed runtime default/latest model. Managed Claude Code and Codex both default to `high` effort/reasoning effort. Hermes keeps its own runtime defaults unless options are supplied through runtime config. The **Advanced** section holds the wrapper-backed runtime list and legacy console injection. The normal dashboard treats model, effort, and delivery policy as global runtime policy, not per-agent tuning.
+The host fills an empty model or effort when it creates a definition. Run `aify-env agents defaults` there to see its defaults. With no host value, the harness chooses. See [the session model](SESSION_MODEL.md) for how to move old settings.
 
 ## Design rule
 

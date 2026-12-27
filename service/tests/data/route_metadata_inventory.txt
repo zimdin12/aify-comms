@@ -133,7 +133,6 @@ JsonApiRoute POST /api/v1/messages/{message_id}/read name=set_message_read_state
 JsonApiRoute POST /api/v1/rotate name=rotate status=- response_model=- tags=api deps=0 in_schema=True
 JsonApiRoute POST /api/v1/sessions/{session_id}/console/start name=start_session_console status=- response_model=- tags=api deps=0 in_schema=True
 JsonApiRoute POST /api/v1/sessions/{session_id}/control name=control_session status=- response_model=- tags=api deps=0 in_schema=True
-JsonApiRoute POST /api/v1/settings/apply-managed-defaults name=apply_managed_defaults status=- response_model=- tags=api deps=0 in_schema=True
 JsonApiRoute POST /api/v1/shared name=share_artifact status=- response_model=- tags=api deps=0 in_schema=True
 JsonApiRoute POST /api/v1/spawn-requests name=create_spawn_request status=- response_model=- tags=api deps=0 in_schema=True
 JsonApiRoute POST /api/v1/spawn-requests/claim name=claim_spawn_request status=- response_model=- tags=api deps=0 in_schema=True

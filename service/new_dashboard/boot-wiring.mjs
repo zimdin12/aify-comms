@@ -26,7 +26,7 @@ import { loadVersionBadge } from './version-badge.mjs';
 import { openIdentityDirectory } from './identity-directory.mjs';
 import { updateStaticLinks } from './static-links.mjs';
 import { persistChatDrafts, persistChatPrefs, syncChatChips, toggleChatCompact, toggleChatPeek } from './chat-prefs.mjs';
-import { previewAppearance, refreshActiveTerminalTheme, renderSettings } from './settings-panel.mjs';
+import { previewAppearance, refreshActiveTerminalTheme, removeMovedDefault, renderSettings } from './settings-panel.mjs';
 import { preferredAttentionCollapsed, preferredNavCollapsed, setAttentionCollapsed, setNavCollapsed, toggleSessionGroupCollapsed } from './layout-prefs.mjs';
 import { REL_TIME_SELECTOR, startRelTimeTicker } from './rel-time-ticker.mjs';
 import { state } from './state.mjs';
@@ -433,18 +433,19 @@ export function wireSettingsControls({ saveSettings }) {
   byId('settings-save')?.addEventListener('click', () => {
     saveSettings().catch((err) => toast(`Save failed: ${err?.message || err}`, 'error'));
   });
-  // Saving a model or effort default changes only NEW workers (service/routers/settings.py). Existing
-  // ones change only when the operator asks, here. Delegated: the button is redrawn with the panel.
   byId('settings-form')?.addEventListener('click', async (event) => {
-    if (!event.target.closest('#settings-apply-defaults')) return;
-    if (!await uiConfirm('Give every existing managed worker the saved model and effort? Each takes it at its next start.')) return;
+    const button = event.target.closest('[data-remove-default]');
+    if (!button) return;
+    const key = button.dataset.removeDefault;
+    const value = state.movedDefaults?.[key];
+    if (!await uiConfirm('Remove this saved copy from Comms? This does not set or clear anything on the host.',
+                         { confirmLabel: 'Remove saved copy' })) return;
     try {
-      const result = await api('/settings/apply-managed-defaults', { method: 'POST' });
-      // An agent defined in aify-env keeps its definition's model and effort (P0 C5).
-      const skipped = Number(result?.skippedDefined || 0);
-      toast(skipped ? `Applied to existing workers; ${skipped} defined in aify-env kept their own` : 'Applied to existing workers', 'ok');
+      if (value !== state.movedDefaults?.[key]) throw new Error('The saved value changed. Check it again.');
+      await removeMovedDefault(key, api);
+      toast('Removed the saved copy from Comms', 'ok');
     } catch (err) {
-      toast(`Apply failed: ${err?.message || err}`, 'error');
+      toast(`Removal failed: ${err?.message || err}`, 'error');
     }
   });
   byId('settings-reset')?.addEventListener('click', () => {
