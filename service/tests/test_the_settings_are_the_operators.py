@@ -27,7 +27,9 @@ class TheSettingsAreTheOperators(FastApiTestCase):
         self.assertEqual(len(self.client.get('/api/v1/settings').json()), 18)
         remove = {'removeMovedDefault': {'key': 'managed_codex_effort', 'value': 'low'}}
         self.seed(managed_codex_effort='medium')
-        self.assertEqual(self.client.put('/api/v1/settings', json=remove).status_code, 409)
+        conflict = self.client.put('/api/v1/settings', json=remove)
+        self.assertEqual(conflict.status_code, 409)
+        self.assertEqual(conflict.json()['detail'], 'That default changed or was removed. Reload Settings and check it again.')
         self.assertEqual(self.offers(), {**old, 'managed_codex_effort': 'medium'})
         remove['removeMovedDefault']['value'] = 'medium'
         result = self.client.put('/api/v1/settings', json=remove)
@@ -39,10 +41,17 @@ class TheSettingsAreTheOperators(FastApiTestCase):
 
     def test_removal_cannot_target_another_setting_or_mix_with_a_save(self):
         self.seed(dashboard_title='kept', managed_claude_model='old')
-        for body in [{'removeMovedDefault': {'key': 'dashboard_title', 'value': 'kept'}},
-                     {'removeMovedDefault': {'key': 'managed_claude_model', 'value': 'old'}, 'dashboard_title': 'changed'},
-                     {'removeMovedDefault': None}]:
-            self.assertEqual(self.client.put('/api/v1/settings', json=body).status_code, 400)
+
+        def refused(body):
+            answer = self.client.put('/api/v1/settings', json=body)
+            self.assertEqual(answer.status_code, 400)
+            return answer.json()['detail']
+
+        self.assertEqual(refused({'removeMovedDefault': None}), 'Name the old default and the value you moved.')
+        self.assertEqual(refused({'removeMovedDefault': {'key': 'dashboard_title', 'value': 'kept'}}),
+                         'Only a stored model or effort default can be removed here.')
+        self.assertIn('removeMovedDefault', refused({'removeMovedDefault': {'key': 'managed_claude_model', 'value': 'old'},
+                                                    'dashboard_title': 'changed'}))
         self.assertEqual(self.client.get('/api/v1/settings').json()['dashboard_title'], 'kept')
         self.assertEqual(self.offers(), {'managed_claude_model': 'old'})
 

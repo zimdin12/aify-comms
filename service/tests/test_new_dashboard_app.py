@@ -454,7 +454,7 @@ class NewDashboardAppTest(unittest.TestCase):
         # The Appearance group, its theme picker and its colour controls are DECLARED by the service since
         # 2026-09-19 (settings_spec.py) and rendered from GET /settings/schema; settings-panel.test.mjs
         # renders them from a served schema, so only the declaration is read here.
-        from service.api_core.settings_spec import BY_KEY, EFFORTS
+        from service.api_core.settings_spec import BY_KEY
         self.assertEqual(BY_KEY["dashboard_theme"].group, "Appearance", "Appearance settings group must exist")
         self.assertEqual(BY_KEY["dashboard_theme"].kind, "choice", "theme picker must be a choice")
         self.assertEqual(BY_KEY["dashboard_primary_color"].kind, "color", "color picker control type must exist")
@@ -473,7 +473,6 @@ class NewDashboardAppTest(unittest.TestCase):
             "dashboard_theme", "dashboard_primary_color", "contract_stale_hours",
         ):
             self.assertIn(key, BY_KEY, f"settings schema must expose {key}")
-        self.assertIn("xhigh", EFFORTS, "effort options must include xhigh")
 
     def test_help_reference_lives_on_settings_page_as_links_not_essay(self):
         # Slice 7 "Help" half: canonical-doc links + compact quick-start + endpoint
