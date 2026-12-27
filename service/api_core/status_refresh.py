@@ -36,9 +36,10 @@ from service.api_core.manual_status import _MANUAL_STATUSES
 from service.api_core.message_store import _get_unread_count_map
 from service.api_core.records import _agent_record_to_dict
 from service.api_core.serialization import _row_get
-from service.api_core.settings import DEFAULT_SETTINGS, _load_settings
+from service.api_core.settings import _load_settings
 from service.api_core.status_entry import status_entry
 from service.clock import now as _now
+from service.fixed_times import AGENT_LIVENESS_SECONDS
 from service.reconcilers import status_cache
 from service.reconcilers.status_cache import _live_state_fresh, _live_state_get, _live_state_set
 
@@ -154,8 +155,7 @@ async def _compute_agent_status(row, db=None, *, agent_row=None):
     try:
         last = datetime.fromisoformat(str(row["last_seen"] or "").replace("Z", "+00:00"))
         age = datetime.now(timezone.utc) - last
-        liveness = int(DEFAULT_SETTINGS.get("agent_liveness_seconds", 90) or 90)
-        if age > timedelta(seconds=liveness):
+        if age > timedelta(seconds=AGENT_LIVENESS_SECONDS):
             status = "offline"
         elif status in ("idle", "active", "ready"):
             status = "online"  # legacy raw values are not engine statuses

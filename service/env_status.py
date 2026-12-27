@@ -2,12 +2,14 @@
 
 v0.5 slice 2. `environment_effective_status` moved out of `service/routers/api_v2.py` so the spawn
 reconcilers can use it without importing the router back (the cycle this release exists to remove).
-A leaf module: it imports nothing from the service.
+A leaf module: it imports only the fixed times.
 """
 
 from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
+
+from service.fixed_times import ENVIRONMENT_OFFLINE_SECONDS
 
 # EVERY status an `environments.status` column can hold. It had no owner until 2026-08-16: the
 # vocabulary lived in the docstring below ("only ever written `online|degraded|offline` by a
@@ -127,7 +129,7 @@ def environment_has_live_bridge(
     return False
 
 
-def environment_effective_status(row, *, offline_seconds: int = 90) -> str:
+def environment_effective_status(row, *, offline_seconds: int = ENVIRONMENT_OFFLINE_SECONDS) -> str:
     """Derive an environment's status, ageing a silent bridge to `offline`.
 
     The stored column is only ever written `online|degraded|offline` by a registration, plus
@@ -152,7 +154,7 @@ def environment_effective_status(row, *, offline_seconds: int = 90) -> str:
     return status
 
 
-def live_environment_bridge_ids(rows, *, offline_seconds: int = 90) -> set[str]:
+def live_environment_bridge_ids(rows) -> set[str]:
     """The `bridge_id` of every environment that is ONLINE right now.
 
     PURE, and it takes rows rather than a connection on purpose: the query is trivial and differs by
@@ -170,6 +172,6 @@ def live_environment_bridge_ids(rows, *, offline_seconds: int = 90) -> set[str]:
         bridge_id = str(row["bridge_id"] or "").strip()
         if not bridge_id:
             continue
-        if environment_effective_status(row, offline_seconds=offline_seconds) == "online":
+        if environment_effective_status(row) == "online":
             live.add(bridge_id)
     return live

@@ -77,6 +77,7 @@ from service.db import (
     SQLITE_CLAIM_BUSY_TIMEOUT_MS,
     get_db,
 )
+from service.fixed_times import UNOWNED_RUN_STALE_SECONDS
 from service.models import DispatchClaimRequest
 from service.reconcilers.status_cache import invalidate_agent_live_state as _invalidate_agent_live_state
 
@@ -278,7 +279,7 @@ async def _claim_dispatch_once(req: DispatchClaimRequest, request: Request):
                 stale_seconds = ACTIVE_RUN_BRIDGE_STALE_SECONDS
                 wait_hint = "A previous bridge claimed this run recently. Waiting avoids killing a run that may still complete."
             else:
-                stale_seconds = max(300, int(claim_settings.get("active_run_stale_minutes", 30) or 30) * 60)
+                stale_seconds = UNOWNED_RUN_STALE_SECONDS
                 wait_hint = "An unowned terminal turn is still within its stale timeout. Waiting avoids interrupting a visible PTY turn."
             active_age = time.time() - active_since if active_since else stale_seconds + 1
             if active_age < stale_seconds:

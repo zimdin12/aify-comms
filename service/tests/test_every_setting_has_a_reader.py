@@ -102,7 +102,7 @@ class EverySettingHasAReaderTests(unittest.TestCase):
 
     def test_the_scan_can_say_PRESENT_and_ABSENT(self):
         """Both controls, in the same run as the zero they defend."""
-        self.assertTrue(self._readers("agent_liveness_seconds"), "a setting known to be read was missed")
+        self.assertTrue(self._readers("contract_stale_hours"), "a setting known to be read was missed")
         self.assertEqual(self._readers("zz_no_such_setting_zz"), [])
         # AND THE DECLARATION MUST NOT COUNT AS ITS OWN READER, or this whole file is vacuous.
         self.assertNotIn(SPEC, self.sources, "the declarations are in the reader corpus; every key would look consulted")

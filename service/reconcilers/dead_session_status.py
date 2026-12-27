@@ -18,6 +18,7 @@ from __future__ import annotations
 
 from service.api_core.tuning import LIVE_SESSION_STATUSES
 from service.clock import now as _now
+from service.fixed_times import RESIDENT_LEASE_SECONDS
 from service.reconcilers.status_cache import invalidate_agent_live_state as _invalidate_agent_live_state
 
 
@@ -59,7 +60,7 @@ async def managed_sessions_with_dead_terminals(db, agent_id: str = "") -> list:
     ).fetchall()
 
 
-async def _reconcile_dead_session_status(db, *, lease_seconds: int, limit: int = 500) -> int:
+async def _reconcile_dead_session_status(db, *, limit: int = 500) -> int:
     """Downgrade a live-status `agent_sessions` row to 'stopped' once its BACKING
     is dead (2026-06-03).
 
@@ -88,7 +89,7 @@ async def _reconcile_dead_session_status(db, *, lease_seconds: int, limit: int =
       b. ANY session whose owning agent is stopped (agents.status='stopped').
       c. RESIDENT session whose OWNING bridge is gone — owner_bridge_id is empty,
          OR has no non-superseded bridge_instances heartbeat within
-         resident_lease_seconds (default 150).
+         the resident lease.
 
     FALSE-POSITIVE GUARD: never stops a genuinely-live session. A managed session
     with a healthy terminal stays. A managed session with NO terminal rows AT ALL
@@ -99,10 +100,6 @@ async def _reconcile_dead_session_status(db, *, lease_seconds: int, limit: int =
     _reconcile_duplicate_resident_sessions), never on the live-state engine's
     derived 'stale' (manager/developer read 'stale' there but HAVE a fresh
     bridge + live session and must NOT be stopped). Returns rows changed."""
-    # SEAM NORMALIZATION, v0.5 slice 3a (declared). One key, `resident_lease_seconds`,
-    # now supplied by the caller from its pass settings — same key, same default, same
-    # use. `_load_settings` lives in the router and importing it back would be the cycle
-    # this release removes. Third use of the shape the reviewer approved in slice 1a.
     # Phase 3 item 4 (2026-06-03): ONE canonical LIVE_SESSION_STATUSES set.
     live_states = tuple(sorted(s.lower() for s in LIVE_SESSION_STATUSES))
     state_ph = ",".join("?" for _ in live_states)
@@ -201,7 +198,7 @@ async def _reconcile_dead_session_status(db, *, lease_seconds: int, limit: int =
                   AND datetime(last_seen) > datetime('now', ?)
                 LIMIT 1
                 """,
-                (aid, f"-{int(lease_seconds)} seconds"),
+                (aid, f"-{RESIDENT_LEASE_SECONDS} seconds"),
             )
             return (await c.fetchone()) is not None
         except Exception:

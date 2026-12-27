@@ -103,15 +103,6 @@ class TheRowSaysWhetherASpawnCanBeClaimedTests(unittest.TestCase):
                 f"the row says {record['spawnClaim']} and the endpoint says {endpoint} for {metadata}",
             )
 
-    def test_the_claim_window_is_NOT_the_operators_advertisement_window(self):
-        """`environment_offline_seconds` ages the ADVERTISEMENT. Judging a claimer by it would let a
-        raised setting make this field say yes while `/spawn` says no -- the drift the field exists
-        to remove, reintroduced through the field."""
-        stale = {"bridgeLastSeen": _stamp(SPAWN_CLAIMER_FRESH_SECONDS + 60)}
-        record = _environment_record_to_dict(_row(stale), offline_seconds=86_400)
-        self.assertEqual(record["status"], "online", "the generous window did reach the status")
-        self.assertFalse(record["spawnClaim"]["canClaim"], "and must not have reached the claim")
-
 
 class AZoneFreeStampDoesNotBreakTheToolsTests(unittest.TestCase):
     """A `bridgeLastSeen` without a zone is UTC to the service (`bridge_stamp_time`). The tools once

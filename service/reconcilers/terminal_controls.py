@@ -6,7 +6,7 @@ and the schema, and this is a RECONCILER, which is what `service/reconcilers/` e
 took db.py to 996 lines, four short of the gate, which is how it came up.
 
 A LEAF, in the sense the reviewer rulings use: it takes the connection as a parameter and imports
-nothing from `service` at all, so it cannot participate in a cycle with `db.py` that now calls it.
+only leaves from `service`, so it cannot participate in a cycle with `db.py` that now calls it.
 
 WHAT IT IS FOR. A "control" is a queued instruction for a terminal — stop, resize, input. Two
 conditions can make one undeliverable: the terminal is no longer active, or the environment that
@@ -23,13 +23,14 @@ import aiosqlite
 
 from service.api_core.terminal_status import TERMINAL_ACTIVE_STATUS_SQL
 from service.clock import ISO_SECONDS, now as _now
+from service.fixed_times import ENVIRONMENT_OFFLINE_SECONDS
 
 
 # ONE definition of "a bridge on this environment can still act on a queued control".
 #
 # N7 (reviewer finding, 2026-07-26): the sweeps below asked `environments.status = 'online'` while
 # api_v2's stop-request path asks
-#     _environment_effective_status(env_row, offline_seconds=max(30, setting)) in {"online","degraded"}
+#     _environment_effective_status(env_row, offline_seconds=...) in {"online","degraded"}
 # (`bridge_can_claim`, then in api_v2.py). Two halves of one feature, two different answers to
 # the same question, so a degraded environment's stop was left PENDING by the request path and then
 # FAILED by the sweep — the PTY survived, the session was already 'ended', and Start was free to
@@ -65,29 +66,13 @@ def _environment_actionable_sql() -> str:
     )
 
 
-async def _environment_offline_cutoff(db: aiosqlite.Connection, now: str) -> str:
-    """The `last_seen` below which a heartbeat status ages to offline.
-
-    Reads `environment_offline_seconds` from settings rather than hardcoding the 90s default, so the
-    sweep cannot silently disagree with the operator's configuration — a knob that is honoured in one
-    place and ignored in another is its own defect class (see the container health-interval finding).
-    The `max(30, ...)` floor matches the api_v2 call sites.
-    """
-    seconds = 90
-    try:
-        row = await (
-            await db.execute("SELECT value FROM settings WHERE key = ?", ("environment_offline_seconds",))
-        ).fetchone()
-        if row and str(row[0] or "").strip():
-            seconds = int(float(str(row[0]).strip()))
-    except Exception:
-        seconds = 90
-    seconds = max(30, seconds)
+def _environment_offline_cutoff(now: str) -> str:
+    """The `last_seen` below which a heartbeat status ages to offline."""
     try:
         parsed = datetime.strptime(now, ISO_SECONDS)
     except Exception:  # pragma: no cover - `now` is produced by strftime above
         parsed = datetime.now(timezone.utc).replace(tzinfo=None)
-    return (parsed - timedelta(seconds=seconds)).strftime(ISO_SECONDS)
+    return (parsed - timedelta(seconds=ENVIRONMENT_OFFLINE_SECONDS)).strftime(ISO_SECONDS)
 
 
 async def _reconcile_terminal_controls(db: aiosqlite.Connection):
@@ -167,7 +152,7 @@ async def _reconcile_terminal_controls(db: aiosqlite.Connection):
     # Releasing is stop-only for the same reason re-targeting is: re-queueing a keystroke the previous
     # bridge may already have delivered would double-type it.
     actionable = _environment_actionable_sql()
-    cutoff = await _environment_offline_cutoff(db, now)
+    cutoff = _environment_offline_cutoff(now)
     await db.execute(
         f"""
         UPDATE terminal_controls

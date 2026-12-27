@@ -130,11 +130,7 @@ async def update_agent_session_handle(agent_id: str, req: AgentSessionHandleUpda
         # (the id is free to reassign) — _session_handle_live_owner gates on
         # heartbeat freshness.
         if session_handle and session_handle != persisted_handle:
-            _settings_g = await _load_settings(db)
-            _owner = await _session_handle_live_owner(
-                db, session_handle, exclude_agent_id=agent_id,
-                lease_seconds=_settings_g.get("resident_lease_seconds", 150),
-            )
+            _owner = await _session_handle_live_owner(db, session_handle, exclude_agent_id=agent_id)
             if _owner:
                 return await _refuse_colliding_session_handle(
                     db, request, agent_id, session_handle,
@@ -180,11 +176,7 @@ async def update_agent_session_handle(agent_id: str, req: AgentSessionHandleUpda
         # live agents are pointing at one native session id.
         handle_share_warning = ""
         if session_handle:
-            _settings_g3 = await _load_settings(db)
-            _owner_g3 = await _session_handle_live_owner(
-                db, session_handle, exclude_agent_id=agent_id,
-                lease_seconds=_settings_g3.get("resident_lease_seconds", 150),
-            )
+            _owner_g3 = await _session_handle_live_owner(db, session_handle, exclude_agent_id=agent_id)
             if _owner_g3:
                 handle_share_warning = (
                     f"session id '{session_handle}' is also owned by live agent "

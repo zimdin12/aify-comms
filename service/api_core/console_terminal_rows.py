@@ -186,7 +186,7 @@ async def _reuse_virtual_rpc_console_terminal(
 
 async def _start_virtual_pi_console(
     db, req, request, session, session_id,
-    settings, env_row, agent_row_for_virtual,
+    env_row, agent_row_for_virtual,
 ):
             """Start a NEW virtual pi RPC console: gate the environment, insert the row, announce it.
 
@@ -203,7 +203,7 @@ async def _start_virtual_pi_console(
             of a helper exactly as it did from the handler, which is why the extract-method gate counts
             `return` as an escape and `raise` as ordinary control flow.
             """
-            environment = _environment_record_to_dict(env_row, offline_seconds=settings.get("environment_offline_seconds", 90))
+            environment = _environment_record_to_dict(env_row)
             if str(environment.get("status") or "").lower() != "online":
                 raise HTTPException(409, f'Environment "{environment.get("id")}" is {environment.get("status") or "unknown"}')
             if not str(session["session_handle"] or "").strip() and not bool(req.freshContext):

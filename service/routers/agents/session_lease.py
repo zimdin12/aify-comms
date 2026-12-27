@@ -84,9 +84,7 @@ async def confirm_agent_session(agent_id: str, req: AgentSessionResolveRequest, 
         # CONFIRM ADOPTS ONLY A FREE ID (action audit #1, 2026-11-02). Parking a collision and confirming it is the
         # deliberate way to take an id over (registration_handle_collision.py); while a DIFFERENT live agent still holds
         # it, confirming would bind one session to two live agents, the 651b895f incident the collision guard exists for.
-        settings = await _load_settings(db)
-        owner = await _session_handle_live_owner(db, pending, exclude_agent_id=agent_id,
-                                                 lease_seconds=settings.get("resident_lease_seconds", 150))
+        owner = await _session_handle_live_owner(db, pending, exclude_agent_id=agent_id)
         if owner:
             raise HTTPException(409, f"Session id '{pending}' is still held by live agent '{owner['agentId']}' "
                                      f"({owner['sessionMode']}); remove '{owner['agentId']}', or stop it and confirm "

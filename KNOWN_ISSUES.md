@@ -193,7 +193,7 @@ owed: re-resolve on a 401 or an empty key, and say why the credential could not 
 
 `spawn_requests` has no success state (`SPAWN_REQUEST_STATUSES`: queued, claimed, starting, running, failed,
 cancelled), and nothing sets `finished_at` on a worker that came up. So the orphan reconciler's wall ceiling
-(`active_managed_run_wall_ceiling_minutes`, 30) fails every `running` row of a live claimer, healthy or not:
+(30 minutes) fails every `running` row of a live claimer, healthy or not:
 `Abandoned: claimed by a live bridge but never settled within 30 minutes`. Measured on the operator's service
 2026-10-05: the rows of apgtest-cc-1..3 and hm-3/4 read that while their terminals were `attached`, and those
 agents kept running. The status engine and its cache do not query `spawn_requests`; ten other service modules

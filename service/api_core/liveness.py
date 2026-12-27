@@ -28,7 +28,6 @@ from datetime import datetime, timezone
 from service.api_core.runtime import _normalize_runtime
 from service.api_core.delivery_policy import wake_mode
 from service.api_core.vocabulary import LAUNCHABLE_RUNTIMES as _LAUNCHABLE_RUNTIMES
-from service.api_core.settings import _load_settings
 from service.api_core.serialization import _json_loads_or
 from service.api_core.workspace import add_fix, launch_host, outside_launch_roots
 from service.clock import iso_to_epoch as _iso_to_epoch
@@ -148,8 +147,7 @@ async def _agent_liveness(db, agent_id: str, *, agent_row=None) -> dict[str, boo
     """ONE liveness predicate computed from terminal_sessions + bridge_instances.
 
     Returns {worker_live, console_live, resident_bridge_fresh, sidecar_live}
-    using the EXACT lease/window the existing helpers use (resident_lease_seconds
-    default 150; the channel-sidecar stale window). Used by
+    using the EXACT lease/window the existing helpers use. Used by
     _compute_session_display_status so the derived session badge reads the same
     live truth as the agent dot.
     """
@@ -178,14 +176,7 @@ async def _agent_liveness(db, agent_id: str, *, agent_row=None) -> dict[str, boo
     # exact helper + lease the status engine uses.
     if agent_row is not None:
         try:
-            settings = await _load_settings(db)
-            lease = int(settings.get("resident_lease_seconds", 150) or 150)
-        except Exception:
-            lease = 150
-        try:
-            out["resident_bridge_fresh"] = await _resident_bridge_is_fresh(
-                db, agent_row, lease_seconds=lease
-            )
+            out["resident_bridge_fresh"] = await _resident_bridge_is_fresh(db, agent_row)
         except Exception:
             out["resident_bridge_fresh"] = False
     return out

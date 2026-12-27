@@ -29,7 +29,6 @@ from service.models import AgentReadyUpdate
 
 from service.api_core.agent_sessions import _agent_tombstone, _mark_agent_present
 from service.api_core.runtime import _normalize_session_mode
-from service.api_core.settings import _load_settings
 from service.api_core.validation import validate_name
 from service.db import get_db
 from service.reconcilers.status_cache import _live_state_get
@@ -155,8 +154,7 @@ async def agent_heartbeat(agent_id: str, request: Request):
                 (bridge_id, agent_id),
             )).fetchone()
             if bridge_row and str(bridge_row["superseded_by"] or "").strip():
-                lease = (await _load_settings(db)).get("resident_lease_seconds", 150)
-                if await reclaim_on_beat(db, agent_id=agent_id, bridge_id=bridge_id, lease_seconds=lease, now=now):
+                if await reclaim_on_beat(db, agent_id=agent_id, bridge_id=bridge_id, now=now):
                     await db.commit()
                     logger.info("handback: agent=%s bridge=%s reclaimed its session by beating", agent_id, bridge_id)
                 else:

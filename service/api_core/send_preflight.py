@@ -91,7 +91,7 @@ async def _preflight_live_send_recipients(
                 not_started.append(hint)
                 continue
         if _normalize_session_mode(row["session_mode"] or "resident") == "resident":
-            if not await _resident_bridge_is_fresh(db, row, lease_seconds=settings.get("resident_lease_seconds", 150)):
+            if not await _resident_bridge_is_fresh(db, row):
                 hint = _dispatch_fix_hint(recipient_id, row, "resident bridge heartbeat is gone; restart the resident wrapper or switch to managed")
                 hint["recipientStatus"] = "offline"
                 not_started.append(hint)

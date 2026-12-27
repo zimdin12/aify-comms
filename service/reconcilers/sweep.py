@@ -107,7 +107,6 @@ async def _run_dispatch_reconcile_once() -> dict[str, int]:
     from service.reconcilers.status_cache import (
         _prune_superseded_bridges,
         _reap_stale_orphan_bridges,
-        stale_seconds_from_settings,
     )
     from service.api_core.settings import _load_settings
     from service.reconcilers.owed_removals import finish_owed_removals
@@ -136,16 +135,7 @@ async def _run_dispatch_reconcile_once() -> dict[str, int]:
         # Moved off the GET /spawn-requests read path (2026-06-29): these writes ran on every
         # ~15s dashboard poll, contending with all reads. Run them here in the 60s sweep instead.
         await _commit_step(await _repair_spawn_requests_from_initial_dispatch_failures(db))
-        await _commit_step(await _fail_orphaned_running_spawn_requests(
-            db,
-            offline_seconds=int(_reconcile_settings.get("environment_offline_seconds", 90) or 90),
-            # Bounds the live-bridge carve-out. The same ceiling the managed-run reaper uses for the
-            # same question -- "this has been in flight implausibly long" -- rather than a second
-            # number meaning the same thing.
-            wall_ceiling_minutes=int(
-                _reconcile_settings.get("active_managed_run_wall_ceiling_minutes", 30) or 30
-            ),
-        ))
+        await _commit_step(await _fail_orphaned_running_spawn_requests(db))
         # Runs BEFORE the superseded-by-current-session reaper: that one only clears a
         # dead spawn once a NEWER live session exists, which is what left the 2026-08-07
         # spawn `running` for 97 minutes (its replacement did not arrive until 15:13).
@@ -171,10 +161,7 @@ async def _run_dispatch_reconcile_once() -> dict[str, int]:
         # prune below — otherwise a crashed bridge lingers superseded_by='' forever,
         # counted "live" by every status/dispatch scan (idle-CPU + orphan re-accumulation,
         # 2026-07-11 perf report). This is the missing durable reaper.
-        # Settings for this pass were loaded once at the top (slice 1a/2 normalization).
-        reaped_orphan_bridges = await _commit_step(await _reap_stale_orphan_bridges(
-            db, stale_seconds=stale_seconds_from_settings(_reconcile_settings)
-        ))
+        reaped_orphan_bridges = await _commit_step(await _reap_stale_orphan_bridges(db))
         pruned_bridges = await _commit_step(await _prune_superseded_bridges(db))
         # WS4 Task 4.3: GC TERMINAL dispatch_runs whose endpoints have no live
         # owner (tombstoned/removed/unknown), past the retention TTL. Never
@@ -289,11 +276,11 @@ async def _run_dispatch_reconcile_once() -> dict[str, int]:
         # set when case (a) reads terminal_status. Keyed only on bridge heartbeat for
         # the resident case — never on the derived 'stale' — so a live resident with
         # a fresh bridge is never stopped.
-        dead_sessions_stopped = await _commit_step(await _reconcile_dead_session_status(db, lease_seconds=int(_reconcile_settings.get("resident_lease_seconds", 150) or 150), limit=500))
+        dead_sessions_stopped = await _commit_step(await _reconcile_dead_session_status(db, limit=500))
         # Collapse duplicate/stale resident sessions to one-per-agent so the
         # dashboard stops showing 2+ resident_* rows the operator can't tell apart
         # (2026-06-03). Keeps the freshest; retires the rest.
-        deduped_resident_sessions = await _commit_step(await _reconcile_duplicate_resident_sessions(db, lease_seconds=int(_reconcile_settings.get("resident_lease_seconds", 150) or 150)))
+        deduped_resident_sessions = await _commit_step(await _reconcile_duplicate_resident_sessions(db))
         # Self-heal wedged 'stopping' PTYs + ended-but-not-closed sessions (2026-06-18 audit).
         stuck_rows = await _commit_step(await _reconcile_stuck_terminal_and_session_rows(db))
         ended_terminal_controls_failed = await _commit_step(await _reconcile_ended_terminal_controls(db, limit=500))

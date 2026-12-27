@@ -2,7 +2,7 @@
 
 External review of 0.7.6 (F4). The two reapers that fail work nothing can deliver or answer --
 `_fail_stranded_delivered_reply_runs` and `_reap_undeliverable_queued_runs` -- both wait
-`queued_run_backstop_seconds` first, "so a worker between restarts is not read as gone". But the wait
+`QUEUED_RUN_BACKSTOP_SECONDS` first, "so a worker between restarts is not read as gone". But the wait
 was measured from the RUN's `requested_at`, and a restart happens at any point in a run's life. A
 hermes delivery loop releases its claimer lease on teardown and acquires it again after its first
 claim, and a released lease reads "no live claimer" immediately. So a sweep landing in that gap failed
@@ -21,13 +21,14 @@ import sqlite3
 import time
 
 from service.db import get_db
+from service.fixed_times import QUEUED_RUN_BACKSTOP_SECONDS
 from service.reconcilers.dispatch_lifecycle import _fail_stranded_delivered_reply_runs
 from service.reconcilers.undeliverable_queued_runs import _reap_undeliverable_queued_runs
 from service.tests import env_records
 from service.tests._base import FastApiTestCase
 
 AGENT = "hermes-restarting"
-GRACE = 180  # queued_run_backstop_seconds, the default
+GRACE = QUEUED_RUN_BACKSTOP_SECONDS
 
 
 def _iso(seconds_ago: int) -> str:

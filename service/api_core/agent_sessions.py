@@ -28,6 +28,7 @@ from service.api_core.runtime import _normalize_session_mode
 from service.api_core.terminal_status import _TERMINAL_END_STATUSES
 from service.clock import iso_to_epoch as _iso_to_epoch
 from service.clock import now as _now
+from service.fixed_times import RESIDENT_LEASE_SECONDS
 
 
 #: A session has ended on exactly the statuses a terminal has, and the rule in force is "ended implies
@@ -115,7 +116,7 @@ async def _tombstone_agent(
     )
 
 
-async def _session_handle_live_owner(db, handle: str, *, exclude_agent_id: str, lease_seconds: int):
+async def _session_handle_live_owner(db, handle: str, *, exclude_agent_id: str):
     """Return a DIFFERENT, currently-LIVE agent that already owns `handle`.
 
     Cross-agent session-id collision guard (root cause of the 2026-05-31
@@ -133,14 +134,13 @@ async def _session_handle_live_owner(db, handle: str, *, exclude_agent_id: str, 
     h = str(handle or "").strip()
     if not h:
         return None
-    cutoff = max(60, int(lease_seconds or 150))
     cursor = await db.execute(
         "SELECT id, last_seen, session_mode FROM agents WHERE session_handle = ? AND id != ?",
         (h, str(exclude_agent_id or "").strip()),
     )
     for r in await cursor.fetchall():
         seen = _iso_to_epoch(r["last_seen"] or "")
-        if seen and (time.time() - seen) <= cutoff:
+        if seen and (time.time() - seen) <= RESIDENT_LEASE_SECONDS:
             return {"agentId": r["id"], "sessionMode": str(r["session_mode"] or "")}
     return None
 

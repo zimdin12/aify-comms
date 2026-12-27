@@ -19,14 +19,11 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from datetime import datetime, timezone
 from typing import Any, Callable, Optional
 
 from service.api_core.serialization import _json_loads_or
 from service.api_core.runtime import _normalize_runtime, _normalize_session_mode
 from service.api_core.settings import DEFAULT_SETTINGS
-from service.clock import iso_to_epoch as _iso_to_epoch
-from service.env_status import environment_effective_status as _environment_effective_status
 
 
 
@@ -136,25 +133,6 @@ def _default_capabilities_for(
         caps.append("spawn")
 
     return caps
-
-
-def _managed_env_reachable(agent_row, env_row, settings) -> bool:
-    """Phase I flip parity: whether a MANAGED agent's owning environment is reachable
-    (the engine's `available`/`online` gate). A RESOLVED env gates on its effective
-    status; an UNRESOLVABLE env (None — unbound agent) is reachable ONLY while the agent
-    is still heartbeating within the offline window, so a freshly-registered unbound
-    agent is `available` (env resolves at claim time) while an ancient one is `offline`
-    (matches the legacy last_seen offline threshold; without the heartbeat term an unbound
-    dead agent would wrongly read `available`)."""
-    if env_row is not None:
-        return _environment_effective_status(
-            env_row, offline_seconds=max(30, int(settings.get("environment_offline_seconds", 90) or 90))
-        ) in {"online", "degraded"}
-    last_seen_epoch = _iso_to_epoch(str(agent_row["last_seen"] or ""))
-    if not last_seen_epoch:
-        return False
-    offline_secs = max(60, int(settings.get("agent_liveness_seconds", 90) or 90))
-    return (datetime.now(timezone.utc).timestamp() - last_seen_epoch) <= offline_secs
 
 
 def _environment_supports_terminal(environment: dict[str, Any], runtime: str) -> bool:

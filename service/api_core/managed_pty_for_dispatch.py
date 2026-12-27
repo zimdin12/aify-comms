@@ -114,7 +114,7 @@ async def _ensure_managed_pty_for_dispatch(
     env_row = await (await db.execute("SELECT * FROM environments WHERE id = ?", (session["environment_id"],))).fetchone()
     if not env_row:
         return None
-    environment = _environment_record_to_dict(env_row, offline_seconds=settings.get("environment_offline_seconds", 90))
+    environment = _environment_record_to_dict(env_row)
     if str(environment.get("status") or "").lower() != "online":
         return None
     if not _environment_supports_terminal(environment, session["runtime"]):

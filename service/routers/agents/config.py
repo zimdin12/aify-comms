@@ -30,7 +30,6 @@ from service.api_core.records import _terminal_session_to_dict
 from service.api_core.runtime import _normalize_runtime, _normalize_session_mode
 from service.api_core.ownership_authority import patched_owner_bridge_id
 from service.api_core.serialization import _json_loads_or
-from service.api_core.settings import _load_settings
 from service.env_status import live_environment_bridge_ids
 from service.db import get_db
 from service.reconcilers.status_cache import invalidate_agent_live_state
@@ -151,14 +150,10 @@ async def update_agent_runtime_state(agent_id: str, req: AgentRuntimeStateUpdate
             # query. `patched_owner_bridge_id` stays the single decision either way.
             live_bridge_ids = ()
             if current_bridge and next_bridge and current_bridge != next_bridge:
-                settings = await _load_settings(db)
                 environment_rows = await (await db.execute(
                     "SELECT * FROM environments WHERE COALESCE(bridge_id, '') != ''"
                 )).fetchall()
-                live_bridge_ids = live_environment_bridge_ids(
-                    environment_rows,
-                    offline_seconds=settings.get("environment_offline_seconds", 90),
-                )
+                live_bridge_ids = live_environment_bridge_ids(environment_rows)
             owner, _owner_reason = patched_owner_bridge_id(
                 session_mode=session_mode,
                 current_bridge_instance_id=current_bridge,

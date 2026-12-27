@@ -59,24 +59,6 @@ def _live_state_expire(agent_id: str) -> None:
 BRIDGE_ORPHAN_STALE_SECONDS = 300
 
 
-def stale_seconds_from_settings(settings: dict) -> int:
-    """The window `_reap_stale_orphan_bridges` must not reap inside, derived from settings.
-
-    Lifted verbatim out of that reconciler in slice 1a so the settings read can happen once per
-    sweep pass in the caller instead of once per step inside the helper. The formula and its inputs
-    are unchanged:
-
-    ALWAYS beyond every configured freshness window (+60s margin), even if an operator raises
-    resident_lease_seconds (<=3600) or agent_liveness_seconds (<=600) above the 300s floor —
-    otherwise the reaper could supersede a bridge that `_resident_bridge_is_fresh` / the liveness
-    gate still treats as live (2026-07-11 review). The non-configurable stale constants
-    (channel-sidecar 180 / claimer 240 / active-run 120) all sit under the floor.
-    """
-    lease = int((settings or {}).get("resident_lease_seconds", 150) or 150)
-    liveness = int((settings or {}).get("agent_liveness_seconds", 90) or 90)
-    return max(BRIDGE_ORPHAN_STALE_SECONDS, lease + 60, liveness + 60)
-
-
 async def _prune_superseded_bridges(
     db,
     *,
@@ -125,7 +107,7 @@ async def _prune_superseded_bridges(
 # purpose: superseding a still-live bridge would wrongly flip its agent offline.
 
 
-async def _reap_stale_orphan_bridges(db, *, stale_seconds: int, limit: int = 500) -> int:
+async def _reap_stale_orphan_bridges(db, *, limit: int = 500) -> int:
     """Supersede bridge_instances rows whose owner died without a clean supersede.
 
     THE GAP (2026-07-11, other-PC perf report): supersession only happens on a clean
@@ -137,19 +119,10 @@ async def _reap_stale_orphan_bridges(db, *, stale_seconds: int, limit: int = 500
 
     This marks such rows `superseded_by='reaper:stale-orphan'` so they drop out of the hot
     scans immediately; `_prune_superseded_bridges` then DELETEs them after its TTL. NEVER
-    touches a row seen within `stale_seconds` — a live bridge always beats inside that
+    touches a row seen within `BRIDGE_ORPHAN_STALE_SECONDS` — a live bridge always beats inside that
     window, so this can only match a dead process. Idempotent (a re-run re-selects nothing:
     superseded rows are excluded); LIMIT-bounded; single UPDATE; commit by the caller.
     """
-    # REQUIRED, not optional — reviewer's slice-1a hardening, and the reason is the direction of the
-    # error. When the settings read lived in here, `None` meant "derive lease+60". After the seam
-    # move it would have meant the bare 300s FLOOR, so a future direct caller on a host with a
-    # raised `resident_lease_seconds` would silently get a NARROWER window than policy — and a
-    # narrower window can supersede a bridge the liveness gate still calls live. An optional
-    # parameter whose default has quietly lost its old meaning is a footgun, and this pattern is
-    # about to be repeated across nine more slices. Callers derive it with
-    # `stale_seconds_from_settings(settings)`.
-    stale_seconds = max(180, int(stale_seconds or BRIDGE_ORPHAN_STALE_SECONDS))
     cur = await db.execute(
         """
         UPDATE bridge_instances
@@ -163,7 +136,7 @@ async def _reap_stale_orphan_bridges(db, *, stale_seconds: int, limit: int = 500
             LIMIT ?
         )
         """,
-        (_now(), f"-{stale_seconds} seconds", int(limit)),
+        (_now(), f"-{BRIDGE_ORPHAN_STALE_SECONDS} seconds", int(limit)),
     )
     return cur.rowcount if cur.rowcount is not None and cur.rowcount > 0 else 0
 

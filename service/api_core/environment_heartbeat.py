@@ -32,7 +32,6 @@ from service.api_core.environment_registration import _record_environment_regist
 from service.api_core.host_proof import enroll_host_proof, judge_host_proof
 from service.api_core.records import _environment_record_to_dict
 from service.api_core.serialization import _json_loads_or, _timestamp_sort_key
-from service.api_core.settings import _load_settings
 from service.api_core.superseded_bridge_stops import _queue_stop_for_superseded_bridge
 from service.env_status import environment_effective_status as _environment_effective_status
 from service.env_status import environment_has_live_bridge as _environment_has_live_bridge
@@ -357,8 +356,7 @@ async def _invalidate_bound_agents_on_transition(db, env_id: str, existing, requ
     # check below is skipped — leaving bound agents cached 'offline' up to the ~180s
     # horizon (bughunt 2026-07-03). Also invalidate when the env was EFFECTIVELY
     # offline (stale last_seen) before this heartbeat, regardless of the stored column.
-    _env_offline_seconds = max(30, int((await _load_settings(db)).get("environment_offline_seconds", 90) or 90))
-    prior_effective = _environment_effective_status(existing, offline_seconds=_env_offline_seconds) if existing else "offline"
+    prior_effective = _environment_effective_status(existing) if existing else "offline"
     if existing and (prior_status != requested_status or prior_effective == "offline"):
         bound_rows = await (await db.execute(
             "SELECT DISTINCT agent_id FROM agent_sessions WHERE environment_id = ?",

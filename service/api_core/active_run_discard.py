@@ -39,9 +39,9 @@ from service.api_core.live_process_probes import ACTIVE_RUN_BRIDGE_STALE_SECONDS
 from service.api_core.recovery_writes import _requeue_instead_of_failing_undelivered_claim
 from service.api_core.runtime import _normalize_session_mode
 from service.api_core.serialization import _json_loads_or
-from service.api_core.settings import _load_settings
 from service.clock import iso_to_epoch as _iso_to_epoch, now as _now
 from service.env_status import environment_effective_status as _environment_effective_status
+from service.fixed_times import UNOWNED_RUN_STALE_SECONDS
 from service.reconcilers.status_cache import invalidate_agent_live_state as _invalidate_agent_live_state
 
 
@@ -160,14 +160,12 @@ async def _discard_unclaimable_active_run(db, recipient_id: str, active_run: dic
         started_epoch = _iso_to_epoch(started_at)
         if not started_epoch:
             return False
-        settings = await _load_settings(db)
-        stale_seconds = max(300, int(settings.get("active_run_stale_minutes", 30) or 30) * 60)
-        if time.time() - started_epoch <= stale_seconds:
+        if time.time() - started_epoch <= UNOWNED_RUN_STALE_SECONDS:
             return False
         return await _fail_stale_active_run(
             db,
             active_run,
-            reason=f"Active run has no owning bridge and has exceeded {stale_seconds}s.",
+            reason=f"Active run has no owning bridge and has exceeded {UNOWNED_RUN_STALE_SECONDS}s.",
             summary="Active run failed because no bridge owner was recorded and no reply completed before the stale-run timeout.",
             event_body="Stale unowned active run cleaned by periodic repair.",
         )
@@ -195,13 +193,9 @@ async def _discard_unclaimable_active_run(db, recipient_id: str, active_run: dic
             session = await session_cursor.fetchone()
             environment_id = str((session["environment_id"] if session else "") or "").strip()
         if environment_id:
-            settings = await _load_settings(db)
             env_cursor = await db.execute("SELECT * FROM environments WHERE id = ?", (environment_id,))
             env = await env_cursor.fetchone()
-            env_status = _environment_effective_status(
-                env,
-                offline_seconds=settings.get("environment_offline_seconds", 90),
-            ) if env else "offline"
+            env_status = _environment_effective_status(env) if env else "offline"
             env_bridge = str((env["bridge_id"] if env else "") or "").strip()
             if env_status not in {"online", "degraded"}:
                 return await _fail_stale_active_run(

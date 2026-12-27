@@ -10,7 +10,7 @@ been its own slice, that is the call to make on this one.
 
 BORROWED, on measured caller count as in slices 4-7: `_append_dispatch_event`,
 `_mark_dispatch_run_answered`, `_mirror_missing_dispatch_handoff`,
-`_load_settings`, plus the constant `DEFAULT_SETTINGS` — each
+`_load_settings` — each
 read through exactly one owner so no second copy can drift.
 
 `engine_status` AND ITS WARNING LEFT WITH `_close_orphaned_managed_runs` in v0.5.4 — that reaper was
@@ -28,7 +28,7 @@ import logging
 from service.api_core import operational_view, switched_view
 from service.api_core.dispatch_run_state import _mark_dispatch_run_answered
 from service.api_core.authored_failures import NO_WORKER_LEFT_TO_REPLY, turn_interrupted
-from service.api_core.settings import _load_settings, DEFAULT_SETTINGS  # v0.5.1g: the leaf owner
+from service.api_core.settings import _load_settings
 from service.api_core.events import _append_dispatch_event  # v0.5.1i: the leaf owner
 from service.clock import now as _now
 from service.reconcilers.status_cache import invalidate_agent_live_state as _invalidate_agent_live_state
@@ -38,6 +38,7 @@ logger = logging.getLogger(__name__)
 
 
 from service.api_core.dispatch_sweeps import _mirror_missing_dispatch_handoff
+from service.fixed_times import QUEUED_RUN_BACKSTOP_SECONDS
 
 
 
@@ -58,7 +59,7 @@ async def _fail_stranded_delivered_reply_runs(db, *, limit: int = 200) -> list[d
         leaving the run open would have the Work Loop re-wake an agent the operator had just stopped.
 
     A live agent whose turn ended without a reply is not failed here: the Work Loop reminders ask it
-    for the reply, which a live agent can give. `queued_run_backstop_seconds` is the grace, and it is
+    for the reply, which a live agent can give. `QUEUED_RUN_BACKSTOP_SECONDS` is the grace, and it is
     applied twice: to the run's age, and to how long ago a delivery loop released its lease, so a
     worker between restarts is not read as gone. The run's age alone did not cover a restart: any run
     older than the grace was failed by a sweep landing between the loop's release and its re-acquire
@@ -68,7 +69,7 @@ async def _fail_stranded_delivered_reply_runs(db, *, limit: int = 200) -> list[d
     concurrently wins. Idempotent.
     """
     settings = await _load_settings(db)
-    grace = max(60, int(settings.get("queued_run_backstop_seconds", DEFAULT_SETTINGS["queued_run_backstop_seconds"]) or 180))
+    grace = QUEUED_RUN_BACKSTOP_SECONDS
     cutoff = f"-{grace} seconds"
     rows = await (await db.execute(
         """

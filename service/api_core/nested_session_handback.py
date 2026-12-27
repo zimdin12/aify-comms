@@ -44,6 +44,7 @@ import json
 import time
 
 from service.clock import iso_to_epoch
+from service.fixed_times import RESIDENT_LEASE_SECONDS
 
 # Bounds the walk behind a bridge; a real chain is one or two links.
 _MAX_CHAIN = 64
@@ -76,10 +77,10 @@ async def _same_handle_chain_behind(db, *, agent_id: str, bridge_id: str) -> lis
     return chain
 
 
-def _is_silent(bridge, *, lease_seconds: float) -> bool:
+def _is_silent(bridge) -> bool:
     """The owner has not beaten within the resident lease, the registration gate's test for a dead owner."""
     seen = iso_to_epoch((bridge["last_seen"] if bridge else "") or "")
-    return not seen or time.time() - seen > max(15, float(lease_seconds or 150))
+    return not seen or time.time() - seen > RESIDENT_LEASE_SECONDS
 
 
 async def offer_handback(db, *, agent_id: str, lost_bridge_id: str, before_loss, now: str) -> bool:
@@ -107,7 +108,7 @@ async def offer_handback(db, *, agent_id: str, lost_bridge_id: str, before_loss,
     return True
 
 
-async def reclaim_on_beat(db, *, agent_id: str, bridge_id: str, lease_seconds: float, now: str) -> bool:
+async def reclaim_on_beat(db, *, agent_id: str, bridge_id: str, now: str) -> bool:
     """Called for a beat from a superseded bridge. True when that beat took the session back; the caller
     then handles the beat as an ordinary one. Status is never written here.
 
@@ -135,7 +136,7 @@ async def reclaim_on_beat(db, *, agent_id: str, bridge_id: str, lease_seconds: f
     owner = await (await db.execute(
         "SELECT last_seen FROM bridge_instances WHERE id = ? AND agent_id = ?", (owner_id, agent_id),
     )).fetchone()
-    if not offered and not _is_silent(owner, lease_seconds=lease_seconds):
+    if not offered and not _is_silent(owner):
         return False
     await db.execute(
         "UPDATE bridge_instances SET superseded_by = '', superseded_at = NULL, handback_offer = NULL"

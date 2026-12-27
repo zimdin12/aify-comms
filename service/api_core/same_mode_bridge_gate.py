@@ -23,9 +23,9 @@ from fastapi import HTTPException
 from service.api_core.resume_command import _resume_command_for
 from service.api_core.runtime import _normalize_session_mode
 from service.api_core.serialization import _normalize_machine_id
-from service.api_core.settings import _load_settings
 from service.clock import iso_to_epoch as _iso_to_epoch
 from service.clock import now as _now
+from service.fixed_times import RESIDENT_LEASE_SECONDS
 
 
 async def _fresh_same_mode_bridge_conflict(
@@ -35,7 +35,6 @@ async def _fresh_same_mode_bridge_conflict(
     machine_id: str,
     new_bridge_id: str,
     session_mode: str,
-    lease_seconds: int,
 ):
     """Return a LIVE same-mode bridge that a new registration would race.
 
@@ -54,7 +53,6 @@ async def _fresh_same_mode_bridge_conflict(
     if _normalize_session_mode(session_mode or "") != "resident":
         return None
     normalized_machine = _normalize_machine_id(machine_id)
-    cutoff = max(15, int(lease_seconds or 150))
     cursor = await db.execute(
         """
         SELECT id, last_seen, bridge_kind, session_handle, started_at
@@ -71,7 +69,7 @@ async def _fresh_same_mode_bridge_conflict(
     )
     for bridge in await cursor.fetchall():
         seen_s = _iso_to_epoch((bridge["last_seen"] or ""))
-        if seen_s and (time.time() - seen_s) <= cutoff:
+        if seen_s and (time.time() - seen_s) <= RESIDENT_LEASE_SECONDS:
             return bridge
     return None
 
@@ -114,14 +112,12 @@ async def _enforce_same_mode_bridge_gate(
     if row and bridge_id and not bool(getattr(req, "force", False)):
         # Runs inside the registration route's write lock (routers/agents/registration.py), taken before its
         # first read, so this check and the writes after it see what a concurrent registration committed.
-        settings_for_guard = await _load_settings(db)
         conflict = await _fresh_same_mode_bridge_conflict(
             db,
             agent_id=req.agentId,
             machine_id=req.machineId or "",
             new_bridge_id=bridge_id,
             session_mode=normalized_session_mode,
-            lease_seconds=settings_for_guard.get("resident_lease_seconds", 150),
         )
         # SAME-SESSION RELAUNCH TAKEOVER (2026-06-13, the manager stale+deaf
         # incident): a quick close-and-relaunch of a resident wrapper ALWAYS hit this

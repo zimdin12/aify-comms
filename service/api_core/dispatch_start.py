@@ -40,7 +40,6 @@ from service.api_core.runtime import (
     _runtime_capability_for_environment,
     _runtime_unlaunchable_reason,
 )
-from service.api_core.settings import _load_settings
 from service.api_core.workspace import _workspace_for_environment
 from service.clock import now as _now
 from service.lifecycle_models import AUTOMATIC_START_INTENT
@@ -177,7 +176,6 @@ async def _coldstart_spawn_request_for_dispatch(
         (agent_id,),
     )).fetchone()
 
-    offline_seconds = settings.get("environment_offline_seconds", 90)
     environment = None
     fallback_workspace = ""
 
@@ -188,7 +186,7 @@ async def _coldstart_spawn_request_for_dispatch(
             "SELECT * FROM environments WHERE id = ?", (str(session["environment_id"]).strip(),)
         )).fetchone()
         if env_row:
-            candidate = _environment_record_to_dict(env_row, offline_seconds=offline_seconds)
+            candidate = _environment_record_to_dict(env_row)
             if (
                 str(candidate.get("status") or "").lower() == "online"
                 and _runtime_capability_for_environment(candidate, normalized_runtime)
@@ -213,8 +211,7 @@ async def _coldstart_spawn_request_for_dispatch(
     if environment is None:
         # A defined agent runs on the machine that defines it, which is where its workspace is.
         environment = await _select_online_environment_for_runtime(
-            db, normalized_runtime, offline_seconds=offline_seconds,
-            machine_id=binding.machine_id,
+            db, normalized_runtime, machine_id=binding.machine_id,
         )
         if environment is None:
             # WHY, when a host has already said why. An environment that advertises the runtime and
@@ -223,8 +220,7 @@ async def _coldstart_spawn_request_for_dispatch(
             # that nothing resolved.
             cursor = await db.execute("SELECT * FROM environments ORDER BY last_seen DESC")
             refusal = _why_no_environment_can_start(
-                [_environment_record_to_dict(row, offline_seconds=offline_seconds)
-                 for row in await cursor.fetchall()],
+                [_environment_record_to_dict(row) for row in await cursor.fetchall()],
                 normalized_runtime,
             )
             return _coldstart_refusal(
@@ -247,10 +243,8 @@ async def _coldstart_spawn_request_for_dispatch(
     # native session id (e.g. coder + lead on one codex thread). The
     # caller surfaces this via the returned warning; cold-start still proceeds.
     if coldstart_session_handle:
-        _settings_g3 = settings if isinstance(settings, dict) else await _load_settings(db)
         _owner_g3 = await _session_handle_live_owner(
             db, coldstart_session_handle, exclude_agent_id=agent_id,
-            lease_seconds=_settings_g3.get("resident_lease_seconds", 150),
         )
         if _owner_g3 and warnings is not None:
             warnings.append(

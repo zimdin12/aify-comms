@@ -22,8 +22,6 @@ from stored_unwoken import assert_stored_unwoken
 
 
 class ResidentBridgeLivenessTests(FastApiTestCase):
-    LEGACY_SETTINGS = {"resident_lease_seconds": 150}
-
     def _register_resident_hermes(self, agent_id: str, **extra):
         payload = {
             "agentId": agent_id,

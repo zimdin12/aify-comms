@@ -30,7 +30,6 @@ from service.api_core.events import _append_terminal_event
 
 from service.api_core.runtime import _normalize_runtime
 from service.api_core.serialization import _dedupe_preserve
-from service.api_core.settings import _load_settings
 from service.api_core.terminal_status import InferredEnd
 from service.clock import now as _now
 from service.env_status import environment_effective_status as _environment_effective_status
@@ -194,11 +193,9 @@ async def _release_stale_console_owner_for_claim(db, owner_session, req: Dispatc
         if terminal:
             terminal_status = str(terminal["status"] or terminal_status or "").strip().lower()
 
-    settings = await _load_settings(db)
-    stale_after = max(30, int(settings.get("environment_offline_seconds", 90) or 90))
     terminal_bridge_id = str((terminal["bridge_id"] if terminal else "") or "").strip()
     env_row = await (await db.execute("SELECT * FROM environments WHERE id = ?", (owner_session["environment_id"],))).fetchone()
-    env_status = _environment_effective_status(env_row, offline_seconds=stale_after) if env_row else "offline"
+    env_status = _environment_effective_status(env_row) if env_row else "offline"
     bridge_current = bool(
         env_row
         and env_status in {"online", "degraded"}

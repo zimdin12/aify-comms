@@ -17,7 +17,7 @@ seen the same day -- online. Each was updated once within six seconds of creatio
 The oldest had been "booting" for three days, and `/stats` reported
 `spawn_requests_by_status.running = 4`, which an operator reads as four spawns in progress.
 
-THE CEILING IS THE ONE THAT ALREADY EXISTS. `active_managed_run_wall_ceiling_minutes` answers the same
+THE CEILING IS THE ONE THAT ALREADY EXISTS. `NO_PROGRESS_CEILING_SECONDS` answers the same
 question for managed runs -- "this has been in flight implausibly long" -- so it is reused rather than
 a second number meaning the same thing being invented beside it.
 
@@ -40,12 +40,13 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
 
 from service.clock import ISO_SECONDS
+from service.fixed_times import NO_PROGRESS_CEILING_SECONDS
 from service.reconcilers.spawn_lifecycle import _fail_orphaned_running_spawn_requests
 from service.tests._base import FastApiTestCase
 
 LIVE_BRIDGE = "bridge-live"
 DEAD_BRIDGE = "bridge-gone"
-CEILING_MINUTES = 30
+CEILING_MINUTES = NO_PROGRESS_CEILING_SECONDS // 60
 
 
 def _ago(minutes: float) -> str:
@@ -107,7 +108,7 @@ class ALiveBridgeDoesNotShelterAnAbandonedSpawnTests(FastApiTestCase):
             db = await get_db()
             try:
                 return await _fail_orphaned_running_spawn_requests(
-                    db, offline_seconds=90, wall_ceiling_minutes=CEILING_MINUTES,
+                    db,
                 )
             finally:
                 await db.close()
@@ -262,7 +263,7 @@ class ALiveBridgeDoesNotShelterAnAbandonedSpawnTests(FastApiTestCase):
 
             try:
                 reaped = await _fail_orphaned_running_spawn_requests(
-                    Racing(), offline_seconds=90, wall_ceiling_minutes=CEILING_MINUTES,
+                    Racing(),
                 )
                 self.assertTrue(Racing.fired, "control: the competing write never ran, so no race was tested")
                 await db.commit()

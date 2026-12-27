@@ -29,7 +29,6 @@ from service.api_core.events import _append_terminal_control, _append_terminal_e
 from service.api_core.operator_authz import recorded_operator_actor
 from service.api_core.records import _terminal_session_to_dict
 from service.api_core.routing import domain_router
-from service.api_core.settings import _load_settings
 from service.api_core.terminal_controls_io import (
     _clear_console_terminal_binding,
     _reconcile_stop_for_unclaimable_terminal,
@@ -61,11 +60,7 @@ async def stop_terminal(terminal_id: str, req: TerminalControlRequest, request: 
             raise HTTPException(404, f'Terminal "{terminal_id}" not found')
         now = _now()
         env_row = await (await db.execute("SELECT * FROM environments WHERE id = ?", (terminal["environment_id"],))).fetchone()
-        settings = await _load_settings(db)
-        env_status = _environment_effective_status(
-            env_row,
-            offline_seconds=max(30, int(settings.get("environment_offline_seconds", 90) or 90)),
-        ) if env_row else "offline"
+        env_status = _environment_effective_status(env_row) if env_row else "offline"
         current_bridge_id = str((env_row["bridge_id"] if env_row else "") or "").strip()
         terminal_bridge_id = str(terminal["bridge_id"] or "").strip()
         terminal_status = str(terminal["status"] or "").strip().lower()

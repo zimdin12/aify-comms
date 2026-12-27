@@ -41,8 +41,9 @@ from service.api_core.live_process_probes import (
 from service.api_core.managed_env import _has_pending_or_booting_spawn_request
 from service.api_core.restart_continuations import BACKSTOP_FENCE, fail_lost_replacements
 from service.api_core.runtime import _normalize_runtime, _normalize_session_mode
-from service.api_core.settings import DEFAULT_SETTINGS, _load_settings
+from service.api_core.settings import _load_settings
 from service.clock import now as _now
+from service.fixed_times import QUEUED_RUN_BACKSTOP_SECONDS
 from service.reconcilers.status_cache import invalidate_agent_live_state as _invalidate_agent_live_state
 
 
@@ -85,9 +86,7 @@ async def _agent_has_live_claimer(
     runtime = _normalize_runtime(agent_row["runtime"] or "")
     session_mode = _normalize_session_mode(agent_row["session_mode"] or "resident")
     if session_mode == "resident":
-        return await _resident_bridge_is_fresh(
-            db, agent_row, lease_seconds=int(settings.get("resident_lease_seconds", 150) or 150)
-        )
+        return await _resident_bridge_is_fresh(db, agent_row)
     # Managed sidecar-delivery runtimes: the channel-sidecar / delivery loop IS
     # the claimer. WS5 Task 5.1 (2026-06-02): PREFER the explicit claimer lease.
     # A lease is the positive "the loop is a live claimer right now" signal the
@@ -169,7 +168,7 @@ async def _mirror_undeliverable_queued_run_to_sender(db, row, *, reason: str) ->
     return message_id
 
 
-async def _reap_undeliverable_queued_runs(db, *, backstop_seconds: Optional[int] = None, limit: int = 200) -> list[dict[str, str]]:
+async def _reap_undeliverable_queued_runs(db, *, backstop_seconds: int = QUEUED_RUN_BACKSTOP_SECONDS, limit: int = 200) -> list[dict[str, str]]:
     """WS3 Task 3.2 (2026-06-02): backstop reaper for `queued` dispatch_runs that
     no other reaper covers.
 
@@ -177,7 +176,7 @@ async def _reap_undeliverable_queued_runs(db, *, backstop_seconds: Optional[int]
     run whose target has NO live claimer is invisible to all of them. It piles up
     in the merged buffer until `_DISPATCH_BUFFER_CAP`, then NEW sends hard-reject
     with `buffer_full`. Only an agent-delete drains it. This reaper closes that
-    gap: a queued run older than `queued_run_backstop_seconds` whose target is NOT
+    gap: a queued run older than `QUEUED_RUN_BACKSTOP_SECONDS` whose target is NOT
     deliverable (no live claimer, same predicate as the Task 3.1 status gate /
     Task 3.3 fail-fast) is FAILED with an actionable error, mirrored back to the
     sender, and the target's status cache is invalidated.
@@ -187,9 +186,6 @@ async def _reap_undeliverable_queued_runs(db, *, backstop_seconds: Optional[int]
     also left alone (a cold `available` agent may still lazy-autostart on claim).
     """
     settings = await _load_settings(db)
-    if backstop_seconds is None:
-        backstop_seconds = int(settings.get("queued_run_backstop_seconds", DEFAULT_SETTINGS["queued_run_backstop_seconds"]) or 180)
-    backstop_seconds = max(30, int(backstop_seconds))
     cutoff_param = f"-{backstop_seconds} seconds"
     now = _now()
     await fail_lost_replacements(db, now)

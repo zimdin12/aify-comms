@@ -20,6 +20,7 @@ agent's delivered-reply and sidecar reads); those entries are gone from both lis
 (launch roots): one key in each heartbeat body, no SQL. It is `[]` where a beat reports no launchRoots, and
 C:/Docker with its `aify-env roots add` command and fix sentence for the advertisement, whose launchRoots `D:/work` do not
 contain the service's root.
+The environment's offline window became a fixed time, so no heartbeat list reads the settings.
 Every other entry and both response bodies are as recorded.
 
 THE INSTRUMENT is below the handler, not beside it: every `aiosqlite.Connection` statement, commit,
@@ -390,7 +391,6 @@ FIRST_BEAT_SQL = ['c1 SCRIPT PRAGMA busy_timeout=5000;PRAGMA synchronous=NORMAL;
  '"{\\"bridgeStartedAt\\": \\"<iso>\\", \\"bridgeBuild\\": \\"legacy-build\\", \\"terminal\\": true, '
  '\\"pty\\": true, \\"terminalRuntimes\\": [\\"claude-code\\"], \\"advertisedCwdRoots\\": [\\"C:/Docker\\"], '
  '\\"bridgeLastSeen\\": \\"<iso>\\"}", "<iso>", "<iso>"]',
- 'c1 SQL SELECT key, value FROM settings',
  'c1 COMMIT',
  'c1 SQL SELECT * FROM environments WHERE id = ? | ["windows:freeze-host:default"]',
  'WS environment_heartbeat {"environmentId": "windows:freeze-host:default", "bridgeId": "bridge-legacy"}',
@@ -443,7 +443,6 @@ REPEAT_BEAT_SQL = ['c1 SCRIPT PRAGMA busy_timeout=5000;PRAGMA synchronous=NORMAL
  '\\"bridgeBuild\\": \\"legacy-build\\", \\"terminal\\": true, \\"pty\\": true, \\"terminalRuntimes\\": '
  '[\\"claude-code\\"], \\"advertisedCwdRoots\\": [\\"C:/Docker\\"], \\"bridgeLastSeen\\": \\"<iso>\\"}", '
  '"<iso>", "windows:freeze-host:default"]',
- 'c1 SQL SELECT key, value FROM settings',
  'c1 COMMIT',
  'c1 SQL SELECT * FROM environments WHERE id = ? | ["windows:freeze-host:default"]',
  'WS environment_heartbeat {"environmentId": "windows:freeze-host:default", "bridgeId": "bridge-legacy"}',
@@ -496,7 +495,6 @@ RECOVERY_SQL = ['c1 SCRIPT PRAGMA busy_timeout=5000;PRAGMA synchronous=NORMAL;PR
  '\\"bridgeBuild\\": \\"legacy-build\\", \\"terminal\\": true, \\"pty\\": true, \\"terminalRuntimes\\": '
  '[\\"claude-code\\"], \\"advertisedCwdRoots\\": [\\"C:/Docker\\"], \\"bridgeLastSeen\\": \\"<iso>\\"}", '
  '"<iso>", "windows:freeze-host:default"]',
- 'c1 SQL SELECT key, value FROM settings',
  'c1 SQL SELECT DISTINCT agent_id FROM agent_sessions WHERE environment_id = ? | '
  '["windows:freeze-host:default"]',
  'c1 COMMIT',
@@ -563,7 +561,6 @@ HOST_TIER_SQL = ['c1 SCRIPT PRAGMA busy_timeout=5000;PRAGMA synchronous=NORMAL;P
  'c1 SQL INSERT INTO environment_controls ( id, environment_id, bridge_id, machine_id, action, status, '
  'requested_by, requested_at ) VALUES (?,?,?,?,?,?,?,?) | ["envctl-<uuid>", "windows:freeze-host:default", '
  '"bridge-legacy", "win32:freeze-host", "stop", "pending", "server:superseded-bridge", "<iso>"]',
- 'c1 SQL SELECT key, value FROM settings',
  'c1 COMMIT',
  'c1 SQL SELECT * FROM environments WHERE id = ? | ["windows:freeze-host:default"]',
  'WS environment_heartbeat {"environmentId": "windows:freeze-host:default", "bridgeId": "env-host-tier"}',
@@ -663,7 +660,6 @@ ADVERTISEMENT_SQL = ['c1 SCRIPT PRAGMA busy_timeout=5000;PRAGMA synchronous=NORM
  '\\"advertisedCwdRoots\\": [\\"C:/Docker\\"], \\"bridgeStartedAt\\": \\"<iso>\\", \\"bridgeLastSeen\\": '
  '\\"<iso>\\", \\"bridgeBuild\\": \\"legacy-build\\", \\"terminal\\": true, \\"pty\\": true, '
  '\\"terminalRuntimes\\": [\\"claude-code\\"]}", "<iso>", "windows:freeze-host:default"]',
- 'c1 SQL SELECT key, value FROM settings',
  'c1 COMMIT',
  'c1 SQL SELECT * FROM environments WHERE id = ? | ["windows:freeze-host:default"]',
  'WS environment_heartbeat {"environmentId": "windows:freeze-host:default", "bridgeId": ""}',

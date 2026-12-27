@@ -5,12 +5,6 @@ dependency table — taken with the CORRECTED scan that walks every name, not on
 slice 2 lost 372 tests to three constants a call-only scan could not see. `LIVE_SESSION_STATUSES` is
 one of those constants; it moved here with the functions that read it.
 
-MOVE PLUS ONE DECLARED SEAM, not a pure move. Both reconcilers read exactly one setting,
-`resident_lease_seconds`, and the caller now passes it as a required scalar from the settings its
-sweep pass already loads. Third use of the shape approved in slice 1a: pure derivation in the caller,
-required parameter in the callee, no optional default that could quietly mean something narrower than
-policy.
-
 `_agent_liveness` did NOT come with them (slice 3b, deferred): it drags `_agent_has_live_terminal`,
 `_has_live_channel_sidecar` and `_resident_bridge_is_fresh`, which `api_v2.py`'s own TODO calls "a
 separate, risky migration" because of their many callers. `_compute_session_display_status` calls it
@@ -27,6 +21,7 @@ from service.api_core.liveness import _agent_liveness
 from service.api_core.serialization import _json_loads_or
 from service.api_core.tuning import LIVE_SESSION_STATUSES
 from service.clock import now as _now
+from service.fixed_times import RESIDENT_LEASE_SECONDS
 from service.reconcilers.status_cache import invalidate_agent_live_state as _invalidate_agent_live_state
 
 
@@ -139,7 +134,7 @@ async def _compute_session_display_status(db, session_row, agent_row=None) -> st
     return "stopped"
 
 
-async def _reconcile_duplicate_resident_sessions(db, *, lease_seconds: int, limit: int = 500) -> int:
+async def _reconcile_duplicate_resident_sessions(db, *, limit: int = 500) -> int:
     """Reconcile (2026-06-03): a resident agent should have exactly ONE live
     resident session, but the resident session id is a hash of session_handle, so
     each relaunch with a new native handle minted a NEW resident_* row while older
@@ -155,14 +150,10 @@ async def _reconcile_duplicate_resident_sessions(db, *, lease_seconds: int, limi
     can keep a dead-but-newer row and retire a LIVE one. We therefore NEVER retire a
     non-survivor sibling whose owning bridge (owner_bridge_id) is still FRESH: a
     fresh, non-superseded bridge_instances row (last_seen within
-    resident_lease_seconds) proves that session is still live. The freshest session
+    the resident lease) proves that session is still live. The freshest session
     per agent is still the survivor, but among the rest we retire ONLY those whose
     owning bridge is stale/gone — a sibling with a fresh bridge is LEFT ALONE (a
     transient duplicate is safer than retiring a live session)."""
-    # SEAM NORMALIZATION, v0.5 slice 3a (declared). One key, `resident_lease_seconds`,
-    # now supplied by the caller from its pass settings — same key, same default, same
-    # use. `_load_settings` lives in the router and importing it back would be the cycle
-    # this release removes. Third use of the shape the reviewer approved in slice 1a.
     # Phase 3 item 4 (2026-06-03): use the ONE canonical LIVE_SESSION_STATUSES set
     # (module-level) instead of an inline tuple — lowercased for the IN(...) match.
     live_states = tuple(sorted(s.lower() for s in LIVE_SESSION_STATUSES))
@@ -195,7 +186,7 @@ async def _reconcile_duplicate_resident_sessions(db, *, lease_seconds: int, limi
                   AND datetime(last_seen) > datetime('now', ?)
                 LIMIT 1
                 """,
-                (bid, agent_id, f"-{int(lease_seconds)} seconds"),
+                (bid, agent_id, f"-{RESIDENT_LEASE_SECONDS} seconds"),
             )
             return (await cur.fetchone()) is not None
         except Exception:

@@ -29,7 +29,6 @@ from service.api_core.runtime import (
     _runtime_unlaunchable_reason,
 )
 from service.api_core.serialization import _json_loads_or
-from service.api_core.settings import _load_settings
 from service.clock import ISO_SECONDS
 from service.env_status import environment_effective_status as _environment_effective_status
 
@@ -58,13 +57,9 @@ async def _managed_environment_status(db, row) -> tuple[str, str, str]:
     if not environment_id:
         return "", "", ""
 
-    settings = await _load_settings(db)
     env_cursor = await db.execute("SELECT * FROM environments WHERE id = ?", (environment_id,))
     env = await env_cursor.fetchone()
-    env_status = _environment_effective_status(
-        env,
-        offline_seconds=settings.get("environment_offline_seconds", 90),
-    ) if env else "offline"
+    env_status = _environment_effective_status(env) if env else "offline"
     env_bridge = str((env["bridge_id"] if env else "") or "").strip()
     return environment_id, env_status, env_bridge
 
@@ -111,7 +106,7 @@ async def _has_pending_or_booting_spawn_request(db, agent_id: str) -> bool:
 
 
 async def _select_online_environment_for_runtime(
-    db, runtime: str, *, offline_seconds: int = 90, machine_id: Optional[str] = None
+    db, runtime: str, *, machine_id: Optional[str] = None
 ) -> Optional[dict[str, Any]]:
     """Pick the freshest ONLINE environment that advertises `runtime`, on `machine_id` when one is named.
 
@@ -126,7 +121,7 @@ async def _select_online_environment_for_runtime(
         return None
     cursor = await db.execute("SELECT * FROM environments ORDER BY last_seen DESC")
     for env_row in await cursor.fetchall():
-        environment = _environment_record_to_dict(env_row, offline_seconds=offline_seconds)
+        environment = _environment_record_to_dict(env_row)
         if str(environment.get("status") or "").lower() != "online":
             continue
         if machine_id is not None and environment.get("machineId") != machine_id:

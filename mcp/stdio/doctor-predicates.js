@@ -37,7 +37,7 @@ export const ENV_KNOWN_STATES = new Set(["online", "degraded", "offline", "forgo
 // exactly how a dead bridge got reported as live twice now (first the row-count check, then
 // `degraded` never ageing out because the staleness test was gated on status == "online"). A
 // verifier whose whole job is to fail loudly must not depend solely on the value under test — so
-// doctor ALSO ages the row itself. Generous vs `environment_offline_seconds` (90s default): this is
+// doctor ALSO ages the row itself. Generous vs the service's ENVIRONMENT_OFFLINE_SECONDS (90 s): this is
 // a backstop against a broken derivation, not a second opinion on normal jitter.
 export const ENV_STALE_AFTER_MS = 10 * 60 * 1000;
 

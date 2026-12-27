@@ -4,12 +4,6 @@ v0.5 slice 2, extracted from `service/routers/api_v2.py`. Unlike slice 1 this mo
 nothing here reaches the status-computation core; see `docs/V0.5_SLICE2.md` for the measured
 dependency table taken before the move.
 
-MOVE PLUS ONE DECLARED SEAM, not a pure move. `_fail_orphaned_running_spawn_requests` used to load
-settings itself for a single key (`environment_offline_seconds`); the caller now passes that scalar
-from the settings its sweep pass already loads. Same key, same default, same use — only the moment of
-the read changed, per-step to per-pass. Identical treatment to slice 1a, and approved as the shape to
-repeat.
-
 ORDER STILL MATTERS AND IS NOT ENCODED HERE. `_finalize_spawns_with_dead_terminals` must run BEFORE
 `_fail_running_spawns_superseded_by_current_session`: the superseded reaper only clears a dead spawn
 once a NEWER live session exists, which is what left a spawn `running` for 97 minutes on 2026-08-07,
@@ -32,6 +26,7 @@ logger = logging.getLogger(__name__)
 # The orphan grace is shared with `spawn_terminal_settlement.py`, which split off in v0.5.4;
 # `api_core/tuning.py` imports nothing, so a constant read by both cannot create a cycle there.
 from service.api_core.tuning import SPAWN_ORPHAN_GRACE_SECONDS
+from service.fixed_times import NO_PROGRESS_CEILING_SECONDS
 
 # _terminal_end_statuses_ordered moved to service/api_core/dead_terminal_spawn_query.py in
 # v0.5.4 - it travelled with the two queries that were its only callers.
@@ -115,7 +110,7 @@ async def _repair_spawn_requests_from_initial_dispatch_failures(db) -> int:
     return repaired
 
 
-async def _fail_orphaned_running_spawn_requests(db, *, offline_seconds: int, wall_ceiling_minutes: int = 30) -> int:
+async def _fail_orphaned_running_spawn_requests(db) -> int:
     """Fail spawn_requests stuck in 'claimed' or 'running' that nothing will ever settle.
 
     TWO SHAPES, and only one of them was covered until 2026-09-03.
@@ -146,7 +141,7 @@ async def _fail_orphaned_running_spawn_requests(db, *, offline_seconds: int, wal
     - Targets status IN ('claimed','starting','running') with empty finished_at.
     - A `starting` or `running` spawn whose `claimed_by_bridge_id` is a CURRENTLY-online
       environment bridge is left alone until it is older than the wall ceiling
-      (`wall_ceiling_minutes`, from `active_managed_run_wall_ceiling_minutes`, default 30),
+      (`NO_PROGRESS_CEILING_SECONDS`),
       so a worker slowly booting on a live bridge keeps its claim; past that it is
       abandoned, not slow (see the bounded carve-out below). A `claimed` row gets no such
       shelter.
@@ -157,21 +152,14 @@ async def _fail_orphaned_running_spawn_requests(db, *, offline_seconds: int, wal
       failing a 'running' orphan never blocks a future autostart — it frees state.
       A live worker (if one exists) keeps delivering via its own sidecar bridge.
     """
-    # SEAM NORMALIZATION, v0.5 slice 2 (declared, as in slice 1a). This used to call
-    # `_load_settings(db)` for ONE key, `environment_offline_seconds`. `_load_settings` lives in the
-    # router; importing it back here would be the cycle this release removes. The caller passes the
-    # scalar from the settings its sweep pass already loads — same key, same default, same use.
     environment_rows = await (await db.execute(
         "SELECT * FROM environments WHERE COALESCE(bridge_id, '') != ''"
     )).fetchall()
     # ONE OWNER FOR "WHICH BRIDGES ARE LIVE". This set was derived here and, from 2026-08-29, also by
     # `PATCH /agents/{id}/runtime-state` deciding who may re-own a managed agent. Two copies of the
     # same predicate agree until one is fixed.
-    live_bridge_ids = live_environment_bridge_ids(environment_rows, offline_seconds=offline_seconds)
+    live_bridge_ids = live_environment_bridge_ids(environment_rows)
 
-    # The same wall ceiling the managed-run reaper uses for the same shape of question -- "this has
-    # been in flight implausibly long" -- rather than a second number meaning the same thing.
-    wall_ceiling_seconds = max(1, int(wall_ceiling_minutes or 30)) * 60
     now_epoch = datetime.now(timezone.utc).timestamp()
     now = _now()
     cursor = await db.execute(
@@ -218,7 +206,7 @@ async def _fail_orphaned_running_spawn_requests(db, *, offline_seconds: int, wal
             # safe act the docstring already describes: it touches the row, never a process, and the
             # coldstart gate only inspects queued/claimed spawns, so a future autostart is never
             # blocked by this.
-            if not age_epoch or (now_epoch - age_epoch) < wall_ceiling_seconds:
+            if not age_epoch or (now_epoch - age_epoch) < NO_PROGRESS_CEILING_SECONDS:
                 continue
         if not age_epoch or (now_epoch - age_epoch) < SPAWN_ORPHAN_GRACE_SECONDS:
             continue  # too fresh, or age undeterminable → leave it (conservative)
@@ -252,7 +240,7 @@ async def _fail_orphaned_running_spawn_requests(db, *, offline_seconds: int, wal
                         if not (bid and bid in live_bridge_ids)
                         else (
                             f"Abandoned: claimed by a live bridge but never settled within "
-                            f"{wall_ceiling_seconds // 60} minutes; failed by reconcile."
+                            f"{NO_PROGRESS_CEILING_SECONDS // 60} minutes; failed by reconcile."
                         )
                     )
                 ),

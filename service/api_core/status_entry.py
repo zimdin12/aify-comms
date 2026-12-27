@@ -24,6 +24,7 @@ from service.api_core.records import _row_status_note
 from service.api_core.serialization import _iso_add_seconds, _json_loads_or
 from service.api_core.settings import _load_settings
 from service.clock import now as _now
+from service.fixed_times import AGENT_LIVENESS_SECONDS
 
 #: An operator stop changes only through an action that invalidates the entry, so it never expires on its own.
 NEVER = "9999-12-31T23:59:59Z"
@@ -51,6 +52,6 @@ async def status_entry(db, agent_row, *, settings: Optional[dict[str, Any]] = No
         "terminal_id": str((session["terminal_id"] if "terminal_id" in keys else "") or "").strip(),
         "active_run_id": str((active_run["id"] if active_run else "") or "").strip(),
         "active_run_status": str((active_run["status"] if active_run else "") or ""),
-        "refresh_after": _iso_add_seconds(now, int(settings.get("agent_liveness_seconds", 90) or 90)),
+        "refresh_after": _iso_add_seconds(now, AGENT_LIVENESS_SECONDS),
         "updated_at": now,
     }

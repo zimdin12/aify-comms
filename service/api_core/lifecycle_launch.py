@@ -91,7 +91,7 @@ async def _forget_conversation(db, agent):
 async def prepare_launch(db, environment, request_id, body, now):
     request, binding, agent = await _admitted(db, environment, request_id, body)
     settings = await _load_settings(db)
-    env = _environment_record_to_dict(environment, offline_seconds=settings.get('environment_offline_seconds', 90))
+    env = _environment_record_to_dict(environment)
     if env['status'] != 'online' or not _environment_supports_terminal(env, binding.runtime):
         raise HTTPException(409, 'environment cannot run this terminal runtime')
     old = await _row(db, 'lifecycle_launches', 'request_id', request_id)

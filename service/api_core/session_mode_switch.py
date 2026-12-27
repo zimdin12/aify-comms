@@ -255,8 +255,7 @@ async def resident_drives(db, row):
     try:
         if await live_resident_session(db, row["id"]):
             return True
-        lease = int((await _load_settings(db)).get("resident_lease_seconds", 150) or 150)
-        return await _resident_bridge_record_is_fresh(db, row, lease_seconds=lease)
+        return await _resident_bridge_record_is_fresh(db, row)
     except Exception:
         return PROBE_ERROR
 

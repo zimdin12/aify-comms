@@ -30,6 +30,7 @@ from service.api_core.terminal_status import TERMINAL_LIVE_FILTER_SQL
 from service.api_core.serialization import _json_loads_or
 from service.api_core.tuning import LIVE_SESSION_STATUSES
 from service.clock import iso_to_epoch as _iso_to_epoch
+from service.fixed_times import RESIDENT_LEASE_SECONDS
 
 
 CHANNEL_SIDECAR_STALE_SECONDS = 180
@@ -222,11 +223,10 @@ async def _bridge_is_superseded(db, bridge_id: str, agent_id: str) -> bool:
     return bool((row["superseded_by"] or "").strip())
 
 
-async def _resident_bridge_record_is_fresh(db, row, *, lease_seconds: int) -> bool:
+async def _resident_bridge_record_is_fresh(db, row) -> bool:
     """The resident's own MCP bridge, named by `runtime_state.bridgeInstanceId`, seen within the lease and not
     superseded. The channel-sidecar fallback is not here: `_resident_bridge_is_fresh` adds it, and B3's
     `resident_drives` has already read the sidecar once, tri-state, so it asks only this."""
-    lease = max(15, int(lease_seconds or 150))
     bridge_id = str(_json_loads_or(row["runtime_state"], {}).get("bridgeInstanceId") or "").strip()
     if not bridge_id:
         return False
@@ -237,13 +237,13 @@ async def _resident_bridge_record_is_fresh(db, row, *, lease_seconds: int) -> bo
     bridge = await cursor.fetchone()
     if bridge and not str((bridge["superseded_by"] if "superseded_by" in bridge.keys() else "") or "").strip():
         seen_s = _iso_to_epoch((bridge["last_seen"] or ""))
-        if seen_s and time.time() - seen_s <= lease:
+        if seen_s and time.time() - seen_s <= RESIDENT_LEASE_SECONDS:
             return True
     return False
 
 
-async def _resident_bridge_is_fresh(db, row, *, lease_seconds: int) -> bool:
-    if await _resident_bridge_record_is_fresh(db, row, lease_seconds=lease_seconds):
+async def _resident_bridge_is_fresh(db, row) -> bool:
+    if await _resident_bridge_record_is_fresh(db, row):
         return True
     # Fallback (operator-reported 2026-05-31, manager): an IDLE resident
     # claude's MCP bridge is NOT heartbeated — the turn-busy heartbeat only fires

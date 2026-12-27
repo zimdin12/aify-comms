@@ -40,7 +40,7 @@ from service.clock import now as _now
 class StopControlInDegradedEnvironmentTests(FastApiTestCase):
     DB_NAME = "aify-stop-degraded-env-test.db"
 
-    # Well past any plausible `environment_offline_seconds` (default 90, floor 30).
+    # Well past any plausible `ENVIRONMENT_OFFLINE_SECONDS` (90).
     STALE_LAST_SEEN = "2020-01-01T00:00:00Z"
 
     def _seed(self, terminal_id, *, env_id, control_bridge, terminal_status="stopping",
@@ -174,7 +174,7 @@ class StopControlInDegradedEnvironmentTests(FastApiTestCase):
         """Widening to `degraded` without ageing would strand stops forever on a dead bridge.
 
         `_environment_effective_status` ages BOTH `online` and `degraded` to `offline` once
-        `last_seen` passes `environment_offline_seconds`, and the request path uses that derivation.
+        `last_seen` passes `ENVIRONMENT_OFFLINE_SECONDS`, and the request path uses that derivation.
         Raw `status='online'` never ages, so pinning this also closes a PRE-EXISTING divergence: a
         silent online env kept its controls pending indefinitely while api_v2 called it offline."""
         for status in ("online", "degraded"):

@@ -18,18 +18,13 @@ already committed its own writes and returned.
 from __future__ import annotations
 
 from service.api_core.agent_sessions import _session_handle_live_owner
-from service.api_core.settings import _load_settings
 
 
 async def registration_handle_owner(db, agent_id: str, session_handle: str):
     """The live agent OTHER than `agent_id` holding `session_handle`, or None."""
     if not session_handle:
         return None
-    settings = await _load_settings(db)
-    return await _session_handle_live_owner(
-        db, session_handle, exclude_agent_id=agent_id,
-        lease_seconds=settings.get("resident_lease_seconds", 150),
-    )
+    return await _session_handle_live_owner(db, session_handle, exclude_agent_id=agent_id)
 
 
 async def park_registration_handle_collision(db, agent_id: str, session_handle: str, owner, now: str) -> dict:

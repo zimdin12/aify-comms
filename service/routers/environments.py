@@ -39,7 +39,6 @@ from service.api_core.records import _environment_record_to_dict
 from service.api_core.definition_freshness import definition_freshness
 from service.api_core.definition_guard import defined_among_sessions_on
 from service.api_core.serialization import _json_loads_or
-from service.api_core.settings import _load_settings
 from service.api_core.ws import _get_ws
 from service.clock import now as _now
 from service.db import get_db
@@ -59,7 +58,6 @@ router = domain_router()
 async def list_environments(request: Request):
     db = await get_db()
     try:
-        settings = await _load_settings(db)
         cursor = await db.execute("SELECT * FROM environments WHERE status != 'forgotten'")
         # WHETHER EACH HOST STILL PUSHES ITS DEFINITIONS (P0 C11): null for an environment no store pushes from.
         stores = {row["environment_id"]: row for row in await (await db.execute(
@@ -67,8 +65,7 @@ async def list_environments(request: Request):
         now = _now()
         environments = [
             _environment_record_to_dict(
-                row, offline_seconds=settings.get("environment_offline_seconds", 90),
-                definitions=definition_freshness(stores[row["id"]], now) if row["id"] in stores else None)
+                row, definitions=definition_freshness(stores[row["id"]], now) if row["id"] in stores else None)
             for row in await cursor.fetchall()
         ]
         status_rank = {"online": 0, "degraded": 1, "unknown": 2, "offline": 3, "disabled": 4}

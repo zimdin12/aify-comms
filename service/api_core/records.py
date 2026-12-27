@@ -61,8 +61,8 @@ def _roots_outside_launch(row, metadata: dict[str, Any]) -> list[dict[str, str]]
     return entries
 
 
-def _environment_record_to_dict(row, *, offline_seconds: int = 90, definitions: Optional[dict[str, Any]] = None) -> dict[str, Any]:
-    status = _environment_effective_status(row, offline_seconds=offline_seconds)
+def _environment_record_to_dict(row, *, definitions: Optional[dict[str, Any]] = None) -> dict[str, Any]:
+    status = _environment_effective_status(row)
     runtimes = _json_loads_or(row["runtimes"], [])
     metadata = _json_loads_or(row["metadata"], {})
     normalized_runtimes = []
@@ -109,10 +109,6 @@ def _environment_record_to_dict(row, *, offline_seconds: int = 90, definitions: 
         # boolean, because a caller must be able to tell "stopped" (start a claimer) from
         # "unreadable" (the row is corrupt) from "no stamp" (this service resolves that against
         # `bridge_instances`, so a listing genuinely cannot answer it).
-        # NOT `offline_seconds`: that is the operator's ageing window for the ADVERTISEMENT, and
-        # `/spawn` judges a claimer by `SPAWN_CLAIMER_FRESH_SECONDS`. Passing the caller's number
-        # here would let a raised setting make this field say claimable while the endpoint refuses --
-        # the drift this field exists to remove, reintroduced through the field itself.
         # IS THIS ENVIRONMENT RUNNING THE CODE ON ITS OWN DISK -- the question `bridge-current`
         # used to answer before v0.6.1 retired the tier that reported a build of this repo. The
         # advertiser sends two identities computed the same way and this compares them, so the

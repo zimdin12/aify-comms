@@ -347,7 +347,7 @@ export async function runDispatchPass({
           }
         }
         console.error(
-          `[aify] failed to report dispatch failure for ${run.id} after 3 retries; server reconciler will catch it within active_managed_run_stale_minutes:`,
+          `[aify] failed to report dispatch failure for ${run.id} after 3 retries; server reconciler will catch it within 5 minutes:`,
           lastErr?.message || lastErr,
         );
       },

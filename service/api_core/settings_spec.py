@@ -140,14 +140,6 @@ SETTINGS: tuple[Setting, ...] = (
             "An agent back after this long is sent what arrived while it was gone. 0 = off.",
             unit="h", min=0, max=720),
     # ── Agent liveness ──
-    Setting("agent_liveness_seconds", 90, "int", _L, "Re-check an agent's status after no heartbeat for",
-            "Offline is then decided by whether its worker or bridge is still live, not by this timer alone. "
-            "Bridges beat every 30 s, so 90 s is three missed beats.", unit="s", min=30, max=600),
-    Setting("environment_offline_seconds", 90, "int", _L, "Machine offline after no heartbeat for",
-            unit="s", min=30, max=3600),
-    Setting("resident_lease_seconds", 150, "int", _L, "Operator-started session counts as live for",
-            "How long a resident (terminal you started yourself) stays live after its last beat.",
-            unit="s", min=30, max=3600),
     Setting("auto_confirm_session_id", True, "bool", _L, "Adopt a new session id automatically",
             "When an agent's runtime reports a new conversation id that no other agent holds, "
             "adopt it instead of waiting for you to confirm."),
@@ -190,15 +182,6 @@ SETTINGS: tuple[Setting, ...] = (
     Setting("insert_messages_via_console", False, "bool", _X, "Type messages into the console (legacy)",
             "Delivers by typing into the agent's terminal instead of its message channel. Scrambles "
             "anything typed at the same time; for diagnosing a broken channel only."),
-    Setting("active_run_stale_minutes", 30, "int", _X, "Fail a run no bridge owns after",
-            unit="min", min=5, max=240),
-    Setting("active_managed_run_stale_minutes", 5, "int", _X, "Fail a claimed turn whose bridge vanished after",
-            unit="min", min=1, max=120),
-    Setting("active_managed_run_wall_ceiling_minutes", 30, "int", _X, "Fail a turn with no progress after",
-            "Applies even while the bridge is alive, for a controller that died silently.",
-            unit="min", min=5, max=1440),
-    Setting("queued_run_backstop_seconds", 180, "int", _X, "Fail a message no live agent can take or answer after",
-            unit="s", min=60, max=3600),
     Setting("dashboard_refresh_seconds", 15, "int", _X, "Dashboard poll while its live connection is down",
             unit="s", min=5, max=300),
     Setting("managed_via_wrapper", ["codex", "hermes"], "runtimes", _X, "Runtimes delivered through their console wrapper",
@@ -226,6 +209,10 @@ RETIRED = frozenset({
     # settings page was saved hold 90 / 1000 in the table. Retired, not reused, so that scheduling it
     # (2026-09-19) cannot start deleting under a value nobody chose knowingly.
     "rotation_enabled", "retention_days", "max_messages_per_agent",
+    # Fixed since 2026-12-27, in service/fixed_times.py.
+    "agent_liveness_seconds", "environment_offline_seconds", "resident_lease_seconds",
+    "active_run_stale_minutes", "active_managed_run_stale_minutes",
+    "active_managed_run_wall_ceiling_minutes", "queued_run_backstop_seconds",
 })
 
 

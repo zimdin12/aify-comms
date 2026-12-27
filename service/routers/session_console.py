@@ -42,7 +42,6 @@ from service.api_core.records import (
 from service.api_core.routing import domain_router
 from service.api_core.runtime import _normalize_runtime
 from service.api_core.serialization import _json_loads_or
-from service.api_core.settings import _load_settings
 from service.api_core.virtual_rpc import VIRTUAL_RPC_COMMAND_SET
 from service.api_core.workspace import _workspace_for_environment
 from service.api_core.ws import _get_ws
@@ -68,7 +67,6 @@ async def start_session_console(session_id: str, req: ConsoleStartRequest, reque
         env_row = await (await db.execute("SELECT * FROM environments WHERE id = ?", (session["environment_id"],))).fetchone()
         if not env_row:
             raise HTTPException(409, f'Environment "{session["environment_id"]}" is not available')
-        settings = await _load_settings(db)
 
         # Slice 3: reuse the existing live wrapper PTY for this agent
         # session when one is already attached. Avoids the symptom
@@ -144,10 +142,10 @@ async def start_session_console(session_id: str, req: ConsoleStartRequest, reque
         if runtime == "pi":
             return await _start_virtual_pi_console(
                 db, req, request, session, session_id,
-                settings, env_row, agent_row_for_virtual,
+                env_row, agent_row_for_virtual,
             )
 
-        environment = _environment_record_to_dict(env_row, offline_seconds=settings.get("environment_offline_seconds", 90))
+        environment = _environment_record_to_dict(env_row)
         if str(environment.get("status") or "").lower() != "online":
             raise HTTPException(409, f'Environment "{environment.get("id")}" is {environment.get("status") or "unknown"}')
         _refuse_console_without_terminal_capability(environment, session)

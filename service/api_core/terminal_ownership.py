@@ -33,6 +33,7 @@ from service.api_core.terminal_status import InferredEnd
 from service.clock import iso_to_epoch as _iso_to_epoch
 from service.clock import now as _now
 from service.env_status import environment_effective_status as _environment_effective_status
+from service.fixed_times import RESIDENT_LEASE_SECONDS
 
 
 # This check recognizes old recorded commands; it does not decide where to launch work.
@@ -122,18 +123,9 @@ async def _active_terminal_for_agent(db, agent_id: str, *, settings: Optional[di
             return None
 
     settings = settings or await _load_settings(db)
-    # FIX B3 (2026-06-03): raise the Console-owner staleness-release floor to align
-    # with resident_lease_seconds (~150s). The 90s environment_offline_seconds
-    # default reaped an idle-but-live managed console between turns — a codex
-    # worker that finished a turn and is waiting for the next dispatch can sit
-    # quiet for >90s, get its terminal released here, and then read `available`
-    # mid-work. Floor at resident_lease_seconds so an alive-but-quiet console
-    # survives the inter-turn gap.
-    stale_after = max(
-        30,
-        int(settings.get("environment_offline_seconds", 90) or 90),
-        int(settings.get("resident_lease_seconds", 150) or 150),
-    )
+    # The resident lease, not the shorter environment window: a codex worker waiting for its next dispatch can sit
+    # quiet for longer than that window, and lost its live console between turns (2026-06-03).
+    stale_after = RESIDENT_LEASE_SECONDS
     # Do NOT release on terminal output-age: a live-but-quiet managed worker emits
     # nothing for minutes between/within turns. Liveness is the owning env bridge being
     # online + still owning this terminal's bridge_id (checked below) — not how long

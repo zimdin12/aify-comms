@@ -490,10 +490,6 @@ class ApiV2RegressionTests(FastApiTestCase):
         self.assertFalse(settings.json()["managed_via_wrapper"])
         self.assertFalse(DEFAULT_SETTINGS["insert_messages_via_console"])
         self.assertTrue(settings.json()["insert_messages_via_console"])
-        self.assertEqual(settings.json()["environment_offline_seconds"], 90)
-        self.assertEqual(settings.json()["active_run_stale_minutes"], 30)
-        self.assertEqual(settings.json()["active_managed_run_stale_minutes"], 5)
-        self.assertEqual(settings.json()["resident_lease_seconds"], 150)
         self.assertEqual(settings.json()["worker_idle_close_minutes"], 0)
         self.assertEqual(settings.json()["dashboard_tertiary_color"], "")
 
@@ -509,10 +505,6 @@ class ApiV2RegressionTests(FastApiTestCase):
                 "managed_pty_eager_spawn": False,
                 "managed_via_wrapper": ["hermes"],
                 "insert_messages_via_console": True,
-                "environment_offline_seconds": 123,
-                "active_run_stale_minutes": 31,
-                "active_managed_run_stale_minutes": 6,
-                "resident_lease_seconds": 180,
             },
         )
         self.assertEqual(updated.status_code, 200, updated.text)
@@ -525,10 +517,6 @@ class ApiV2RegressionTests(FastApiTestCase):
         self.assertFalse(updated.json()["managed_pty_eager_spawn"])
         self.assertEqual(updated.json()["managed_via_wrapper"], ["hermes"])
         self.assertTrue(updated.json()["insert_messages_via_console"])
-        self.assertEqual(updated.json()["environment_offline_seconds"], 123)
-        self.assertEqual(updated.json()["active_run_stale_minutes"], 31)
-        self.assertEqual(updated.json()["active_managed_run_stale_minutes"], 6)
-        self.assertEqual(updated.json()["resident_lease_seconds"], 180)
 
     def test_settings_reject_a_malformed_managed_model(self):
         """The THIRD model ingress, and the one with the longest fuse.
@@ -2624,10 +2612,6 @@ class ApiV2RegressionTests(FastApiTestCase):
         # controller (no progress for longer than the wall-clock ceiling) must be
         # aged-out — the bridge-liveness reaper alone never catches it. A fresh
         # running run with the same live bridge must NOT be touched.
-        self.client.put("/api/v1/settings", json={
-            "active_managed_run_stale_minutes": 5,
-            "active_managed_run_wall_ceiling_minutes": 30,
-        })
         self._register("aged-hermes", runtime="hermes", sessionMode="managed")
         env_records.report(self, "aged-hermes")  # known idle: the reaper repairs only then, or offline (SW5 review R1)
         live_seen = _now()
@@ -5001,7 +4985,7 @@ class ApiV2RegressionTests(FastApiTestCase):
             db = await get_db()
             try:
                 await _repair_spawn_requests_from_initial_dispatch_failures(db)
-                await _fail_orphaned_running_spawn_requests(db, offline_seconds=90)
+                await _fail_orphaned_running_spawn_requests(db)
             finally:
                 await db.close()
 
@@ -9324,12 +9308,12 @@ class ApiV2RegressionTests(FastApiTestCase):
         finally:
             await db.close()
 
-    async def _async_resident_bridge_fresh(self, agent_id, lease_seconds=150):
+    async def _async_resident_bridge_fresh(self, agent_id):
         from service.db import get_db as _get_db
         db = await _get_db()
         try:
             row = await (await db.execute("SELECT * FROM agents WHERE id = ?", (agent_id,))).fetchone()
-            return await _resident_bridge_is_fresh(db, row, lease_seconds=lease_seconds)
+            return await _resident_bridge_is_fresh(db, row)
         finally:
             await db.close()
 
@@ -9755,7 +9739,6 @@ class ApiV2RegressionTests(FastApiTestCase):
         # safety net is only needed when the bridge crashed entirely.
         # The orphan-close failure MESSAGE is now status-aware under the proof engine
         # (names the target's state + the no-progress/wall-clock reason).
-        self.client.put("/api/v1/settings", json={"active_managed_run_stale_minutes": 5})
         self._register("orphan-hermes", runtime="hermes", sessionMode="managed")
         env_records.report(self, "orphan-hermes")  # known idle: the reaper repairs only then, or offline (SW5 review R1)
         # Seed: dispatch_run started 10 minutes ago, no claim_bridge_id,
@@ -9970,7 +9953,6 @@ class ApiV2RegressionTests(FastApiTestCase):
         # their terminal state. After the 2026-05-23 fix, "real bridge_id"
         # means "a bridge_instances row that's still heartbeating" — not
         # just any non-empty string.
-        self.client.put("/api/v1/settings", json={"active_managed_run_stale_minutes": 5})
         self._register("owned-hermes", runtime="hermes", sessionMode="managed")
         stale_at = (datetime.now(timezone.utc) - timedelta(minutes=10)).strftime("%Y-%m-%dT%H:%M:%SZ")
         live_seen = _now()
@@ -10021,7 +10003,6 @@ class ApiV2RegressionTests(FastApiTestCase):
         # treats "claim_bridge_id present BUT named bridge_instance is
         # stale" as orphaned — symmetric handling of "no owning bridge"
         # whether the column is empty or points at a dead bridge.
-        self.client.put("/api/v1/settings", json={"active_managed_run_stale_minutes": 5})
         self._register("stale-hermes", runtime="hermes", sessionMode="managed")
         env_records.report(self, "stale-hermes")  # known idle: the reaper repairs only then, or offline (SW5 review R1)
         stale_at = (datetime.now(timezone.utc) - timedelta(minutes=10)).strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -10069,11 +10050,6 @@ class ApiV2RegressionTests(FastApiTestCase):
         # (mid-turn) must NOT be reaped as no-progress, even when the run is aged
         # past the wall-clock ceiling. A long turn IS progress — the old reaper
         # falsely failed run_1780569850270 (busy 30 min) with "bridge crashed".
-        self.client.put("/api/v1/settings", json={
-            "active_managed_run_stale_minutes": 5,
-            "active_managed_run_wall_ceiling_minutes": 30,
-            "status_engine": "new",
-        })
         self._register("busy-target", runtime="hermes", sessionMode="resident")
         # Fresh resident bridge so the target is alive; in_turn=1 → engine `working`.
         # status-F2/WS-2 (2026-06-17): `working` now REQUIRES liveness, so the bridge
@@ -10130,10 +10106,6 @@ class ApiV2RegressionTests(FastApiTestCase):
         # Phase F1: under status_engine=new, a run whose TARGET is stale/offline
         # must fail with an HONEST reason naming the target's state — NOT the
         # generic catch-all "bridge crashed / no owning bridge".
-        self.client.put("/api/v1/settings", json={
-            "active_managed_run_stale_minutes": 5,
-            "status_engine": "new",
-        })
         self._register("dead-target", runtime="hermes", sessionMode="resident")
         # No fresh bridge → resident engine_status = stale/offline.
         aged_at = (datetime.now(timezone.utc) - timedelta(minutes=10)).strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -10180,7 +10152,6 @@ class ApiV2RegressionTests(FastApiTestCase):
         # after the bridge died. reply_reminder_skipped is metadata the
         # service emits ABOUT the run, not progress FROM the runtime —
         # the reaper now filters it out of the progress check.
-        self.client.put("/api/v1/settings", json={"active_managed_run_stale_minutes": 5})
         self._register("reminder-hermes", runtime="hermes", sessionMode="managed")
         env_records.report(self, "reminder-hermes")  # known idle: the reaper repairs only then, or offline (SW5 review R1)
         stale_at = (datetime.now(timezone.utc) - timedelta(minutes=10)).strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -11388,7 +11359,7 @@ class ApiV2RegressionTests(FastApiTestCase):
         async def _run():
             db = await get_db()
             try:
-                return await _reconcile_duplicate_resident_sessions(db, lease_seconds=150)
+                return await _reconcile_duplicate_resident_sessions(db)
             finally:
                 await db.close()
 
@@ -11643,7 +11614,7 @@ class ApiV2RegressionTests(FastApiTestCase):
         async def _run():
             db = await get_db()
             try:
-                return await _reconcile_dead_session_status(db, lease_seconds=150)
+                return await _reconcile_dead_session_status(db)
             finally:
                 await db.close()
         return asyncio.run(_run())

@@ -22,17 +22,17 @@ from __future__ import annotations
 
 from service.api_core.events import _append_dispatch_event
 from service.api_core.orphaned_runs_query import _select_orphaned_managed_runs
-from service.api_core.settings import _load_settings
 # The reaper reads the operational view's typed facts (0.9.8 switch); the legacy `engine_status` derivation stays in the
 # tree for the rollback and is no longer what judges an orphaned run.
 from service.api_core import operational_view, switched_view
 from service.clock import now as _now
+from service.fixed_times import MANAGED_RUN_STALE_SECONDS, NO_PROGRESS_CEILING_SECONDS
 from service.reconcilers.status_cache import invalidate_agent_live_state as _invalidate_agent_live_state
 
 
 async def _close_orphaned_managed_runs(db, *, limit: int = 200) -> list[dict[str, str]]:
     """Close managed/channel/resident dispatch_runs whose owning bridge
-    didn't report a terminal status within `active_managed_run_stale_minutes`.
+    didn't report a terminal status within `MANAGED_RUN_STALE_SECONDS`.
 
     Operator-reported case (2026-05-22): hermes-test's createHermesController
     spawn failed (provider missing) but the dispatch_run lingered in
@@ -54,18 +54,12 @@ async def _close_orphaned_managed_runs(db, *, limit: int = 200) -> list[dict[str
     run with empty bridge_id for 45+ min waiting for the 30-min
     generic stale reaper.
     """
-    settings = await _load_settings(db)
-    stale_minutes = int(settings.get("active_managed_run_stale_minutes", 5) or 5)
-    stale_seconds = max(60, stale_minutes * 60)
-    cutoff_param = f"-{stale_seconds} seconds"
+    cutoff_param = f"-{MANAGED_RUN_STALE_SECONDS} seconds"
     # Absolute wall-clock ceiling (FIX 5, 2026-06-01): applied regardless of
     # bridge liveness, so a run pinned `working` by a live bridge whose inner
-    # controller died is still aged out. Always >= stale_seconds so it never
-    # narrows the existing bridge-staleness reaper. Keyed on no-progress for the
+    # controller died is still aged out. Keyed on no-progress for the
     # ceiling window (same dispatch_events check) so progressing runs are safe.
-    ceiling_minutes = int(settings.get("active_managed_run_wall_ceiling_minutes", 30) or 30)
-    ceiling_seconds = max(stale_seconds, ceiling_minutes * 60)
-    ceiling_param = f"-{ceiling_seconds} seconds"
+    ceiling_param = f"-{NO_PROGRESS_CEILING_SECONDS} seconds"
     rows = await _select_orphaned_managed_runs(db, cutoff_param, ceiling_param, limit)
     closed: list[dict[str, str]] = []
     now = _now()
@@ -108,20 +102,20 @@ async def _close_orphaned_managed_runs(db, *, limit: int = 200) -> list[dict[str
                 elif not started_at:
                     honest_reason = (
                         f"target '{target_agent}' is idle (aify-env reports no open turn) but the run was claimed "
-                        f"without ever starting a turn for {stale_seconds}s (the claim succeeded "
+                        f"without ever starting a turn for {MANAGED_RUN_STALE_SECONDS}s (the claim succeeded "
                         f"but turn-start silently failed); run cannot be delivered."
                     )
                 else:
                     honest_reason = (
                         f"target '{target_agent}' is idle (aify-env reports no open turn) but the claimed "
-                        f"run made no progress for {stale_seconds}s and exceeded the "
-                        f"{ceiling_seconds}s wall-clock ceiling; run cannot be delivered."
+                        f"run made no progress for {MANAGED_RUN_STALE_SECONDS}s and exceeded the "
+                        f"{NO_PROGRESS_CEILING_SECONDS}s wall-clock ceiling; run cannot be delivered."
                     )
         reason = honest_reason or (
             f"Active run (dispatch_mode={dispatch_mode or '(default)'}, "
             f"execution_mode={execution_mode or '(default)'}) has no owning bridge "
-            f"and made no progress for {stale_seconds}s, or exceeded the "
-            f"{ceiling_seconds}s wall-clock ceiling with no progress — bridge "
+            f"and made no progress for {MANAGED_RUN_STALE_SECONDS}s, or exceeded the "
+            f"{NO_PROGRESS_CEILING_SECONDS}s wall-clock ceiling with no progress — bridge "
             f"crashed, the inner controller died without reporting, the failure "
             f"PATCH was dropped, or the wrapper PTY never claimed."
         )

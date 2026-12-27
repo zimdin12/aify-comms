@@ -76,7 +76,7 @@ async def fleet_analytics(db, selected_range: str) -> dict:
     shown = {"hour": series.hourly, "day": series.daily, "month": series.monthly}.get(selected_range, series.all_time)
     message_total = sum(int(bucket["count"]) for bucket in shown)
     live_agents, online_agents, working_agents = await _agent_tallies(db)
-    online_environments = await _online_environments(db, settings)
+    online_environments = await _online_environments(db)
 
     # ── Fleet operational analytics (2026-06-17 round: "real analytics") ──
     # Everything below is additive; all run-time math uses julianday() on the ISO TEXT
@@ -228,7 +228,7 @@ async def _agent_tallies(db) -> tuple[int, int, int]:
     return live_agents, online_agents, working_agents
 
 
-async def _online_environments(db, settings: dict) -> int:
+async def _online_environments(db) -> int:
     # N9 (bug-hunt 2026-07-31): this counted STORED status and the card it feeds claims
     # "bridges reachable right now". Nothing ages an environment — every `UPDATE environments`
     # writer is a registration, an explicit disable, or a `last_seen` bump — so a bridge that
@@ -237,13 +237,11 @@ async def _online_environments(db, settings: dict) -> int:
     # surviving in the surface the operator actually watches. Derive it like every other reader:
     # `_environment_effective_status` IS the liveness truth, and the three sibling cards in this
     # grid were already derived — this was the only raw one.
-    env_offline_seconds = max(30, int(settings.get("environment_offline_seconds", 90) or 90))
     env_rows_c = await db.execute("SELECT status, last_seen FROM environments")
     return sum(
         1
         for env_row in await env_rows_c.fetchall()
-        if _environment_effective_status(env_row, offline_seconds=env_offline_seconds)
-        in _ENVIRONMENT_HEARTBEAT_STATUSES
+        if _environment_effective_status(env_row) in _ENVIRONMENT_HEARTBEAT_STATUSES
     )
 
 

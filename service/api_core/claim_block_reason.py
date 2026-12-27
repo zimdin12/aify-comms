@@ -275,10 +275,7 @@ async def _bridge_claim_block_reason(
             env_cursor = await db.execute("SELECT * FROM environments WHERE id = ?", (environment_id,))
             env_row = await env_cursor.fetchone()
             current_environment_bridge = str((env_row["bridge_id"] if env_row else "") or "").strip()
-            env_status = _environment_effective_status(
-                env_row,
-                offline_seconds=settings.get("environment_offline_seconds", 90),
-            ) if env_row else "offline"
+            env_status = _environment_effective_status(env_row) if env_row else "offline"
             if (
                 current_environment_bridge
                 and current_environment_bridge != bridge_id
