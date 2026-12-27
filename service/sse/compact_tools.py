@@ -121,7 +121,7 @@ async def comms_compact(
     runtime: str | None = Field(default=None, description="handoff: default the source session's."),
     workspace: str | None = Field(default=None, description="handoff: default the source session's."),
     instructions: str | None = Field(default=None, description="handoff: a phase brief for the fresh session."),
-    recentMessages: int | None = Field(default=None, ge=0, description=f"handoff: messages it is told to read. Default {DEFAULT_RECENT_MESSAGES}."),
+    recentMessages: int | None = Field(default=None, ge=0, description=f"handoff: read last N (default {DEFAULT_RECENT_MESSAGES})."),
     priority: Priority | None = Field(default=None, description="handoff: priority of its brief."),
 ):
     """DESTRUCTIVE TO CONTEXT — the target continues from a summary: whatever it knew but never wrote down is gone. Use when a managed agent is degraded by a long noisy session, not as routine hygiene. Have it record open decisions somewhere durable FIRST."""
