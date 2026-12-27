@@ -10,6 +10,7 @@ import { test } from "node:test";
 import fs from "node:fs";
 import path from "node:path";
 import vm from "node:vm";
+import { continueCliDetails } from "./cli-resume.mjs";
 import { fileURLToPath } from "node:url";
 import { createTerminalInputHandler, createTerminalInputPoster } from "./terminal-input.mjs";
 import { setTimeout as delay } from "node:timers/promises";
@@ -119,9 +120,9 @@ test("Continue in CLI is wired from the drawer to the command builder", () => {
   //   cli-resume.test.mjs   : the handle can come from the SESSION when the agent row omits it;
   //                           no handle yields no command but an explanatory reason
   //   agent-drawer.test.mjs : the block renders unconditionally, and stays shell-neutral
-  const cliResume = read("cli-resume.mjs");
-  assert.match(cliResume, /agent\?\.sessionHandle \|\| session\?\.sessionHandle/,
-    "a session handle must not disappear just because the agent list omits it");
+  const session = { sessionHandle: "from-session" };
+  assert.equal(continueCliDetails({ id: "reader", runtime: "hermes" }, session).command,
+    "hermes-aify --aify-agent reader --resume from-session");
   const drawer = read("agent-drawer.mjs");
   assert.match(drawer, /continueCliDetails\(agent, session\)/,
     "the drawer must pass its linked session to the command builder, not just the agent row");

@@ -28,6 +28,7 @@ from __future__ import annotations
 
 import json
 
+from service.runtimes import adapter_for
 from service.api_core.agent_sessions import ENDED_AGENT_SESSION_STATUS_SQL
 from service.api_core.terminal_status import TERMINAL_ACTIVE_STATUS_SQL
 from service.api_core.dispatch_state import _get_dispatch_state_for_agent
@@ -37,6 +38,15 @@ from service.api_core.settings import _load_settings
 from service.api_core.status_refresh import _compute_agent_status
 from service.api_core.ws import _get_ws
 from service.api_core.session_capabilities import _session_capabilities_replacing_handle
+
+
+def resident_pin_requires_transcript(runtime: str, mode: str) -> bool:
+    if mode != "resident":
+        return False
+    try:
+        return adapter_for(runtime).resident_pin_requires_transcript
+    except ValueError:
+        return False  # Generic registrations have no native adapter.
 
 
 async def _detect_fresh_start_terminal(

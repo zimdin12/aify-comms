@@ -44,6 +44,7 @@ from service.api_core.session_handle_change import (
     _mirror_handle_onto_live_session,
     _park_pending_session_handle_change,
     _refuse_colliding_session_handle,
+    resident_pin_requires_transcript,
 )
 from service.api_core.settings import DEFAULT_SETTINGS, _load_settings
 from service.api_core.status_refresh import _compute_agent_status
@@ -107,7 +108,7 @@ async def update_agent_session_handle(agent_id: str, req: AgentSessionHandleUpda
         resident_bridge = None
         if requested_by == "bridge-heartbeat":
             bridge = str(req.bridgeId or "").strip()
-            if runtime == "claude-code" and session_mode == "resident":
+            if resident_pin_requires_transcript(runtime, session_mode):
                 # A channel sidecar may also be registered. Only the owner reports the conversation.
                 resident_bridge = _json_loads_or(row["runtime_state"], {}).get("bridgeInstanceId") or ""
             if ((resident_bridge is not None and resident_bridge != bridge)
