@@ -16,6 +16,7 @@ built separately and differently until 0.7.5.
 from __future__ import annotations
 
 from fastapi import HTTPException, Query, Request
+from pydantic import BaseModel, Field
 
 from service.api_core import deferred_compaction
 from service.api_core.agent_terminal_ops import _resolve_live_console_terminal
@@ -45,6 +46,24 @@ from service.db import get_db
 from service.models import AgentNativeCompactRequest
 
 router = domain_router()
+
+
+class ReconnectRequest(BaseModel):
+    terminalId: str = Field(min_length=1)
+    lifetime: str = Field(min_length=1)
+    requestId: str = Field(min_length=1, max_length=64)
+
+
+@router.post("/agents/{agent_id}/mcp/reconnect")
+async def reconnect_tools(agent_id: str, req: ReconnectRequest):
+    """The HTTP channel reports one recovery. Only the current guarded console is eligible."""
+    from service.api_core.mcp_recovery import request_reconnect
+
+    db = await get_db()
+    try:
+        return await request_reconnect(db, agent_id, req.terminalId, req.lifetime, req.requestId)
+    finally:
+        await db.close()
 
 
 @router.post("/agents/{agent_id}/compact/native")
@@ -80,6 +99,9 @@ async def post_agent_native_compact(agent_id: str, req: AgentNativeCompactReques
         if not decision.allowed:
             refusals.count(Path.NATIVE_COMPACT, decision.refused, agent_id)
             return {"ok": False, "refused": decision.refused, "status": status, "message": decision.message}
+        if not db.in_transaction:
+            await db.execute("BEGIN IMMEDIATE")
+        await deferred_compaction.active_for_compaction(db, agent_id, terminal)
         control_id = await queue_console_input(
             db, terminal, caller=caller, body=decision.command + "\r", purpose="native-compact",
         )

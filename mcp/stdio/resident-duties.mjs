@@ -48,7 +48,9 @@ export class ResidentDuties {
     call = httpCall,
     // A refused registration retries on its own timer; none may start once this process has decided to leave,
     // and each one that started is waited for like the first.
+    onUnavailable,
     register = makeAutoRegister({
+      onUnavailable,
       ensureDispatchLoop: () => {}, active: () => this.ended === null, onAttempt: (attempt) => this.track(attempt),
     }),
     removeBindings = removeBindingsWrittenHere,

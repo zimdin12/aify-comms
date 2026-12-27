@@ -17,19 +17,33 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { ResidentDuties, holdsResidentDuties } from "../resident-duties.mjs";
+import { ChannelRecovery } from "../channel-recovery.mjs";
 import { sealedChildEnv } from "./_child-env.mjs";
 
 const CHANNEL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "claude-channel.js");
 const AGENT = "residency-witness";
 
-async function service(bindingPath) {
+async function service(bindingPath, outage) {
   const requests = [];
   const server = http.createServer((req, res) => {
     let body = "";
     req.on("data", (c) => { body += c; });
     req.on("end", () => {
       requests.push({ method: req.method, url: req.url, body: body ? JSON.parse(body) : {}, bound: fs.existsSync(bindingPath) });
-      const answer = req.url === "/api/v1/dispatch/controls/claim" ? { controls: [] }
+      // Both loopback spellings reach this listener. Keep them down until the channel probes MCP.
+      if (outage && req.url === outage && !requests.some((r) => r.url === "/mcp/http") &&
+          (outage !== "/api/v1/agents" || requests.filter((r) => r.url === outage).length <= 6)) {
+        req.socket.destroy();
+        return;
+      }
+      if (outage === "/api/v1/dispatch/claim" && req.url === "/mcp/http" &&
+          requests.filter(r => r.url === "/mcp/http").length === 1) {
+        req.socket.destroy();
+        return;
+      }
+      const answer = req.url === "/mcp/http" ? { jsonrpc: "2.0", id: 1, result: { tools: [{ name: "comms_send" }] } }
+        : req.url.endsWith("/mcp/reconnect") ? { ok: true }
+        : req.url === "/api/v1/dispatch/controls/claim" ? { controls: [] }
         : req.url === "/api/v1/agents" ? { ok: true, agentId: AGENT } : {};
       res.writeHead(200, { "content-type": "application/json" });
       res.end(JSON.stringify(answer));
@@ -52,28 +66,32 @@ async function until(condition, timeoutMs = 20_000) {
 }
 
 /** One channel launch: started, given time to register, then closed the way Claude closes it. */
-async function launch(commsMcp) {
+async function launch(commsMcp, outage, managed = false) {
   const w = world();
-  const svc = await service(w.binding());
+  const svc = await service(w.binding(), outage);
   // On a launch that still runs server.js, server.js registered and wrote this binding; the channel only reads it.
   if (!commsMcp) fs.writeFileSync(w.binding(), JSON.stringify({ agentId: AGENT, pid: process.pid }));
   const child = spawn(process.execPath, [CHANNEL], {
     env: sealedChildEnv({
-      TEMP: w.temp, TMP: w.temp, XDG_STATE_HOME: w.state, HOME: w.home, USERPROFILE: w.home,
+      CLAUDE_PID: undefined, CLAUDE_CODE_SESSION_ID: undefined, TEMP: w.temp, TMP: w.temp, XDG_STATE_HOME: w.state, HOME: w.home, USERPROFILE: w.home,
       AIFY_SERVER_URL: svc.url, CLAUDE_MCP_SERVER_URL: svc.url, AIFY_CLAIM_WAIT_MS: "0", AIFY_COMMS_CHANNEL_POLL_MS: "100",
-      AIFY_AGENT_ID: AGENT, AIFY_RUNTIME: "claude-code", AIFY_SESSION_MODE: "resident", AIFY_COMMS_MCP: commsMcp,
+      AIFY_AGENT_ID: AGENT, AIFY_RUNTIME: "claude-code", AIFY_SESSION_MODE: managed ? "managed" : "resident", AIFY_COMMS_MCP: commsMcp,
+      ...(managed ? { AIFY_TERMINAL_ID: "term-1", AIFY_LIFETIME: "life-1", AIFY_MANAGED_VIA_WRAPPER: "1" } : {}),
       // claude-aify exports the route it chose; a channel started with none is inert (channel-producer.mjs).
       AIFY_CHANNEL_ROUTE: "dev",
     }),
     cwd: w.dir,
-    stdio: ["pipe", "ignore", "pipe"],
+    stdio: ["pipe", "pipe", "pipe"], windowsHide: true,
   });
+  let stdout = "";
+  child.stdout.on("data", (c) => { stdout += c; });
   let stderr = "";
   child.stderr.on("data", (c) => { stderr += c; });
   const exited = new Promise((resolve) => child.on("exit", (code) => resolve(code)));
   const registered = () => svc.requests.some((r) => r.url === "/api/v1/agents" && r.method === "POST");
   // A residency launch is ready once it registered and bound; the control, once the channel has beaten.
-  await until(() => (commsMcp ? registered() && fs.existsSync(w.binding()) : svc.requests.length > 0));
+  if (outage) await until(() => svc.requests.filter((r) => r.url === "/api/v1/dispatch/claim").length >= 5, 8000);
+  else await until(() => (commsMcp ? registered() && fs.existsSync(w.binding()) : svc.requests.length > 0));
   const boundWhileRunning = fs.existsSync(w.binding());
   const bindingWhileRunning = boundWhileRunning ? JSON.parse(fs.readFileSync(w.binding(), "utf8")) : null;
   child.stdin.end();
@@ -81,7 +99,7 @@ async function launch(commsMcp) {
   const code = await exited;
   clearTimeout(kill);
   await svc.close();
-  const result = { requests: svc.requests, code, stderr, boundWhileRunning, bindingWhileRunning, boundAfter: fs.existsSync(w.binding()) };
+  const result = { requests: svc.requests, code, stderr, stdout, boundWhileRunning, bindingWhileRunning, boundAfter: fs.existsSync(w.binding()) };
   fs.rmSync(w.dir, { recursive: true, force: true });
   return result;
 }
@@ -174,4 +192,98 @@ test("leaving is bounded: a service that never answers holds the exit for the bo
   clearTimeout(hold);
   assert.ok(Date.now() - started < 2000, "end() waited past its bound");
   assert.deepEqual(removed, ["dropped"], "the bindings must be removed once");
+});
+
+for (const outage of ["/api/v1/agents", "/api/v1/dispatch/claim"]) {
+  test(`HTTP managed channel recovers once after losing ${outage}`, async () => {
+    const { requests, boundWhileRunning } = await launch("http", outage, true);
+    assert.ok(boundWhileRunning, "registration did not recover");
+    const check = requests.findLastIndex((r) => r.url === "/mcp/http" && r.body.method === "tools/list");
+    assert.ok(check >= 0, "the channel never established that MCP was back");
+    const asks = requests.filter((r) => r.url === `/api/v1/agents/${AGENT}/mcp/reconnect`);
+    assert.equal(asks.length, 1);
+    assert.ok(requests.indexOf(asks[0]) > check);
+    assert.equal(asks[0].body.terminalId, "term-1");
+    assert.equal(asks[0].body.lifetime, "life-1");
+    assert.ok(asks[0].body.requestId);
+  });
+}
+
+test("a resident gets the command once and never gets typed into", async () => {
+  const { requests, stdout } = await launch("http", "/api/v1/dispatch/claim");
+  assert.equal(requests.filter((r) => r.url.endsWith("/mcp/reconnect")).length, 0);
+  assert.equal(stdout.split("/mcp reconnect all").length - 1, 1);
+});
+
+
+test("only transport loss arms recovery; a REST response without MCP tools is not recovery", async (t) => {
+  const agentId = "local-worker";
+  const attempts = [];
+  let ready = false, checks = 0;
+  t.mock.method(globalThis, "fetch", async (url, options) => {
+    assert.equal(options.redirect, "manual");
+    if (url.endsWith("/mcp/http")) {
+      checks++;
+      return Response.json({ jsonrpc: "2.0", id: 1, result: { tools: ready ? [{ name: "comms_send" }] : [] } });
+    }
+    attempts.push(JSON.parse(options.body));
+    if (attempts.length === 1) throw new Error("lost receipt");
+    return Response.json({ ok: true });
+  });
+  const recovery = new ChannelRecovery({ url: "http://127.0.0.1:1", keyFor: () => "", agentId,
+    terminalId: "terminal", lifetime: "life", managed: true, timeoutMs: 1000 });
+  const tick = () => recovery.tick(agentId, { ended: null });
+  recovery.lost({ status: 409, message: "network" }, true);
+  await tick();
+  assert.equal(checks, 0);
+  recovery.lost(new TypeError("fetch failed"));
+  await tick();
+  assert.equal(checks, 1);
+  assert.equal(attempts.length, 0);
+  ready = true;
+  await tick();
+  await tick();
+  await tick();
+  assert.equal(attempts.length, 2);
+  assert.deepEqual(attempts[0], attempts[1]);
+});
+
+function probe(t, managed, replies) {
+  const events = [];
+  t.mock.method(globalThis, "fetch", async url => {
+    events.push(url.endsWith("/mcp/http") ? "probe" : "ask");
+    const next = replies.shift();
+    if (typeof next === "number") return new Response(null, { status: next });
+    return Response.json(next);
+  });
+  const recovery = new ChannelRecovery({ url: "http://127.0.0.1:1", keyFor: () => "", agentId: AGENT,
+    terminalId: "terminal", lifetime: "life", managed, notify: () => events.push("hint"), timeoutMs: 1000 });
+  recovery.lost(new DOMException("slow poll", "TimeoutError"));
+  return async () => {
+    for (let i = 0; i < 5; i++) await recovery.tick(AGENT, { ended: null });
+    return events;
+  };
+}
+
+const available = { result: { tools: [{ name: "comms_send" }] } };
+for (const managed of [false, true]) {
+  test(`one lost poll with healthy tools stays silent, managed=${managed}`, async t => {
+    const run = probe(t, managed, [available, { ok: true }]);
+    assert.deepEqual(await run(), ["probe"]);
+  });
+}
+
+test("a refused tools probe stops recovery", async t => {
+  const run = probe(t, true, [401, available, { ok: true }]);
+  assert.deepEqual(await run(), ["probe"]);
+});
+
+test("a service without the reconnect route is not asked again", async t => {
+  const run = probe(t, true, [503, available, 404]);
+  assert.deepEqual(await run(), ["probe", "probe", "ask"]);
+});
+
+test("a busy queue retries admission without fetching the catalog again", async t => {
+  const run = probe(t, true, [503, available, { retry: true }, { ok: true }]);
+  assert.deepEqual(await run(), ["probe", "probe", "ask", "ask"]);
 });

@@ -50,6 +50,7 @@ BODIES: dict[str, dict] = {
     "/api/v1/agents/{agent_id}/heartbeat": {"status": "online"},
     "/api/v1/agents/{agent_id}/lifecycle-requests": {"requestId": "r1", "action": "stop", "requestedBy": "dashboard",
                                                      "expectedLifetime": None},
+    "/api/v1/agents/{agent_id}/mcp/reconnect": {"requestId": "r1", "terminalId": "t1", "lifetime": "life"},
     "/api/v1/agents/{agent_id}/ready": {"ready": True},
     "/api/v1/agents/{agent_id}/rename": {"newAgentId": "lc-renamed"},
     "/api/v1/agents/{agent_id}/resident-lost": {"reason": "gone"},
@@ -78,6 +79,7 @@ IDEMPOTENT_DELETE = "/api/v1/agents/{agent_id}"
 TOMBSTONE_410 = [
     ("PATCH", "/api/v1/agents/{agent_id}/ready"),
     ("POST", "/api/v1/agents/{agent_id}/heartbeat"),
+    ("POST", "/api/v1/agents/{agent_id}/mcp/reconnect"),
     ("POST", "/api/v1/agents/{agent_id}/claimer-lease"),
     ("PATCH", "/api/v1/agents/{agent_id}/session-handle"),
     ("PATCH", "/api/v1/agents/{agent_id}/session-mode"),

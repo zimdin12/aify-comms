@@ -59,6 +59,7 @@ from service.api_core.message_view import SERVICE_SENDER
 from service.api_core.status_refresh import _compute_agent_status
 from service.clock import now as _now
 
+RECONNECT = "/mcp reconnect all"
 DEFERRED, QUEUED, DROPPED = "deferred", "queued", "dropped"
 #: Settled without a state change: the agent was removed, or an immediate compaction made this one redundant.
 REMOVED = "removed"
@@ -81,6 +82,13 @@ def _request_dict(row, control_status: str = "") -> dict:
     }
 
 
+async def active_for_compaction(db, agent_id, terminal):
+    active = await (await db.execute(_ACTIVE_COMPACTION, (agent_id,))).fetchone()
+    if active and active["command"] == RECONNECT and active["terminal_id"] == terminal["id"]:
+        raise HTTPException(409, "A guarded MCP reconnect is pending. Retry compaction after it finishes.")
+    return active
+
+
 async def admit_compaction(db, *, agent_id: str, terminal, command: str) -> tuple[str, bool, str]:
     """Admit the request for `terminal` in one write transaction: (request id, created, ""), or ("", False, refusal)
     with nothing recorded. Refused when `terminal` is no longer the agent's live console (a delayed ask from a replaced
@@ -98,7 +106,7 @@ async def admit_compaction(db, *, agent_id: str, terminal, command: str) -> tupl
         if refusal:
             await db.rollback()
             return "", False, refusal
-        active = await (await db.execute(_ACTIVE_COMPACTION, (agent_id,))).fetchone()
+        active = await active_for_compaction(db, agent_id, terminal)
         if active and (active["terminal_id"], active["session_id"]) == target:
             await db.commit()
             return active["id"], False, ""
@@ -124,8 +132,8 @@ async def read(db, request_id: str):
 async def latest(db, agent_id: str):
     """The agent's newest request with its control's status, or None. A read: it settles nothing."""
     row = await (await db.execute(
-        "SELECT * FROM native_compact_requests WHERE agent_id = ? ORDER BY requested_at DESC, rowid DESC LIMIT 1",
-        (agent_id,))).fetchone()
+        "SELECT * FROM native_compact_requests WHERE agent_id = ? AND command != ? "
+        "ORDER BY requested_at DESC, rowid DESC LIMIT 1", (agent_id, RECONNECT))).fetchone()
     return await _with_control(db, row) if row else None
 
 
@@ -141,9 +149,11 @@ async def settle(db, agent_id: str):
             return None
         outcome, reason, message, decision, terminal = await _judge(db, request)
         if outcome == QUEUE:
+            reconnect = request["command"] == RECONNECT
+            command = RECONNECT if reconnect else decision.command
             control_id = await queue_guarded_input(
-                db, terminal, caller=agent_id, text=decision.command + "\r", lifetime=request["lifetime"],
-                purpose="native-compact-deferred")
+                db, terminal, caller=agent_id, text=command + "\r", lifetime=request["lifetime"],
+                purpose="mcp-reconnect" if reconnect else "native-compact-deferred")
             await db.execute(
                 "UPDATE native_compact_requests SET state = ?, settled_at = ?, control_id = ?, refused_edge = NULL"
                 " WHERE id = ? AND state = ?", (QUEUED, _now(), control_id, request["id"], DEFERRED))
@@ -330,6 +340,8 @@ async def _judge(db, request):
     agent_row = await (await db.execute("SELECT * FROM agents WHERE id = ?", (agent_id,))).fetchone()
     if not agent_row:
         return DROP, REMOVED, "the agent was removed before it went idle", None, None
+    if request["command"] == RECONNECT and str(agent_row["runtime"] or "").strip().lower() != "claude-code":
+        return DROP, REPLACED, "the runtime changed", None, None
     terminal = await _resolve_live_console_terminal(db, agent_id)
     status = str(await _compute_agent_status(agent_row, db) or "")
     live_terminal = str(terminal["id"] or "") if terminal else ""
@@ -402,6 +414,8 @@ async def _notify(db, request, outcome: str) -> None:
     """Stored in the agent's inbox and never dispatched: the session that asked may be gone, and its successor did not
     ask, so nothing is woken."""
     ts = int(time.time() * 1000)
+    if request["command"] == RECONNECT:
+        return  # Automatic recovery is not a request from the agent to compact itself.
     body = f"Your request at {request['requested_at']} to compact this session ({request['command']}): {outcome}"
     await db.execute(
         "INSERT INTO messages (id, from_agent, to_agent, source, type, subject, body, priority, dispatch_requested,"
