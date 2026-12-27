@@ -62,6 +62,9 @@ A host uses the URL given to `install.sh --client`, which is baked into the laun
   by the service's Host guard. Docker Engine clients need a `host.docker.internal:host-gateway`
   mapping; Host admission does not create DNS or remove the API-key requirement. Other network
   aliases still need an explicit `TRUSTED_HOSTS` entry.
+  With `SERVICE_BIND=127.0.0.1` a container on Docker Engine is refused. Bind the address that
+  `docker network inspect bridge -f '{{(index .IPAM.Config 0).Gateway}}'` prints instead. Programs
+  on the host then use that address too, not `localhost`.
 - Another machine: the LAN or VPN address, for example `http://10.0.0.20:8800`.
 
 If a host does not appear on the Environments page, check it can reach the service:
