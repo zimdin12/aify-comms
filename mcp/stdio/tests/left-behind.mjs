@@ -9,6 +9,8 @@
 // an ancestor named the root.
 
 import { spawnSync } from "node:child_process";
+import { existsSync, readdirSync, rmSync } from "node:fs";
+import { basename } from "node:path";
 
 import { parseProcLines } from "../proc-probes.js";
 import { terminateProcessTree } from "../runtimes.js";
@@ -100,4 +102,12 @@ export function sweepLeftBehind(rootName, { list = listWithBirth, killTree = kil
     for (const p of found) log(`  - ${p.pid} ${String(p.commandLine).slice(0, 160)}`);
   }
   return found;
+}
+
+/** Remove a folder; the names of what could not be removed, [] when it is gone. Windows keeps what a process has open. */
+export function removeOrName(folder, { remove = rmSync } = {}) {
+  try { remove(folder, { recursive: true, force: true, maxRetries: 8, retryDelay: 100 }); } catch { /* named below */ }
+  if (!existsSync(folder)) return [];
+  const left = readdirSync(folder).sort();
+  return left.length > 0 ? left : [basename(folder)];
 }
