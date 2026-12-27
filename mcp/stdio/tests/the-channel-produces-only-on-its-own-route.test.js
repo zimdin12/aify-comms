@@ -88,6 +88,10 @@ function start(entry, w, url, route, terminalId, extraEnv = {}) {
   });
   const exited = new Promise((resolve) => child.on("exit", (code) => resolve(code)));
   const send = (m) => child.stdin.write(`${JSON.stringify(m)}\n`);
+  // Modern discovery on stdio disables Claude channel delivery. The channel must decline it.
+  send({ jsonrpc: "2.0", id: 9, method: "server/discover", params: { _meta: {
+    "io.modelcontextprotocol/protocolVersion": "2026-07-28", "io.modelcontextprotocol/clientCapabilities": {},
+  } } });
   send({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "witness", version: "0" } } });
   send({ jsonrpc: "2.0", method: "notifications/initialized" });
   return {
@@ -137,8 +141,11 @@ for (const [name, entry, route, produces] of [
       await until(() => server.initialize());
       if (produces) await until(() => svc.requests.some((r) => r.method === "PATCH"));
       else await settle(QUIET_MS);
+      const discovery = server.messages.find(m => m.id === 9);
+      assert.equal(discovery?.error?.code, -32601, "the channel must not negotiate modern discovery");
       const init = server.initialize();
       assert.ok(init, `no initialize answer; stderr: ${server.child.stderr.read() ?? ""}`);
+      assert.equal(init.protocolVersion, "2025-06-18");
       if (produces) {
         const beat = svc.requests.find((r) => r.url === `/api/v1/agents/${AGENT}/heartbeat` && r.body.liveness === true);
         assert.ok(beat, "the producer's liveness beat never arrived");

@@ -125,21 +125,27 @@ def service():
 
 @pytest.fixture
 def transport():
-    """Loaded per case: FastMCP's session manager runs once per instance, and the service runs it once."""
+    """Loaded per case: the SDK session manager runs once per instance, and the service runs it once."""
     spec = importlib.util.spec_from_file_location("sse_server_tool_replies", SSE_SERVER)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
 
 
-async def _call(transport, tool, args):
+async def _call(transport, tool, args, *, modern=False):
     app = FastAPI()
+    params = {"name": tool, "arguments": args}
+    headers = {"accept": "application/json, text/event-stream", "x-aify-agent-id": CALLER}
+    if modern:
+        params["_meta"] = {"io.modelcontextprotocol/protocolVersion": "2026-07-28",
+                           "io.modelcontextprotocol/clientCapabilities": {}}
+        headers.update({"mcp-protocol-version": "2026-07-28", "mcp-method": "tools/call", "mcp-name": tool})
     async with transport.setup_mcp_server(app):
         async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://127.0.0.1:8800") as client:
             response = await client.post(
                 "/mcp/http",
-                json={"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": tool, "arguments": args}},
-                headers={"accept": "application/json, text/event-stream", "x-aify-agent-id": CALLER},
+                json={"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": params},
+                headers=headers,
             )
     assert response.status_code == 200, response.text
     return json.loads(response.text)["result"]
@@ -171,8 +177,8 @@ def test_the_public_schemas_promise_what_the_js_promises(transport):
             continue
         dropped = caller_args.get(tool.name, set())
         expected = js[tool.name]
-        enums = {name: sorted(set(_enum_values(schema))) for name, schema in (tool.inputSchema.get("properties") or {}).items()}
-        actual = {"required": sorted(tool.inputSchema.get("required") or []), "enums": {k: v for k, v in enums.items() if v}}
+        enums = {name: sorted(set(_enum_values(schema))) for name, schema in (tool.input_schema.get("properties") or {}).items()}
+        actual = {"required": sorted(tool.input_schema.get("required") or []), "enums": {k: v for k, v in enums.items() if v}}
         assert actual == {"required": sorted(set(expected["required"]) - dropped),
                           "enums": {k: v for k, v in expected["enums"].items() if k not in dropped}}, tool.name
         compared.append(tool.name)
@@ -184,7 +190,8 @@ def test_there_are_cases_to_replay():
 
 
 @pytest.mark.parametrize("case", load_cases())
-def test_the_python_tool_matches_the_js(case, service, transport):
+@pytest.mark.parametrize("modern", [False, True], ids=["legacy", "discovery"])
+def test_the_python_tool_matches_the_js(case, service, transport, modern):
     if case["tool"] not in transport.mcp_server._tool_manager._tools:
         pytest.skip(f"{case['tool']} is not served by the Python copy yet")
     # `callerArgs` name the JS arguments that carried the caller; the service reads the caller from the header.
@@ -192,7 +199,7 @@ def test_the_python_tool_matches_the_js(case, service, transport):
     for name in case.get("callerArgs") or []:
         assert args.pop(name) == CALLER, f"{name} must be the caller in a case that declares it a caller argument"
     service.routes, service.requests = case.get("routes") or {}, []
-    result = asyncio.run(_call(transport, case["tool"], args))
+    result = asyncio.run(_call(transport, case["tool"], args, modern=modern))
     text = "\n".join(part.get("text", "") for part in result.get("content", []))
     assert {"requests": service.requests, "text": text, "isError": bool(result.get("isError"))} == {
         "requests": case["requests"], "text": case["text"], "isError": case["isError"],

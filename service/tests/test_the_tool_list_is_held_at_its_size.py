@@ -5,7 +5,7 @@ fleet (operator, 2026-10-26: the stack must not put excess context in front of a
 skills have: a list that grows fails, and one that shrinks must lower CEILING in the same commit, so the
 saving is kept rather than spent by the next change. Raising it is a decision argued in the commit.
 
-Measured as the UTF-8 bytes of compact JSON of what FastMCP lists. The JS tools, listed through
+Measured as the UTF-8 bytes of compact JSON of what the SDK lists. The JS tools, listed through
 `mcp/stdio/tests/tool-replies/replay.mjs` and measured the same way, were 34 tools in 24,533 bytes on
 2026-10-27.
 """

@@ -12,7 +12,7 @@ from datetime import datetime
 from typing import Literal
 from urllib.parse import quote, urlencode
 
-from mcp.server.fastmcp import Context
+from service.sse.sdk import Context
 from pydantic import Field
 
 from service.api_core.runtime import _normalize_runtime

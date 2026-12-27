@@ -12,7 +12,7 @@ as present to every source-scanning test, ships, and simply does not exist for a
 error, no log line, nothing that fails. The tool is just absent, and the file that should contain it
 looks complete.
 
-JS cannot close it, so this does: the transport is loaded and FastMCP is asked what it holds. That
+JS cannot close it, so this does: the transport is loaded and the server is asked what it holds. That
 is the same question an MCP client asks over the wire, answered by the same object.
 
 Loading the transport by path is not a workaround — it is how `service/main.py` mounts it, because
@@ -101,7 +101,7 @@ class SseToolsAreRegisteredTests(unittest.TestCase):
         # No sender argument: the caller is the request's X-Aify-Agent-Id header (0.9.11).
         self.assertEqual(
             ["body", "channel", "inReplyTo", "mention", "priority", "queueIfBusy", "type"],
-            sorted(tool.inputSchema.get("properties", {})),
+            sorted(tool.input_schema.get("properties", {})),
         )
         self.assertIn("Post to a channel", tool.description or "")
 

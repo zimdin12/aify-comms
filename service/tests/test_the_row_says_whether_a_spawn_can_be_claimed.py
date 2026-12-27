@@ -150,7 +150,7 @@ class AZoneFreeStampDoesNotBreakTheToolsTests(unittest.TestCase):
 
     def test_an_explicit_spawn_there_is_refused_not_crashed(self):
         out = self._run("comms_spawn", agentId="new-C", role="coder", runtime="hermes", environmentId="legacy-env")
-        self.assertTrue(out.isError)
+        self.assertTrue(out.is_error)
         self.assertIn('Environment "legacy-env" CANNOT SPAWN: no bridge since ', out.content[0].text)
 
 
