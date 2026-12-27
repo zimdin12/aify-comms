@@ -2,9 +2,9 @@
 
 Unlike hermes/codex/pi (which query a live runtime), claude has no probe endpoint — but its session
 id maps 1:1 to a JSONL transcript at ~/.claude/projects/<encoded-cwd>/<id>.jsonl. If
-CLAUDE_SESSION_ID is set but no matching file exists, the env value is stale (the prior session was
-GC'd, or the operator cd'd into a different project). It must be unset before exec'ing claude so the
-runtime creates a fresh session and the bridge's discover picks up the new id.
+an inherited or saved id has no matching file, it is stale (the prior session was GC'd, or the operator
+cd'd into a different project). It must be unset before exec'ing claude so the runtime creates a fresh
+session and the bridge's discover picks up the new id. An id typed after `--resume` is refused instead.
 
 REWRITTEN 2026-08-19 (v0.6 Phase 2). These were "static-text smoke checks on install.sh — no bash
 exec": they grepped the INSTALLER SOURCE for substrings. When the wrapper body moved out of its
@@ -32,7 +32,7 @@ def _rendered_wrapper() -> str:
 
 
 def test_claude_wrapper_checks_projects_directory():
-    assert ".claude/projects" in _rendered_wrapper(), (
+    assert "$HOME/.claude}/projects" in _rendered_wrapper(), (
         "Plan 6 B4: the validator must consult ~/.claude/projects/..."
     )
 
@@ -48,12 +48,12 @@ def test_claude_wrapper_unsets_stale_session_id():
 def test_claude_wrapper_validate_is_non_fatal():
     """The wrapper runs under `set -e`, so an unguarded non-zero return would abort the launch.
 
-    A stale session id must degrade to a fresh session, never to a wrapper that refuses to start.
+    A stale saved id must degrade to a fresh session, and a typed one must get its own refusal.
     """
     calls = [line.strip() for line in _rendered_wrapper().splitlines()
              if not line.lstrip().startswith('#') and re.search(r'\bvalidate_claude_session_id\s+', line)]
     assert calls, 'the rendered launcher must call the validator'
-    assert all(re.fullmatch(r'if\s+.+&&\s+!\s+validate_claude_session_id\s+[^;]+;\s*then', line) for line in calls), (
+    assert all(re.fullmatch(r'if\s+.+&&\s+!\s+(\w+="\$\()?validate_claude_session_id\s+[^;]+;\s*then', line) for line in calls), (
         'the validator must be called inside a condition, where a non-zero return is not fatal'
     )
 

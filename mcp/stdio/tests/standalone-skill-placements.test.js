@@ -189,6 +189,10 @@ function standaloneFlow(t, gitSource) {
     if (text !== "") throw new Error("standalone must request no-declaration defaults");
     return { pairs: ["CLAUDE_CHANNEL_PLAN_B64=", "ENDPOINT_OVERRIDE_FRAME="] };
   }\n`);
+  // The real helper: its own package is a fixture here, so it runs from this checkout's.
+  file(`${wrapper}/lib/launcher-cmd.mjs`, `import { spawnSync } from "node:child_process";
+    const helper = ${JSON.stringify(path.join(repo, wrapper, 'lib', 'launcher-cmd.mjs'))};
+    process.exitCode = spawnSync(process.execPath, [helper, ...process.argv.slice(2)], { stdio: "inherit" }).status ?? 1;\n`);
   file(`${wrapper}/lib/codex-profile-turn-start.mjs`, 'export const codexProfileTurnStartGroup = () => ({ hooks: [{type: "command", command: "fixture-context-not-executed"}] });\n');
   file(`${wrapper}/wrappers/codex-aify.sh.in`, '#!/bin/sh\n');
   file(`${wrapper}/render.sh`, 'cp "${0%/*}/wrappers/$1" "$2"\n');
@@ -247,7 +251,7 @@ test('guided assets withhold both legacy key aliases even after keyEnv is gone',
 
 test('a guided Windows install leaves a launcher that cmd starts, and claims none that is not there',
   { skip: process.platform !== 'win32' && 'cmd and its .cmd files exist only on Windows' }, t => {
-  // The chain renders the launcher with aify-wrapper, which writes no .cmd: cmd then said "not recognized" (#49).
+  // An older aify-env that the host keeps renders the launcher without a .cmd: cmd then said "not recognized" (#49).
   const f = standaloneFlow(t, false);
   fs.cpSync(path.join(f.source, 'mcp', 'stdio'), path.join(f.home, '.aify-comms', 'mcp', 'stdio'), { recursive: true });
   const registry = path.join(f.home, '.aify', 'services.json'), commands = path.join(f.home, '.local', 'bin');
@@ -278,7 +282,7 @@ function checkInstalled(f, result) {
   assert.ifError(result.error);
   assert.match(fs.existsSync(f.log) ? fs.readFileSync(f.log, 'utf8') : '', /^mcp add aify-comms .*server\.js\r?$/m,
     `installer did not reach Codex MCP registration:\n${result.stdout}${result.stderr}`);
-  for (const name of ['aify-comms', 'codex-aify', 'aify-doctor']) assert.ok(fs.existsSync(path.join(f.home, '.local', 'bin', name)), name);
+  for (const name of ['aify-comms', 'codex-aify', 'aify-doctor']) assert.ok(fs.existsSync(path.join(f.home, '.local', 'bin', name)), `${name}\n${result.stdout}${result.stderr}`);
   assert.ok(JSON.parse(fs.readFileSync(path.join(f.home, '.codex', 'hooks.json'), 'utf8')).hooks.Stop.length);
 }
 

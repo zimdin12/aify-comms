@@ -140,6 +140,9 @@ cd ~/projects/aify-env && npm test                     # 4908 tests, 9 skipped
 - **Bridge:** `run-all.mjs` runs every `.test.js` in `tests/`, `tests/adapters` and
   `tests/controllers` and judges each FILE by exit status, so its figure is a file count. It names
   skipped files under "skipped, so NOT verified here" and never counts them as passed.
+- **Temporary folders:** a pytest run (`conftest.py` at the root) and `run-all.mjs` each give their run one folder in the
+  system's temporary folder and remove it at the end. A run that cannot remove it fails and names what is left. For one
+  bridge file use `node tests/run-all.mjs tests/x.test.js`: started directly, it can leave its folders behind.
 - **aify-wrapper and aify-env:** use `npm test`, not a bare `node --test`. It runs under one temp root
   and carries the test timeout.
 - **The runners drop the starting terminal's Herdr and agent session** (`HERDR_*`, `AIFY_HERDR_*`,
