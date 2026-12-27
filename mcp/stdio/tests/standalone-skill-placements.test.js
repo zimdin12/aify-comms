@@ -282,7 +282,7 @@ function checkInstalled(f, result) {
   assert.ifError(result.error);
   assert.match(fs.existsSync(f.log) ? fs.readFileSync(f.log, 'utf8') : '', /^mcp add aify-comms .*server\.js\r?$/m,
     `installer did not reach Codex MCP registration:\n${result.stdout}${result.stderr}`);
-  for (const name of ['aify-comms', 'codex-aify', 'aify-doctor']) assert.ok(fs.existsSync(path.join(f.home, '.local', 'bin', name)), name);
+  for (const name of ['aify-comms', 'codex-aify', 'aify-doctor']) assert.ok(fs.existsSync(path.join(f.home, '.local', 'bin', name)), `${name}\n${result.stdout}${result.stderr}`);
   assert.ok(JSON.parse(fs.readFileSync(path.join(f.home, '.codex', 'hooks.json'), 'utf8')).hooks.Stop.length);
 }
 
