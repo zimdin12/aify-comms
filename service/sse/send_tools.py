@@ -64,14 +64,10 @@ def _triggered_result(r: dict, from_agent: str, to: str | None, type: str, requi
         return (f"Already sent: this matched an earlier send of the same message ({_stored_id(r)}), which the service stored. "
                 "Whether that send woke its recipients is not known from this answer, and nothing was woken again.")
     queued = [format_queued_run(x) for x in r.get("dispatchRuns") or []]
-    consoles = [x.get("agentId") or x.get("targetAgentId") or x.get("terminalId") for x in r.get("consoleDeliveries") or []]
-    consoles = [c for c in consoles if c]
     unwoken = [f"{x.get('targetAgentId')}: {x.get('reason')}" for x in r.get("notStarted") or []]
     lines = []
     if queued:
         lines.append(f"Sent. Dispatch: {', '.join(queued)}.{ACK_NOTE}")
-    if consoles:
-        lines.append(f"Sent. Typed into the console of {', '.join(consoles)} (queued input, not proof the agent read it).")
     if unwoken:
         lines.append(f"Saved in the inbox, not woken: {'; '.join(unwoken)}.")
         if r.get("notice"):

@@ -2,7 +2,7 @@
 
 `operational_view` is pure over holders and messaging facts. This module gathers those facts for one agent and hands
 back its `View`, so every reader asks the same question the same way:
-  - the claim gate, the send-time queue, the reply-overdue reminder (B21) and the stranded guard (B26) read only
+  - the claim gate, the reply-overdue reminder (B21) and the stranded guard (B26) read only
     eligibility and busy, which come from the mirror alone: `eligibility_view` needs no database;
   - the word, its last-known note and row 5's promotion read the whole view: `view_for` adds comms' own messaging
     facts (the active run, the operator's stop of an undefined agent, a proven-absent wake handle).

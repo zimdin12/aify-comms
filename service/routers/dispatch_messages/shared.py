@@ -139,9 +139,6 @@ logger = logging.getLogger("aify_comms.routers.dispatch_messages.shared")
 # already owned the other waiter registry — so a plain import works.
 
 
-# _console_dispatch_input_body moved to service/api_core/console_input_queue.py in v0.5.4.
-
-
 # _dispatch_requires_reply moved to service/api_core/reply_expectation.py in v0.5.4.
 
 
@@ -157,9 +154,6 @@ def _primary_result_message_id(message_id: str, recipients: list[str]) -> str:
     if not recipients:
         return message_id
     return f"{message_id}-{recipients[0]}"
-
-
-# _record_terminal_delivery_contract moved to service/api_core/console_input_queue.py in v0.5.4.
 
 
 async def _resolve_recipient_ids(db, *, to: Optional[str], to_role: Optional[str], from_agent: str) -> list[str]:
@@ -191,9 +185,6 @@ async def _resolve_reply_parent_message_id(db, reply_id: Optional[str]) -> tuple
     return None, False
 
 
-# _queue_console_dispatch_inputs moved to service/api_core/console_input_queue.py in v0.5.4.
-
-
 # --- threading a reply that arrived without one --------------------------------------------------
 #
 # It arrived here from `messages.py` in v0.5.4 and left again in the same release, for
@@ -204,6 +195,3 @@ async def _resolve_reply_parent_message_id(db, reply_id: Optional[str]) -> tuple
 # being split across layers, not the function's depth.
 
 # _link_unthreaded_reply_to_recent_dispatch_run moved to service/api_core/reply_linking.py in v0.5.4.
-
-
-# _queue_console_inputs_for_dispatch moved to service/api_core/console_input_queue.py in v0.5.4.

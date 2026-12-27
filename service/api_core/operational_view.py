@@ -161,15 +161,6 @@ def claim_decision(view, steerable_run):
     return 'proceed'
 
 
-def send_time_hold(view, queue_if_busy, occupied):
-    """The send-time path's console hold. Unknown puts nothing on a console whatever the queue choice; with eligibility
-    known an explicit queue waits for a run already occupied or queued, or for aify-env's busy. Backing is never
-    skipped by it (SW4's ordering rule)."""
-    if view.eligibility != 'known':
-        return True
-    return bool(queue_if_busy) and bool(occupied or view.busy)
-
-
 def reminder_paused(view):
     """Operator decision R3 (adopted 2026-10-21): a reply-overdue reminder waits while the agent is busy or unknown,
     and while a run comms delivered is still claimed or running (the run is comms' own fact, as row 5 reads it)."""

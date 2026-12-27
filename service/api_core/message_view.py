@@ -80,12 +80,6 @@ async def _run_sender(db, sender: str, message_ids: Iterable[str]) -> dict[str, 
     return {"fromRegistered": registered, "origin": origin, "externalMachine": machine}
 
 
-async def _describe_sender(db, sender: str, origin: str = "", machine: str = "") -> str:
-    """`_sender_label` for a reader that holds a request rather than a stored row."""
-    return _sender_label(sender, registered=sender in await _registered_senders(db, [sender]),
-                         origin=origin, machine=machine)
-
-
 def _sender_label(sender: str, *, registered: bool, origin: str = "", machine: str = "") -> str:
     """Who sent this, as an AGENT reading it should see it. Twin of the bridge's `describeSender`.
 

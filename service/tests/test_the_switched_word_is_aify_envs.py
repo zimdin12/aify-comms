@@ -11,7 +11,7 @@ the tree before the switch (36028554), where the same readers answered from comm
   * live counts: `unknown` is never counted live.
 
 The truth table itself is unit-witnessed in test_the_operational_view_reads_env_busy_without_timing_turns.py, the
-holds at every consumer in test_p7_witness_*.py, and the send-time hold in test_a_held_send_still_ensures_backing.py.
+holds at every consumer in test_p7_witness_*.py.
 """
 from __future__ import annotations
 

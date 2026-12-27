@@ -23,7 +23,6 @@ from service.api_core.send_refusal import _refuse_send_to_unstartable_recipients
 from service.api_core.dispatch_hint import unresolved_new_destinations
 from service.api_core.wake_notice import REPLAY_NOTICE, held_notice, wake_failed_notice
 from service.api_core import switched_view
-from service.api_core.console_input_queue import _queue_console_dispatch_inputs
 from service.api_core.routing import domain_router
 from service.api_core.runtime import _normalize_runtime
 from service.api_core.ws import _get_ws
@@ -112,7 +111,6 @@ async def send_message(req: MessageSend, request: Request):
                     "recipientStatus": {},
                     "dispatchRuns": [],
                     "notStarted": [],
-                    "consoleDeliveries": [],
                     "warnings": [],
                 }
         msg_id = f"{int(time.time() * 1000)}-{uuid.uuid4().hex[:8]}"
@@ -148,7 +146,6 @@ async def send_message(req: MessageSend, request: Request):
 
         launchable_recipients = []
         not_started = []
-        console_recipients = {}
         dispatch_recipients = [r for r in recipients if r != "dashboard"]
         if req.trigger:
             prefer_steer = (req.steer is not False) and not bool(req.queueIfBusy)
@@ -162,11 +159,11 @@ async def send_message(req: MessageSend, request: Request):
             # A recipient that cannot be woken is STORED without a run, and the answer says the wake failed
             # (the owner, 2026-10-16). Nobody's inbox was refused above, before this.
             channel_backing_failed = set()
-            await _launch_recipients_for_dispatch(channel_backing_failed, console_recipients, db, launchable_recipients, not_started, req)
+            await _launch_recipients_for_dispatch(channel_backing_failed, db, launchable_recipients, not_started, req)
             launchable_recipients = [
                 (recipient_id, execution_mode)
                 for recipient_id, execution_mode in launchable_recipients
-                if recipient_id not in console_recipients and recipient_id not in channel_backing_failed
+                if recipient_id not in channel_backing_failed
             ]
             # A late launch failure is stored without a run like any other unwakeable recipient: whatever
             # landed in not_started gets no run, so a stored-only recipient is never also dispatched.
@@ -225,7 +222,6 @@ async def send_message(req: MessageSend, request: Request):
                 "dispatchRuns": [],
                 "notStarted": [],
                 "held": [],
-                "consoleDeliveries": [],
                 "warnings": [],
             }
 
@@ -270,11 +266,6 @@ async def send_message(req: MessageSend, request: Request):
                      "reason": reasons[run.get("targetAgentId")]}
                     for run in dispatch_runs if run.get("targetAgentId") in reasons]
 
-        console_deliveries = []
-        await _queue_console_dispatch_inputs(
-            db, req, msg_id, recipients, console_recipients, console_deliveries, resolved_in_reply_to,
-        )
-
         # Gather recipient status info for sender context
         recipient_info = {}
         for r in recipients:
@@ -307,8 +298,6 @@ async def send_message(req: MessageSend, request: Request):
                 if run.get("steered"):
                     continue
                 await ws.broadcast("dispatch_queued", {"runId": run["runId"], "targetAgentId": run["targetAgentId"]})
-            for delivery in console_deliveries:
-                await ws.broadcast("terminal_control_requested", {"terminalId": delivery["terminalId"], "action": "input"})
         return {
             "ok": True,
             "messageId": msg_id,
@@ -319,7 +308,6 @@ async def send_message(req: MessageSend, request: Request):
             "dispatchRuns": dispatch_runs,
             "notStarted": not_started,
             "held": held,
-            "consoleDeliveries": console_deliveries,
             "warnings": warnings,
         }
     finally:

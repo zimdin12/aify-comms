@@ -4,7 +4,7 @@ v0.5 slice 6, extracted from `service/routers/api_v2.py`. Dependency table measu
 every-name scan before the move.
 
 BORROWED FROM THE ROUTER rather than moved, on measured caller count as in slices 4 and 5:
-`_append_dispatch_event`, `_current_agent_session_row`, and the constants `_TERMINAL_END_STATUSES` and
+`_current_agent_session_row`, and the constants `_TERMINAL_END_STATUSES` and
 `STUCK_STOPPING_GRACE_SECONDS`. Each read through exactly one owner so no second copy can drift —
 `_TERMINAL_END_STATUSES` in particular is the set whose duplication produced finding N7.
 
@@ -18,14 +18,12 @@ import json
 import logging
 from typing import Optional
 
-from service.api_core.events import _append_dispatch_event  # v0.5.1i: the leaf owner
 from service.api_core.events import _append_terminal_event
 from service.api_core.restart_continuations import (
     BACKSTOP_FENCE, fail_released_runs_at_replacement_exit, finish_queued_run, reserve_at_old_exit,
 )
 from service.api_core.agent_sessions import _current_agent_session_row
 from service.clock import now as _now
-from service.terminal_diagnostics import without_reply_claim
 from service.reconcilers.status_cache import invalidate_agent_live_state as _invalidate_agent_live_state
 from service.reconcilers.terminal_controls import _fail_pending_terminal_controls
 from service.api_core.terminal_status import _TERMINAL_END_STATUSES
@@ -50,55 +48,8 @@ async def _close_active_terminal_runs_for_terminal(db, terminal, terminal_status
         return 0
     now = now or _now()
     terminal_label = status or "ended"
-    run_status = "cancelled" if status in {"stopped", "cancelled"} else "failed"
     base_summary = reason or f"Terminal {terminal_label} before an explicit reply was recorded."
-    # THE STORED COLUMN IS ALREADY THE ANSWER, and re-deriving it was my mistake. `require_reply` is
-    # written by `_dispatch_requires_reply(req.requireReply, default=_message_type_expects_reply(...))`
-    # at creation, so the TYPE supplies a default only when the caller said nothing and an explicit
-    # `requireReply=false` survives. `reply_expectation.py` states it outright: collapsing the two
-    # "would lose the difference between 'did not ask' and 'asked for false'".
-    #
-    # A version of this re-derived from type and priority, which turned every explicit opt-out on a
-    # request back into an obligation -- exactly what that docstring forbids. It looked right because
-    # `test_a_terminal_records_how_it_ended` seeds a run by direct INSERT and gets the SCHEMA defaults
-    # (require_reply 0, message_type 'request'), which is not a row the product would ever write.
-    # This closes EVERY claimed or running terminal run for the agent, which is right -- the terminal
-    # died and none of them finished -- but 5 of the 16 runs carrying that sentence on the live database
-    # had `require_reply = 0`, so they were told a reply was missing that nobody ever asked for.
-    cursor = await db.execute(
-        """
-        SELECT id, require_reply
-        FROM dispatch_runs
-        WHERE target_agent = ?
-          AND dispatch_mode = 'terminal'
-          AND status IN ('claimed', 'running')
-        """,
-        (agent_id,),
-    )
-    rows = await cursor.fetchall()
-    owed_reply = {
-        str(row["id"] or ""): bool(row["require_reply"])
-        for row in rows if str(row["id"] or "")
-    }
-    run_ids = [str(row["id"] or "") for row in rows if str(row["id"] or "")]
-    for run_id in run_ids:
-        summary = base_summary if owed_reply.get(run_id, True) else without_reply_claim(base_summary)
-        await db.execute(
-            """
-            UPDATE dispatch_runs
-            SET status = ?,
-                summary = CASE WHEN COALESCE(summary, '') = '' THEN ? ELSE summary END,
-                error_text = CASE WHEN ? = 'failed' AND COALESCE(error_text, '') = '' THEN ? ELSE error_text END,
-                finished_at = COALESCE(finished_at, ?)
-            WHERE id = ?
-              AND status IN ('claimed', 'running')
-            """,
-            (run_status, summary, run_status, summary, now, run_id),
-        )
-        await _append_dispatch_event(db, run_id, "terminal_closed", f"{summary} terminalId={terminal_id}")
     await _fail_pending_terminal_controls(db, terminal_id, handled_at=now, response_text=base_summary)
-    if run_ids:
-        await _invalidate_agent_live_state(db, agent_id)
     queued_summary = reason or f"Terminal {terminal_label} before the channel bridge claimed the run."
     failed_queued = await fail_released_runs_at_replacement_exit(db, terminal_id, agent_id, queued_summary, now)
     await reserve_at_old_exit(db, terminal_id, queued_summary, now)
@@ -115,7 +66,7 @@ async def _close_active_terminal_runs_for_terminal(db, terminal, terminal_status
             failed_queued += await finish_queued_run(db, row['id'], terminal_id, queued_summary, now)
     if failed_queued:
         await _invalidate_agent_live_state(db, agent_id)
-    return len(run_ids) + failed_queued
+    return failed_queued
 
 
 async def _reconcile_stuck_terminal_and_session_rows(db) -> dict[str, int]:

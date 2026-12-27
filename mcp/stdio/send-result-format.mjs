@@ -42,11 +42,9 @@ export function formatTriggeredSendResult(r = {}, { from, to, type, requireReply
     };
   }
   const queued = (r.dispatchRuns || []).map((x) => formatQueuedRun(x));
-  const consoles = (r.consoleDeliveries || []).map((x) => x.agentId || x.targetAgentId || x.terminalId).filter(Boolean);
   const unwoken = (r.notStarted || []).map((x) => `${x.targetAgentId}: ${x.reason}`);
   const lines = [];
   if (queued.length) lines.push(`Sent. Dispatch: ${queued.join(", ")}.${ACK_NOTE}`);
-  if (consoles.length) lines.push(`Sent. Typed into the console of ${consoles.join(", ")} (queued input, not proof the agent read it).`);
   if (unwoken.length) {
     lines.push(`Saved in the inbox, not woken: ${unwoken.join("; ")}.`);
     if (r.notice) lines.push(r.notice);

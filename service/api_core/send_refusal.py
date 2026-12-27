@@ -44,6 +44,5 @@ async def _refuse_send_to_unstartable_recipients(db, recipients, not_started, wa
                     "recipientStatus": recipient_info,
                     "dispatchRuns": [],
                     "notStarted": not_started,
-                    "consoleDeliveries": [],
                     "warnings": warnings,
                 }

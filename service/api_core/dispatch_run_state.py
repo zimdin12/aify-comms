@@ -95,14 +95,12 @@ async def _mark_dispatch_run_answered(
 ):
     status = str(current_status or "").strip().lower()
     mode = str(execution_mode or "").strip().lower()
-    target_cursor = await db.execute("SELECT target_agent, dispatch_mode FROM dispatch_runs WHERE id = ?", (run_id,))
+    target_cursor = await db.execute("SELECT target_agent FROM dispatch_runs WHERE id = ?", (run_id,))
     target_row = await target_cursor.fetchone()
     target_agent = str((target_row["target_agent"] if target_row else "") or "").strip()
-    dispatch_mode = str((target_row["dispatch_mode"] if target_row and "dispatch_mode" in target_row.keys() else "") or "").strip().lower()
     if (
         status in {"queued", "delivered"}
         or (mode in {"channel", "resident"} and status in {"claimed", "running"})
-        or (dispatch_mode == "terminal" and status in {"claimed", "running"})
     ):
         await db.execute(
             """

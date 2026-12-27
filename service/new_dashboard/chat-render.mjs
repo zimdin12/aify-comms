@@ -189,19 +189,17 @@ export function composerWakeNote(agent) {
 }
 
 // Map a /messages/send response to a single truthful delivery toast (the plan's "ladder":
-// steered / queued-busy / console-delivered / woke / stored-offline).
+// steered / queued-busy / woke / stored-offline).
 export function deliveryToastFor(response, to) {
   // /messages/send returns the runs under `dispatchRuns`, not `runs` — reading the wrong key
   // silently collapsed the steered/queued/woke ladder to a generic "Sent".
   const run = (response?.dispatchRuns || response?.runs || [])[0] || {};
   const status = String(run.status || '').toLowerCase();
-  const consoleDelivered = (response?.consoleDeliveries || []).length > 0;
   const notStarted = (response?.notStarted || []).length > 0;
   if (response && response.ok === false) return { tone: 'error', text: `Not delivered to ${to}: ${response.error || 'recipient cannot start live work'}` };
   if (run.steered) return { tone: 'ok', text: `Steered into ${to}'s active turn` };
   if (run.waitingReason) return { tone: 'warn', text: run.waitingReason };
   if (status === 'queued') return { tone: 'info', text: `Queued behind ${to}'s active work` };
-  if (consoleDelivered) return { tone: 'ok', text: `Delivered to ${to}'s console` };
   if (status === 'claimed' || status === 'running' || status === 'delivered') return { tone: 'ok', text: `Woke ${to}` };
   if (notStarted) return { tone: 'warn', text: response?.notice || `Saved in ${to}'s inbox, not woken` };
   return { tone: 'ok', text: `Sent to ${to}` };

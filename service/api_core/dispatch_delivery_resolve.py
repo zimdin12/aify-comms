@@ -1,4 +1,4 @@
-"""Deciding HOW a dispatch reaches one recipient — console, channel, or refusal.
+"""Deciding HOW a dispatch reaches one recipient — a native bridge, the channel, or refusal.
 
 Moved out of `service/api_core/dispatch_start.py` in v0.5.4, byte-identical. That module was 943 lines
 and this was the largest piece with a single importer, so it is the cheapest honest reduction: one
@@ -26,7 +26,7 @@ from service.api_core.runtime import _NATIVE_MANAGED_RUNTIMES, _normalize_runtim
 from service.api_core.serialization import _json_loads_or
 from service.api_core.terminal_ownership import _active_terminal_for_agent
 
-async def _resolve_dispatch_recipient_delivery(console_recipients, db, launchable_recipients, not_started, recipient_rows, recipients, req) -> None:
+async def _resolve_dispatch_recipient_delivery(db, launchable_recipients, not_started, recipient_rows, recipients, req) -> None:
     """Resolve how each recipient of a dispatch will be reached, and make it reachable.
 
     v0.5.4, extracted verbatim out of the 320-line `create_dispatch`. Sibling of
@@ -98,25 +98,11 @@ async def _resolve_dispatch_recipient_delivery(console_recipients, db, launchabl
                 if not reason and execution_mode == "channel":
                     reason = await _managed_environment_unavailable_reason(db, row)
             else:
-                console_terminal = await _active_terminal_for_agent(db, recipient_id)
-                if not console_terminal:
-                    console_terminal = await _ensure_managed_pty_for_dispatch(
-                        db,
-                        recipient_id,
-                        runtime=runtime,
-                        requested_by=req.from_agent,
-                        refusal=role_send_refusal(req),
-                    )
-                if console_terminal:
-                    console_recipients[recipient_id] = console_terminal
-                else:
-                    execution_mode, reason = _agent_execution_mode(row, req.requestedRuntime)
-                    if not reason and execution_mode:
-                        reason = await _managed_environment_unavailable_reason(db, row)
+                execution_mode, reason = _agent_execution_mode(row, req.requestedRuntime)
         if reason or not execution_mode:
             if row is None:
                 not_started.append(await _unregistered_recipient_hint(db, recipient_id))
-            elif recipient_id not in console_recipients:
+            else:
                 not_started.append(_dispatch_fix_hint(recipient_id, row, reason or "active dispatch unavailable"))
         else:
             launchable_recipients.append((recipient_id, execution_mode))

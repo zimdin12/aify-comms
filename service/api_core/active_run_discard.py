@@ -41,7 +41,6 @@ from service.api_core.runtime import _normalize_session_mode
 from service.api_core.serialization import _json_loads_or
 from service.clock import iso_to_epoch as _iso_to_epoch, now as _now
 from service.env_status import environment_effective_status as _environment_effective_status
-from service.fixed_times import UNOWNED_RUN_STALE_SECONDS
 from service.reconcilers.status_cache import invalidate_agent_live_state as _invalidate_agent_live_state
 
 
@@ -154,21 +153,7 @@ async def _discard_unclaimable_active_run(db, recipient_id: str, active_run: dic
     """
     owner_bridge_id = str(active_run.get("claimBridgeId") or "").strip()
     if not owner_bridge_id:
-        if str(active_run.get("dispatchMode") or "").strip().lower() != "terminal":
-            return False
-        started_at = str(active_run.get("startedAt") or active_run.get("requestedAt") or "").strip()
-        started_epoch = _iso_to_epoch(started_at)
-        if not started_epoch:
-            return False
-        if time.time() - started_epoch <= UNOWNED_RUN_STALE_SECONDS:
-            return False
-        return await _fail_stale_active_run(
-            db,
-            active_run,
-            reason=f"Active run has no owning bridge and has exceeded {UNOWNED_RUN_STALE_SECONDS}s.",
-            summary="Active run failed because no bridge owner was recorded and no reply completed before the stale-run timeout.",
-            event_body="Stale unowned active run cleaned by periodic repair.",
-        )
+        return False
     execution_mode = str(active_run.get("executionMode") or "").strip().lower()
     channel_owned = execution_mode == "channel"
 

@@ -17,13 +17,11 @@ from service.api_core.channel_delivery import (
     _CHANNEL_MANAGED_RUNTIMES,
     live_managed_worker,
 )
-from service.api_core import operational_view, switched_view
 from service.api_core.dispatch_hint import _dispatch_fix_hint
 from service.api_core.dispatch_start import (
     _coldstart_spawn_request_for_dispatch,
     role_send_refusal,
 )
-from service.api_core.dispatch_state import _get_dispatch_state_for_agent
 from service.api_core.dispatch_text import COLDSTART_REFUSED_PREFIX, _coldstart_refusal_message
 from service.api_core.execution_mode import _auto_return_resident_to_managed_if_possible
 from service.api_core.live_process_probes import _has_live_managed_wrapper_child
@@ -31,7 +29,7 @@ from service.api_core.runtime import _NATIVE_MANAGED_RUNTIMES, _normalize_runtim
 from service.api_core.spawn_request_state import _has_claimable_spawn_request
 from service.api_core.terminal_ownership import _active_terminal_for_agent
 
-async def _launch_recipients_for_dispatch(channel_backing_failed, console_recipients, db, launchable_recipients, not_started, req) -> None:
+async def _launch_recipients_for_dispatch(channel_backing_failed, db, launchable_recipients, not_started, req) -> None:
     """Make each launchable recipient EXIST, so a dispatch to it can be claimed instead of stranded.
 
     v0.5.4, extracted verbatim out of the 614-line `send_message` — 278 lines, the single largest thing in
@@ -41,12 +39,12 @@ async def _launch_recipients_for_dispatch(channel_backing_failed, console_recipi
     deciding between.
 
     WHAT IT DECIDES per recipient, since that is not visible from the length: whether delivery goes through
-    the channel sidecar, a wrapper child, a native managed session or a terminal; whether a worker already
+    the channel sidecar, a wrapper child or a native managed session; whether a worker already
     exists or must be cold-started; and when none of that is possible, which refusal to record so the
     sender learns why instead of watching a message sit queued forever.
 
-    IT MUTATES ITS ARGUMENTS, and that is load-bearing rather than sloppy. `not_started`,
-    `console_recipients` and `channel_backing_failed` are the CALLER's collections; this loop appends to
+    IT MUTATES ITS ARGUMENTS, and that is load-bearing rather than sloppy. `not_started` and
+    `channel_backing_failed` are the CALLER's collections; this loop appends to
     them and the caller reads them afterwards. Rebinding any of them here instead of mutating would
     silently drop every recipient's outcome. The gate's live-out check is what proves the distinction held:
     no name bound inside the loop is read after it.
@@ -62,24 +60,8 @@ async def _launch_recipients_for_dispatch(channel_backing_failed, console_recipi
         if not row:
             continue
         runtime = _normalize_runtime(row["runtime"] or "generic")
-        # A HOLD WITHHOLDS DELIVERY; IT NEVER SKIPS BACKING (SW4, the hard-switch plan's ordering rule). The run
-        # stays queued for the claim gate either way. What a held send must not do is put the message on a console
-        # mid-turn; what it must still do is make sure a worker exists, because a recipient with no backing never
-        # publishes the record that would release its hold. Backing is idempotent: a live claimer or a pending
-        # spawn request short-circuits it, so a held send to a live agent starts nothing.
-        deliver_to = console_recipients
-        # AFTER THE 0.9.8 SWITCH (plan page 1) every delivery route reads eligibility first: unknown puts nothing on a
-        # console, whatever the queue choice, because a holder comms cannot read could be mid-turn. With eligibility
-        # known, an explicit queue waits for a run already occupied or queued, or for aify-env's busy. comms keeps no
-        # turn timer: aify-env alone decides busy. The run stays queued for the claim gate either way, and backing
-        # below is never skipped by the hold.
-        view = switched_view.eligibility_view(row)
-        occupied = False
-        if view.eligibility == 'known' and bool(req.queueIfBusy):
-            dispatch_state = await _get_dispatch_state_for_agent(db, recipient_id)
-            occupied = bool(dispatch_state.get("hasActiveRun") or int(dispatch_state.get("queuedRuns") or 0) > 0)
-        if operational_view.send_time_hold(view, bool(req.queueIfBusy), occupied):
-            deliver_to = {}
+        # A held recipient still gets its worker here: one with no backing never publishes the record that releases
+        # the hold. The claim gate alone keeps a held run queued. Backing is idempotent.
         execution_mode = str(_execution_mode or "").strip().lower()
         # Native-managed runtimes (codex/pi/opencode/hermes). A run the wrapper does not back is
         # claimed by the runtime's native RPC adapter on its /dispatch/claim poll.
@@ -151,9 +133,7 @@ async def _launch_recipients_for_dispatch(channel_backing_failed, console_recipi
                             )
                         )
                         channel_backing_failed.add(recipient_id)
-                # Do NOT add to console_recipients (that's the legacy
-                # PTY-input delivery path). Wrapper child bridge claims
-                # via /dispatch/claim once its in-process MCP boots.
+                # The wrapper child bridge claims via /dispatch/claim once its in-process MCP boots.
                 # Just let the dispatch sit queued; it'll get picked up
                 # within a polling cycle (3s) once the wrapper is up.
                 continue
@@ -194,18 +174,6 @@ async def _launch_recipients_for_dispatch(channel_backing_failed, console_recipi
                     )
                 except Exception:
                     pass
-            continue
-        console_terminal = await _active_terminal_for_agent(db, recipient_id)
-        if not console_terminal:
-            console_terminal = await _ensure_managed_pty_for_dispatch(
-                db,
-                recipient_id,
-                runtime=runtime,
-                requested_by=req.from_agent,
-                refusal=role_send_refusal(req),
-            )
-        if console_terminal:
-            deliver_to[recipient_id] = console_terminal
 
 
 async def _back_managed_claude_with_a_console(

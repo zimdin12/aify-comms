@@ -29,7 +29,6 @@ from service.api_core.reply_expectation import (
     _message_type_expects_reply,
 )
 from service.api_core.reply_linking import _link_reply_message_to_dispatch_run
-from service.api_core.console_input_queue import _queue_console_inputs_for_dispatch
 from service.api_core.routing import domain_router
 from service.api_core.runtime import _normalize_runtime, stop_marker_refusal
 from service.api_core.live_process_probes import ACTIVE_RUN_BRIDGE_STALE_SECONDS
@@ -145,9 +144,8 @@ async def create_dispatch(req: DispatchRequest, request: Request):
 
         not_started = []
         launchable_recipients = []
-        console_recipients = {}
         recipient_rows = {}
-        await _resolve_dispatch_recipient_delivery(console_recipients, db, launchable_recipients, not_started, recipient_rows, recipients, req)
+        await _resolve_dispatch_recipient_delivery(db, launchable_recipients, not_started, recipient_rows, recipients, req)
 
         if req.mode == "require_start" and not_started:
             details = "; ".join(f"{item['targetAgentId']}: {item['reason']}" for item in not_started)
@@ -170,7 +168,7 @@ async def create_dispatch(req: DispatchRequest, request: Request):
                 (
                     recipient_message_id,
                     req.from_agent, recipient_id, "direct", req.type, req.subject, req.body,
-                    req.priority, 0 if recipient_id in console_recipients else 1, resolved_in_reply_to, ts
+                    req.priority, 1, resolved_in_reply_to, ts
                 )
             )
         if resolved_in_reply_to:
@@ -206,12 +204,6 @@ async def create_dispatch(req: DispatchRequest, request: Request):
             runs = await _finalize_dispatch_runs(db, runs, launchable_recipients, not_started)
             await _apply_channel_routing_to_claude_runs(db, runs)
 
-        console_deliveries = []
-        await _queue_console_inputs_for_dispatch(
-            db, req, message_id, console_recipients, console_deliveries, source_message_ids,
-            resolved_in_reply_to,
-        )
-
         recipient_info = {}
         for recipient_id in recipients:
             info = await _get_recipient_info(db, recipient_id)
@@ -225,12 +217,10 @@ async def create_dispatch(req: DispatchRequest, request: Request):
 
         await db.commit()
         # Wake any long-polling claim waiters now that work is committed and visible.
-        # A new run was queued and/or a steer control / console delivery appended;
+        # A new run was queued and/or a steer control appended;
         # over-notifying is harmless (a woken waiter that finds nothing re-sleeps).
         longpoll.notify("dispatch")
         longpoll.notify("control")
-        if console_deliveries:
-            longpoll.notify("terminal-control")
         ws = await _get_ws(request)
         if ws:
             for recipient_id in recipients:
@@ -239,8 +229,6 @@ async def create_dispatch(req: DispatchRequest, request: Request):
                 if run.get("steered"):
                     continue
                 await ws.broadcast("dispatch_queued", {"runId": run["runId"], "targetAgentId": run["targetAgentId"]})
-            for delivery in console_deliveries:
-                await ws.broadcast("terminal_control_requested", {"terminalId": delivery["terminalId"], "action": "input"})
 
         return {
             "ok": True,
@@ -249,7 +237,6 @@ async def create_dispatch(req: DispatchRequest, request: Request):
             "recipientStatus": recipient_info,
             "runs": runs,
             "notStarted": not_started,
-            "consoleDeliveries": console_deliveries,
             "warnings": warnings,
         }
     finally:

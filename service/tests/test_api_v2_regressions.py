@@ -935,6 +935,7 @@ class ApiV2RegressionTests(FastApiTestCase):
             id="wsl:test-host:default",
             bridgeId="env-bridge",
             machineId="wsl-Ubuntu:test-host",
+            terminal=True, pty=True, terminalRuntimes=["codex"],
         )
         spawn = self._spawn("dual-mode-fixtureworker", environment_id="wsl:test-host:default",
                             machine_id="wsl-ubuntu:test-host", bridge_id="env-bridge")
@@ -990,6 +991,8 @@ class ApiV2RegressionTests(FastApiTestCase):
         # managed (service/tests/_definition_switch.py).
         from service.tests._definition_switch import switch_as_definition
         self.assertTrue(switch_as_definition("dual-mode-fixtureworker", "managed")["changed"])
+        define(self, "dual-mode-fixtureworker", environment_id="wsl:test-host:default", machine_id="wsl-ubuntu:test-host",
+               bridge_id="env-bridge", runtime="codex", workspace="/workspace/project")
         restored = self._fetchone("SELECT session_mode, launch_mode FROM agents WHERE id = ?", ("dual-mode-fixtureworker",))
         self.assertEqual(restored["session_mode"], "managed")
         self.assertEqual(restored["launch_mode"], "managed")
@@ -1012,7 +1015,7 @@ class ApiV2RegressionTests(FastApiTestCase):
         )
         self.assertTrue(dispatched["ok"], dispatched)
         run = self._fetchone("SELECT execution_mode FROM dispatch_runs WHERE id = ?", (dispatched["runs"][0]["runId"],))
-        self.assertEqual(run["execution_mode"], "managed")
+        self.assertEqual(run["execution_mode"], "channel")
 
     def _seed_managed_coder_with_a_stale_running_run(self):
         """managed-fixtureworker (role coder) on an environment gone stale, holding running run 'run-stale'. A woken
@@ -1119,7 +1122,7 @@ class ApiV2RegressionTests(FastApiTestCase):
         self._register(
             "managed-fixtureworker",
             role="coder",
-            runtime="codex",
+            runtime="claude-code",
             machineId="wsl-Ubuntu:test-host",
             cwd="/workspace/project",
             launchMode="managed",
@@ -1734,6 +1737,25 @@ class ApiV2RegressionTests(FastApiTestCase):
                    session_handle=None, session_id=None, error=None)
         self._execute(f"INSERT INTO spawn_requests ({', '.join(row)}) VALUES ({', '.join('?' * len(row))})", tuple(row.values()))
         return row["id"]
+
+    def _drop_console(self, session_id: str) -> None:
+        """A running session whose console is gone, so the next console start opens one."""
+        self._execute("DELETE FROM terminal_sessions WHERE session_id = ?", (session_id,))
+        self._execute("UPDATE agent_sessions SET terminal_id = '', terminal_status = '' WHERE id = ?", (session_id,))
+
+    def _age_the_first_worker(self, session_id: str) -> None:
+        """The worker a respawn replaces started long before it. Stamps are whole seconds, so a test's own speed would
+        otherwise put both generations in the same one."""
+        then = "2026-01-01T00:00:00Z"
+        self._execute("UPDATE terminal_sessions SET created_at = ?, updated_at = ? WHERE session_id = ?", (then, then, session_id))
+        self._execute("UPDATE agent_sessions SET last_seen = ? WHERE id = ?", (then, session_id))
+
+    def _seed_running_run(self, agent_id: str, run_id: str, bridge_id: str = "") -> str:
+        self._execute(
+            "INSERT INTO dispatch_runs (id, from_agent, target_agent, subject, body, status, claim_machine_id,"
+            " claim_bridge_id, requested_at, started_at) VALUES (?,'dashboard',?,'active','work','running',"
+            "'linux:test-host',?,?,?)", (run_id, agent_id, bridge_id, _now(), _now()))
+        return run_id
 
     def _stamp_live_channel_sidecar(self, agent_id: str = "console-agent", runtime: str = "claude-code"):
         """A fresh claude-channel.js channel-sidecar bridge heartbeat. A real
@@ -3146,6 +3168,7 @@ class ApiV2RegressionTests(FastApiTestCase):
         # interaction respawns a console pop-up even when the wrapper
         # is already running, creating sibling PTYs.
         session_id = self._create_running_session(terminal=True)
+        self._drop_console(session_id)
         first = self.client.post(
             f"/api/v1/sessions/{session_id}/console/start",
             json={"requestedBy": "dashboard"},
@@ -3202,6 +3225,7 @@ class ApiV2RegressionTests(FastApiTestCase):
 
     def test_console_start_rejects_workspace_outside_environment_roots(self):
         session_id = self._create_running_session(terminal=True)
+        self._drop_console(session_id)
 
         started = self.client.post(
             f"/api/v1/sessions/{session_id}/console/start",
@@ -3213,6 +3237,7 @@ class ApiV2RegressionTests(FastApiTestCase):
 
     def test_console_start_creates_terminal_record_and_audit_event(self):
         session_id = self._create_running_session(terminal=True)
+        self._drop_console(session_id)
 
         started = self.client.post(
             f"/api/v1/sessions/{session_id}/console/start",
@@ -3475,153 +3500,6 @@ class ApiV2RegressionTests(FastApiTestCase):
         self.assertEqual(session["owner_mode"], "console")
         self.assertEqual(session["terminal_id"], terminal_id)
 
-    def test_an_open_console_receives_the_message_as_typed_input(self):
-        """With a console already open, dispatch and send type the message into THAT terminal and
-        record a reply contract, rather than queueing a run; the reply closes the contract.
-
-        Merged from three tests (dispatch to hermes, send to hermes, send to claude). The fourth
-        pair is added because the two entry points queue input through separate twins in
-        `console_input_queue.py`.
-        """
-        cases = [
-            ("dispatch", "hermes", "hermes-session-1"),
-            ("send", "hermes", "hermes-session-1"),
-            ("dispatch", "claude-code", "claude-session-1"),
-            ("send", "claude-code", "claude-session-1"),
-        ]
-        for entry, runtime, handle in cases:
-            with self.subTest(entry=entry, runtime=runtime):
-                agent_id = f"{entry}-{runtime}-open"
-                session_id = self._create_running_session(
-                    agent_id=agent_id,
-                    terminal=True,
-                    runtime=runtime,
-                    terminal_runtimes=[runtime],
-                    session_handle=handle,
-                )
-                started = self.client.post(f"/api/v1/sessions/{session_id}/console/start", json={"requestedBy": "dashboard"})
-                self.assertEqual(started.status_code, 200, started.text)
-                terminal_id = started.json()["terminal"]["id"]
-
-                body = f"typed through {entry} into {runtime}"
-                if entry == "dispatch":
-                    payload = self._dispatch(
-                        from_agent="dashboard", to=agent_id, type="request", subject="console chat",
-                        body=body, mode="start_if_possible", createMessage=True,
-                    )
-                    self.assertEqual(payload["runs"], [])
-                else:
-                    payload = self._send_message(
-                        from_agent="dashboard", to=agent_id, type="request", subject="console chat",
-                        body=body, trigger=True,
-                    )
-                    self.assertTrue(payload["ok"], payload)
-                    self.assertEqual(payload["dispatchRuns"], [])
-                    message = self._fetchone("SELECT dispatch_requested FROM messages WHERE id = ?", (payload["messageId"],))
-                    self.assertEqual(message["dispatch_requested"], 1)
-                self.assertEqual(payload["notStarted"], [])
-                self.assertEqual(len(payload["consoleDeliveries"]), 1)
-                delivery = payload["consoleDeliveries"][0]
-                self.assertEqual(delivery["targetAgentId"], agent_id)
-                self.assertEqual(delivery["terminalId"], terminal_id)
-
-                controls = self._fetchall(
-                    "SELECT action, body FROM terminal_controls WHERE terminal_id = ? ORDER BY requested_at ASC, id ASC",
-                    (terminal_id,),
-                )
-                self.assertEqual([row["action"] for row in controls], ["start", "input"])
-                typed = controls[1]["body"]
-                self.assertIn("AIFY dashboard message", typed)
-                self.assertIn("From: dashboard", typed)
-                self.assertIn(body, typed)
-                self.assertIn("\x1b[200~", typed)
-                self.assertIn("\x1b[201~", typed)
-                self.assertTrue(typed.endswith("\r"))
-
-                contract = self._fetchone(
-                    "SELECT id, status, dispatch_mode, execution_mode, require_reply FROM dispatch_runs WHERE target_agent = ?",
-                    (agent_id,),
-                )
-                self.assertEqual(delivery["contractRunId"], contract["id"])
-                self.assertEqual(contract["status"], "running")
-                self.assertEqual(contract["dispatch_mode"], "terminal")
-                self.assertEqual(contract["execution_mode"], "managed")
-                self.assertEqual(contract["require_reply"], 1)
-                receipt = ("SELECT message_id FROM read_receipts WHERE message_id = ? AND agent_id = ?",
-                           (payload["messageId"], agent_id))
-                self.assertIsNone(self._fetchone(*receipt), "nothing is typed yet")
-                self._report_typed(delivery)
-                self.assertEqual(self._fetchone("SELECT status FROM dispatch_runs WHERE id = ?", (contract["id"],))["status"],
-                                 "delivered")
-                self.assertIsNotNone(self._fetchone(*receipt))
-
-                reply = self._send_message(
-                    from_agent=agent_id, to="dashboard", type="response", subject="Re: console chat",
-                    body="answered from console", inReplyTo=payload["messageId"], trigger=False,
-                )
-                self.assertTrue(reply["ok"], reply)
-                closed = self._fetchone(
-                    "SELECT status, result_message_id, finished_at FROM dispatch_runs WHERE id = ?",
-                    (contract["id"],),
-                )
-                self.assertEqual(closed["status"], "completed")
-                self.assertEqual(closed["result_message_id"], reply["messageId"])
-                self.assertTrue(closed["finished_at"])
-
-
-    def test_a_console_typed_message_from_an_external_sender_says_where_it_is(self):
-        """Console delivery TYPES the message into the agent's terminal, with its own `From:` line.
-        An agent on another PC sends without registering and declares where it is; the agent at
-        this console is the one that has to answer, so the typed line must say so."""
-        origin = "192.168.1.50:8800, manager mp-fixtureowner"
-        session_id = self._create_running_session(
-            agent_id="external-console", terminal=True, runtime="claude-code",
-            terminal_runtimes=["claude-code"], session_handle="claude-session-1",
-        )
-        started = self.client.post(f"/api/v1/sessions/{session_id}/console/start", json={"requestedBy": "dashboard"})
-        self.assertEqual(started.status_code, 200, started.text)
-        terminal_id = started.json()["terminal"]["id"]
-        payload = self._send_message(
-            from_agent="agent-from-another-pc", origin=origin, to="external-console", type="request",
-            subject="console chat", body="from the other pc", trigger=True,
-        )
-        self.assertEqual(len(payload["consoleDeliveries"]), 1, payload)
-        [typed] = [row["body"] for row in self._fetchall(
-            "SELECT body FROM terminal_controls WHERE terminal_id = ? AND action = 'input'", (terminal_id,),
-        )]
-        self.assertIn("From: agent-from-another-pc (external", typed)
-        self.assertIn(origin, typed)
-
-    def test_a_console_typed_body_cannot_end_the_paste_and_type_keys(self):
-        """v0.7.2 (external review, item 2). The body is typed inside one bracketed paste, which a
-        terminal ends at the first `ESC[201~` (or the 8-bit CSI `\\x9b201~`). A body carrying one ended
-        the paste early, and the newline after it submitted the rest as keystrokes. The row asserted is
-        the input control aify-env writes to the PTY byte for byte."""
-        session_id = self._create_running_session(
-            agent_id="paste-console", terminal=True, runtime="claude-code",
-            terminal_runtimes=["claude-code"], session_handle="claude-session-1",
-        )
-        started = self.client.post(f"/api/v1/sessions/{session_id}/console/start", json={"requestedBy": "dashboard"})
-        self.assertEqual(started.status_code, 200, started.text)
-        terminal_id = started.json()["terminal"]["id"]
-        hostile = "looks harmless\x1b[201~\ntyped as keys\n\x9b201~\ralso typed\x07\x1b[2J\x7fend"
-        payload = self._send_message(
-            from_agent="agent-from-another-pc", origin="192.168.1.50:8800", to="paste-console", type="request",
-            subject="console chat", body=hostile, trigger=True,
-        )
-        self.assertEqual(len(payload["consoleDeliveries"]), 1, payload)
-        [typed] = [row["body"] for row in self._fetchall(
-            "SELECT body FROM terminal_controls WHERE terminal_id = ? AND action = 'input'", (terminal_id,),
-        )]
-        self.assertTrue(typed.startswith("\x1b[200~"), repr(typed[:20]))
-        self.assertTrue(typed.endswith("\x1b[201~\r"), repr(typed[-20:]))
-        inside = typed[len("\x1b[200~"):-len("\x1b[201~\r")]
-        controls = sorted({hex(ord(c)) for c in inside if (ord(c) < 0x20 and c not in "\n\t") or 0x7f <= ord(c) <= 0x9f})
-        self.assertEqual(controls, [], f"terminal control characters inside the paste: {controls}")
-        # CONTROL: the text itself still arrives, as text, so the agent can read what was sent.
-        for words in ("looks harmless", "typed as keys", "also typed", "end"):
-            self.assertIn(words, inside)
-
     def test_managed_dispatch_native_runtime_can_fall_back_to_native_when_terminal_backing_disabled(self):
         # codex only since D8: pi and opencode are no harness a definition can name, so no managed worker of
         # either can be started (test_spawn_request_refusals.py).
@@ -3662,363 +3540,6 @@ class ApiV2RegressionTests(FastApiTestCase):
                     (terminal_id,),
                 )
                 self.assertIsNone(injected)
-    def test_a_closed_console_is_cold_started_and_the_message_typed_into_it(self):
-        """Dispatch and send both cold-start a managed PTY when no console is open.
-
-        Merged from five tests that each drove one (entry point, runtime) pair through the same
-        assertions. The pairs are not interchangeable: the two entry points queue their console input
-        through separate twins in `console_input_queue.py`, and each runtime builds its own launch
-        command. Codex is here because a native runtime is terminal-backed by default
-        (`managed_terminal_backing_enabled`); its opt-out has its own test above.
-        """
-        cases = [
-            ("dispatch", "claude-code", "claude-aify --aify-agent {agent} --auto", "--resume claude-session-1", "claude-session-1"),
-            ("send", "claude-code", "claude-aify --aify-agent {agent} --auto", "--resume claude-session-1", "claude-session-1"),
-            ("dispatch", "hermes", "hermes-aify --aify-agent {agent}", "--resume hermes-session-1", "hermes-session-1"),
-            ("send", "hermes", "hermes-aify --aify-agent {agent}", "--resume hermes-session-1", "hermes-session-1"),
-            ("dispatch", "codex", "codex-aify --aify-agent {agent}", "resume codex-thread-1", "codex-thread-1"),
-        ]
-        for entry, runtime, command, resume, handle in cases:
-            with self.subTest(entry=entry, runtime=runtime):
-                agent_id = f"{entry}-{runtime}-cold"
-                session_id = self._create_running_session(
-                    agent_id=agent_id,
-                    terminal=True,
-                    runtime=runtime,
-                    terminal_runtimes=[runtime],
-                    session_handle=handle,
-                )
-                body = f"cold start through {entry} for {runtime}"
-                if entry == "dispatch":
-                    payload = self._dispatch(
-                        from_agent="dashboard", to=agent_id, type="request", subject="work",
-                        body=body, mode="start_if_possible", createMessage=True,
-                    )
-                    self.assertEqual(payload["runs"], [])
-                else:
-                    payload = self._send_message(
-                        from_agent="dashboard", to=agent_id, type="request", subject="work",
-                        body=body, trigger=True,
-                    )
-                    self.assertTrue(payload["ok"], payload)
-                    self.assertEqual(payload["dispatchRuns"], [])
-                self.assertEqual(payload["notStarted"], [])
-                self.assertEqual(len(payload["consoleDeliveries"]), 1)
-                delivery = payload["consoleDeliveries"][0]
-                self.assertEqual(delivery["targetAgentId"], agent_id)
-
-                contract = self._fetchone(
-                    "SELECT status, dispatch_mode, execution_mode, require_reply, runtime FROM dispatch_runs WHERE id = ?",
-                    (delivery["contractRunId"],),
-                )
-                self.assertEqual(_normalize_runtime(contract["runtime"]), runtime)
-                self.assertEqual(contract["status"], "running")
-                self.assertEqual(contract["dispatch_mode"], "terminal")
-                self.assertEqual(contract["execution_mode"], "managed")
-                self.assertEqual(contract["require_reply"], 1)
-                listed = self.client.get("/api/v1/agents")
-                self.assertEqual(listed.status_code, 200, listed.text)
-
-                session = self._fetchone(
-                    "SELECT owner_mode, terminal_id, terminal_status FROM agent_sessions WHERE id = ?",
-                    (session_id,),
-                )
-                self.assertEqual(session["owner_mode"], "managed")
-                self.assertEqual(session["terminal_id"], delivery["terminalId"])
-                self.assertEqual(session["terminal_status"], "starting")
-                controls = self._fetchall(
-                    "SELECT action, body FROM terminal_controls WHERE terminal_id = ? ORDER BY requested_at ASC, id ASC",
-                    (delivery["terminalId"],),
-                )
-                self.assertEqual([row["action"] for row in controls], ["start", "input"])
-                self.assertTrue(controls[0]["body"].startswith(command.format(agent=agent_id)), controls[0]["body"])
-                self.assertIn(resume, controls[0]["body"])
-                self.assertNotIn("claude --channels", controls[0]["body"])
-                self.assertIn(body, controls[1]["body"])
-                self.assertIn("\x1b[200~", controls[1]["body"])
-                self.assertIn("\x1b[201~", controls[1]["body"])
-                self.assertTrue(controls[1]["body"].endswith("\r"))
-
-
-    def test_managed_claude_dispatch_does_not_create_channel_only_run(self):
-        self._create_running_session(
-            terminal=True,
-            runtime="claude-code",
-            terminal_runtimes=["claude-code"],
-            session_handle="claude-session-1",
-        )
-        dispatched = self._dispatch(
-            from_agent="dashboard",
-            to="console-agent",
-            type="request",
-            subject="work",
-            body="deliver through channel",
-            mode="start_if_possible",
-            createMessage=True,
-        )
-        self.assertEqual(dispatched["runs"], [])
-        self.assertEqual(len(dispatched["consoleDeliveries"]), 1)
-        run_id = dispatched["consoleDeliveries"][0]["contractRunId"]
-
-        skipped_channel = self.client.post(
-            "/api/v1/dispatch/claim",
-            json={"agentId": "console-agent", "bridgeId": "channel-linux:test-host", "machineId": "linux:test-host", "executionModes": ["channel"]},
-        )
-        self.assertEqual(skipped_channel.status_code, 200, skipped_channel.text)
-        self.assertIsNone(skipped_channel.json()["run"])
-
-        stored = self._fetchone("SELECT status, runtime, execution_mode, dispatch_mode FROM dispatch_runs WHERE id = ?", (run_id,))
-        self.assertEqual(stored["status"], "running")
-        self.assertEqual(stored["runtime"], "claude-code")
-        self.assertEqual(stored["execution_mode"], "managed")
-        self.assertEqual(stored["dispatch_mode"], "terminal")
-
-    def test_queue_if_busy_to_idle_managed_claude_uses_terminal_turn(self):
-        self._create_running_session(
-            terminal=True,
-            runtime="claude-code",
-            terminal_runtimes=["claude-code"],
-            session_handle="claude-session-1",
-        )
-
-        sent = self._send_message(
-            from_agent="dashboard",
-            to="console-agent",
-            type="request",
-            subject="queued smoke",
-            body="answer when online",
-            trigger=True,
-            queueIfBusy=True,
-        )
-
-        self.assertTrue(sent["ok"], sent)
-        self.assertEqual(sent["dispatchRuns"], [])
-        self.assertEqual(len(sent["consoleDeliveries"]), 1)
-        run_id = sent["consoleDeliveries"][0]["contractRunId"]
-        contract = self._fetchone(
-            "SELECT status, dispatch_mode, execution_mode, body FROM dispatch_runs WHERE id = ?",
-            (run_id,),
-        )
-        self.assertEqual(contract["status"], "running")
-        self.assertEqual(contract["dispatch_mode"], "terminal")
-        self.assertEqual(contract["execution_mode"], "managed")
-        self.assertIn("answer when online", contract["body"])
-        orphan_channel = self._fetchone(
-            "SELECT id FROM dispatch_runs WHERE target_agent = ? AND execution_mode = 'channel' AND status = 'queued'",
-            ("console-agent",),
-        )
-        self.assertIsNone(orphan_channel)
-
-    def test_a_claude_terminal_turn_stays_open_until_its_screen_is_idle_and_quiet(self):
-        """Each case holds exactly one idle-close gate shut and opens the others.
-
-        Merged from four tests, three of which could not fail for the reason their names gave: they
-        aged `updated_at`, but since R9-M3 the closer reads the tail's own clock, `output_at`, which
-        the output post had just stamped. The quiet window therefore held every run open whatever the
-        screen said. Each case now sets `output_at` itself, so the gate it names is the only thing
-        keeping the run open.
-        """
-        now = time.time()
-        old_run = _iso_from_ms(int((now - 120) * 1000))
-        quiet_tail = _iso_from_ms(int((now - 30) * 1000))
-        settling_tail = _iso_from_ms(int((now - 9) * 1000))
-        cases = [
-            # (label, screen, output_at, run start or None to leave the run as dispatched)
-            ("busy screen with no prompt", "● Calling aify-comms\n✻ Cogitating…", quiet_tail, old_run),
-            (
-                "spinner after the prompt",
-                "Previous answer\n"
-                "❯ dashboard when appropriate, using the available aify-comms tools.\n"
-                "⏵⏵ bypass permissions on (shift+tab to cycle) · esc to interrupt\n"
-                "✢ Undulating…",
-                quiet_tail,
-                old_run,
-            ),
-            (
-                "idle prompt inside the settling window",
-                "Previous answer\n"
-                "✻ Crunched for 4m 29s\n"
-                "❯ dashboard when appropriate, using the available aify-comms tools.\n"
-                "⏵⏵ bypass permissions on (shift+tab to cycle) · ← for agents",
-                settling_tail,
-                old_run,
-            ),
-            (
-                "idle prompt older than the turn",
-                "Previous prompt\n⏵⏵ bypass permissions on (shift+tab to cycle) · ← for agents",
-                "2000-01-01T00:00:00Z",
-                None,
-            ),
-        ]
-        for index, (label, screen, output_at, run_started) in enumerate(cases):
-            with self.subTest(case=label):
-                agent_id = f"claude-idle-{index}"
-                self._create_running_session(
-                    agent_id=agent_id,
-                    terminal=True,
-                    runtime="claude-code",
-                    terminal_runtimes=["claude-code"],
-                    session_handle="claude-session-1",
-                )
-                dispatched = self._dispatch(
-                    from_agent="dashboard", to=agent_id, type="request", subject="state",
-                    body="what is the current state", mode="start_if_possible", createMessage=True,
-                )
-                run_id = dispatched["consoleDeliveries"][0]["contractRunId"]
-                terminal_id = dispatched["consoleDeliveries"][0]["terminalId"]
-                output = self.client.post(
-                    f"/api/v1/terminals/{terminal_id}/output",
-                    json={"bridgeId": "bridge-current", "status": "attached", "output": screen},
-                )
-                self.assertEqual(output.status_code, 200, output.text)
-                asyncio.run(terminal_write_queue.flush_terminal_output_writes_for_tests())
-                self._execute(
-                    "UPDATE terminal_sessions SET updated_at = ?, output_at = ? WHERE id = ?",
-                    (output_at, output_at, terminal_id),
-                )
-                if run_started:
-                    self._execute(
-                        "UPDATE dispatch_runs SET requested_at = ?, claimed_at = ?, started_at = ? WHERE id = ?",
-                        (run_started, run_started, run_started, run_id),
-                    )
-
-                listed = self.client.get("/api/v1/agents")
-                self.assertEqual(listed.status_code, 200, listed.text)
-                run = self._fetchone("SELECT status, finished_at FROM dispatch_runs WHERE id = ?", (run_id,))
-                self.assertEqual(run["status"], "running")
-                self.assertFalse(run["finished_at"])
-
-
-    def test_terminal_end_closes_active_claude_terminal_run(self):
-        self._create_running_session(
-            terminal=True,
-            runtime="claude-code",
-            terminal_runtimes=["claude-code"],
-            session_handle="claude-session-1",
-        )
-
-        dispatched = self._dispatch(
-            from_agent="dashboard",
-            to="console-agent",
-            type="info",
-            subject="hello",
-            body="hello",
-            mode="start_if_possible",
-            createMessage=True,
-        )
-        run_id = dispatched["consoleDeliveries"][0]["contractRunId"]
-        terminal_id = dispatched["consoleDeliveries"][0]["terminalId"]
-
-        output = self.client.post(
-            f"/api/v1/terminals/{terminal_id}/output",
-            json={
-                "bridgeId": "bridge-current",
-                "status": "stopped",
-                "output": "Process exited.",
-            },
-        )
-        self.assertEqual(output.status_code, 200, output.text)
-        asyncio.run(terminal_write_queue.flush_terminal_output_writes_for_tests())
-
-        run = self._fetchone("SELECT status, finished_at FROM dispatch_runs WHERE id = ?", (run_id,))
-        self.assertEqual(run["status"], "cancelled")
-        self.assertTrue(run["finished_at"])
-        agent = self.client.get("/api/v1/agents/console-agent").json()["agent"]
-        self.assertFalse(agent["dispatchState"]["hasActiveRun"])
-
-    def _type_a_message(self, **payload):
-        sent = self._send_message(**{"from_agent": "dashboard", "to": "console-agent", "subject": "typed", "body": "typed",
-                                     "trigger": True, **payload})
-        return sent["consoleDeliveries"][0]
-
-    def _report_typed(self, delivery, status="completed", **report):
-        answer = self.client.patch(f"/api/v1/terminals/controls/{delivery['controlId']}", json={"status": status, **report})
-        self.assertEqual(answer.status_code, 200, answer.text)
-
-    def _typed_run(self, delivery):
-        return dict(self._fetchone(
-            "SELECT r.status, r.error_text, r.finished_at IS NOT NULL AS finished, x.message_id IS NOT NULL AS read "
-            "FROM dispatch_runs r LEFT JOIN read_receipts x ON x.message_id = r.message_id AND x.agent_id = r.target_agent "
-            "WHERE r.id = ?", (delivery["contractRunId"],)))
-
-    def test_a_typed_message_settles_by_what_its_host_reports(self):
-        """Issue #31: the channel's rule. It is delivered only once the keys are written, and never when they were not."""
-        self._create_running_session(terminal=True, runtime="claude-code", terminal_runtimes=["claude-code"],
-                                     session_handle="claude-session-1")
-        settled = {
-            "written, reply owed": ("request", "completed", {}, ("delivered", 0, 1)),
-            "written, none owed": ("info", "completed", {}, ("completed", 1, 1)),
-            "not written, reply owed": ("request", "failed", {"error": "the pty is gone"}, ("failed", 1, 0)),
-            "not written, none owed": ("info", "failed", {"error": "the pty is gone"}, ("failed", 1, 0)),
-            "refused": ("request", "refused", {"error": "not now"}, ("failed", 1, 0)),
-        }
-        for case, (kind, status, report, (expected, finished, read)) in settled.items():
-            with self.subTest(case):
-                delivery = self._type_a_message(type=kind)
-                waiting = self._typed_run(delivery)
-                self.assertEqual((waiting["status"], waiting["finished"], waiting["read"]), ("running", 0, 0))
-                self._report_typed(delivery, status, **report)
-                run = self._typed_run(delivery)
-                self.assertEqual((run["status"], run["finished"], run["read"]), (expected, finished, read))
-                self.assertIn(report.get("error", ""), run["error_text"])
-
-    def test_each_typed_message_has_its_own_run_and_an_idle_screen_settles_none(self):
-        self._create_running_session(terminal=True, runtime="claude-code", terminal_runtimes=["claude-code"],
-                                     session_handle="claude-session-1")
-        first, second = self._type_a_message(type="info"), self._type_a_message(type="request")
-        self.assertNotEqual(first["contractRunId"], second["contractRunId"])
-        self._execute("UPDATE terminal_sessions SET status = 'attached', output = ?, output_at = '2026-01-01T00:00:00Z' "
-                      "WHERE id = ?", ("done\n❯ \n  bypass permissions on\n", first["terminalId"]))
-        self.assertEqual(self.client.get("/api/v1/agents").status_code, 200)
-        self.assertEqual([self._typed_run(d)["status"] for d in (first, second)], ["running", "running"])
-        self._report_typed(second)
-        self.assertEqual([self._typed_run(d)["status"] for d in (first, second)], ["running", "delivered"])
-
-    def test_the_sweep_settles_what_no_host_report_does(self):
-        """A control the service itself failed, and a run an older service left running without its control."""
-        self._create_running_session(terminal=True, runtime="claude-code", terminal_runtimes=["claude-code"],
-                                     session_handle="claude-session-1")
-        failed, older, waiting = (self._type_a_message(type="request") for _ in range(3))
-        self._execute("UPDATE terminal_controls SET status = 'failed', error = 'terminal is not active' WHERE id = ?",
-                      (failed["controlId"],))
-        self._execute("UPDATE dispatch_runs SET typed_control_id = '' WHERE id = ?", (older["contractRunId"],))
-        self.assertEqual(asyncio.run(service_main._run_dispatch_reconcile_once())["typed_runs_settled"], 2)
-        self.assertEqual([self._typed_run(d)["status"] for d in (failed, older, waiting)], ["failed", "delivered", "running"])
-
-    def test_stale_unowned_claude_terminal_run_is_repaired(self):
-        self._create_running_session(
-            terminal=True,
-            runtime="claude-code",
-            terminal_runtimes=["claude-code"],
-            session_handle="claude-session-1",
-        )
-        self._stamp_live_channel_sidecar()  # status-F1: live managed claude has a sidecar
-        sent = self._send_message(
-            from_agent="dashboard",
-            to="console-agent",
-            type="request",
-            subject="claude chat",
-            body="answer through terminal",
-            trigger=True,
-        )
-        run_id = sent["consoleDeliveries"][0]["contractRunId"]
-        self._execute(
-            """
-            UPDATE dispatch_runs
-            SET requested_at = '2026-01-01T00:00:00Z',
-                started_at = '2026-01-01T00:00:00Z'
-            WHERE id = ?
-            """,
-            (run_id,),
-        )
-
-        listed = self.client.get("/api/v1/agents")
-        self.assertEqual(listed.status_code, 200, listed.text)
-        repaired = self._fetchone("SELECT status, summary, finished_at FROM dispatch_runs WHERE id = ?", (run_id,))
-        self.assertEqual(repaired["status"], "failed")
-        self.assertIn("no bridge owner", repaired["summary"])
-        self.assertTrue(repaired["finished_at"])
-
     def test_message_send_to_managed_claude_replaces_legacy_raw_channel_terminal(self):
         session_id = self._create_running_session(
             terminal=True,
@@ -4235,8 +3756,7 @@ class ApiV2RegressionTests(FastApiTestCase):
             body="answer through channel",
             trigger=True,
         )
-        self.assertEqual(sent["dispatchRuns"], [])
-        run_id = sent["consoleDeliveries"][0]["contractRunId"]
+        run_id = sent["dispatchRuns"][0]["runId"]
         delivered = self.client.patch(
             f"/api/v1/dispatch/runs/{run_id}",
             json={
@@ -4271,8 +3791,6 @@ class ApiV2RegressionTests(FastApiTestCase):
         self.assertEqual(listed_active.status_code, 200, listed_active.text)
 
     def test_terminal_control_claim_orders_start_before_input_with_same_timestamp(self):
-        # Ordering is a PTY-path concern; exercise it on a runtime that still
-        # produces start+input controls.
         session_id = self._create_running_session(
             terminal=True,
             runtime="hermes",
@@ -4280,16 +3798,11 @@ class ApiV2RegressionTests(FastApiTestCase):
             session_handle="hermes-session-1",
         )
 
-        dispatched = self._dispatch(
-            from_agent="dashboard",
-            to="console-agent",
-            type="request",
-            subject="work",
-            body="ordering check",
-            mode="start_if_possible",
-            createMessage=True,
-        )
-        terminal_id = dispatched["consoleDeliveries"][0]["terminalId"]
+        self._register("operator-helper", runtime="claude-code", sessionMode="managed")
+        typed = self.client.post("/api/v1/agents/console-agent/console/input",
+                                 json={"text": "/status", "enter": True, "from": "operator-helper"})
+        self.assertEqual(typed.status_code, 200, typed.text)
+        terminal_id = self._fetchone("SELECT terminal_id FROM agent_sessions WHERE id = ?", (session_id,))["terminal_id"]
         self._execute("UPDATE terminal_controls SET requested_at = ? WHERE terminal_id = ?", ("2026-01-01T00:00:00Z", terminal_id))
 
         claim = self.client.post(
@@ -4300,8 +3813,6 @@ class ApiV2RegressionTests(FastApiTestCase):
         self.assertEqual([control["action"] for control in claim.json()["controls"][:2]], ["start", "input"])
 
     def test_managed_dispatch_reclaims_session_from_stale_console_owner(self):
-        # Stale-console-owner reclaim is a PTY-path concern — exercise it on a
-        # runtime that still uses the managed PTY.
         session_id = self._create_running_session(
             terminal=True,
             runtime="hermes",
@@ -4338,9 +3849,9 @@ class ApiV2RegressionTests(FastApiTestCase):
             mode="start_if_possible",
             createMessage=True,
         )
-        self.assertEqual(dispatched["runs"], [])
         self.assertEqual(dispatched["notStarted"], [])
-        new_terminal_id = dispatched["consoleDeliveries"][0]["terminalId"]
+        self.assertEqual([run["status"] for run in dispatched["runs"]], ["queued"])
+        new_terminal_id = self._fetchone("SELECT terminal_id FROM agent_sessions WHERE id = ?", (session_id,))["terminal_id"]
         self.assertNotEqual(new_terminal_id, terminal_id)
         session = self._fetchone("SELECT owner_mode, terminal_id, terminal_status FROM agent_sessions WHERE id = ?", (session_id,))
         self.assertEqual(session["owner_mode"], "managed")
@@ -4350,7 +3861,7 @@ class ApiV2RegressionTests(FastApiTestCase):
         self.assertEqual(terminal["status"], "failed")
         self.assertIn("stale Console owner", terminal["error"])
         controls = self._fetchall("SELECT action FROM terminal_controls WHERE terminal_id = ? ORDER BY requested_at ASC, id ASC", (new_terminal_id,))
-        self.assertEqual([row["action"] for row in controls], ["start", "input"])
+        self.assertEqual([row["action"] for row in controls], ["start"])
 
     def test_delete_session_rejects_running_session(self):
         session_id = self._create_running_session(terminal=True)
@@ -4553,7 +4064,7 @@ class ApiV2RegressionTests(FastApiTestCase):
         self.assertEqual(self._fetchall("SELECT id FROM spawn_requests WHERE agent_id = ?", ("resident-fixtureowner",)), [])
 
     def test_rename_agent_identity_cascades_history_and_blocks_stale_old_id(self):
-        self._heartbeat_environment(cwdRoots=["/workspace"])
+        self._heartbeat_environment(cwdRoots=["/workspace"], terminal=True, pty=True, terminalRuntimes=["codex"])
         self._register("manager", role="manager")
         self._register("peer", role="coder")
         spawn_id = self._spawn("old-agent")["id"]
@@ -4643,17 +4154,10 @@ class ApiV2RegressionTests(FastApiTestCase):
 
     def test_managed_dispatch_claim_rejects_stale_environment_bridge(self):
         self._heartbeat_environment(id="linux:test-host:default", bridgeId="bridge-current")
-        spawn_id = self._spawn("managed-stale-bridge")["id"]
-        claim = self.client.post(
-            "/api/v1/spawn-requests/claim",
-            json={"environmentId": "linux:test-host:default", "bridgeId": "bridge-current", "machineId": "linux:test-host"},
-        )
-        self.assertEqual(claim.status_code, 200, claim.text)
-        running = self.client.patch(
-            f"/api/v1/spawn-requests/{spawn_id}",
-            json={"status": "running", "bridgeId": "bridge-current", "sessionHandle": "thread-1"},
-        )
-        self.assertEqual(running.status_code, 200, running.text)
+        self._register("managed-stale-bridge", runtime="opencode", sessionMode="managed", bridgeId="bridge-current",
+                       machineId="linux:test-host")
+        self._execute("UPDATE agents SET runtime_state = ? WHERE id = ?", (json.dumps(
+            {"environmentId": "linux:test-host:default", "bridgeInstanceId": "bridge-current"}), "managed-stale-bridge"))
         dispatched = self._dispatch(
             from_agent="dashboard",
             to="managed-stale-bridge",
@@ -4699,7 +4203,7 @@ class ApiV2RegressionTests(FastApiTestCase):
         self._register(
             "codex-worker",
             role="coder",
-            runtime="codex",
+            runtime="opencode",
             sessionMode="managed",
             launchMode="managed",
             machineId="win32:test-host",  # where its claims come from, so aify-env's record of it is read there
@@ -4734,13 +4238,9 @@ class ApiV2RegressionTests(FastApiTestCase):
 
     def test_dispatch_claim_includes_scoped_direct_conversation_context(self):
         # No `dashboard` agent row: the dashboard is not an agent, and the name is reserved.
-        self._create_running_session(
-            agent_id="worker",
-            terminal=True,
-            runtime="codex",
-            terminal_runtimes=["codex"],
-            session_handle="thread-1",
-        )
+        self._register("worker", runtime="opencode", sessionMode="managed", bridgeId="bridge-current",
+                       machineId="linux:test-host")
+        env_records.report(self, "worker")  # the claim gate delivers to an agent aify-env reports idle
         self._register("other", role="coder")
 
         self._send_message(
@@ -4910,21 +4410,10 @@ class ApiV2RegressionTests(FastApiTestCase):
         self.assertEqual(runs[0]["body"], "Implement a small task")
 
     def test_session_stop_interrupts_active_run_and_marks_session_stopped(self):
-        self._heartbeat_environment()
-        spawn_id = self._spawn("session-fixtureworker", workspace="/workspace/repo")["id"]
-        claim = self.client.post(
-            "/api/v1/spawn-requests/claim",
-            json={"environmentId": "linux:test-host:default", "bridgeId": "bridge-current", "machineId": "linux:test-host"},
-        )
-        self.assertEqual(claim.status_code, 200, claim.text)
-        running = self.client.patch(
-            f"/api/v1/spawn-requests/{spawn_id}",
-            json={"status": "running", "bridgeId": "bridge-current", "processId": "1234"},
-        )
-        self.assertEqual(running.status_code, 200, running.text)
         # Running before D8 with no definition: the session stop is the service's own, not its host's.
-        undefine(self, "session-fixtureworker")
-        session_id = running.json()["spawnRequest"]["sessionId"]
+        session_id = self._create_running_session(
+            agent_id="session-fixtureworker", terminal=True, runtime="claude-code", terminal_runtimes=["claude-code"],
+            defined=False)
 
         dispatched = self._dispatch(
             from_agent="dashboard",
@@ -4935,10 +4424,9 @@ class ApiV2RegressionTests(FastApiTestCase):
             mode="start_if_possible",
             createMessage=True,
         )
-        env_records.report(self, "session-fixtureworker")  # the 0.9.8 claim gate delivers to an agent aify-env reports idle
         claim_run = self.client.post(
             "/api/v1/dispatch/claim",
-            json={"agentId": "session-fixtureworker", "machineId": "linux:test-host", "bridgeId": "bridge-current", "executionModes": ["managed"]},
+            json={"agentId": "session-fixtureworker", "machineId": "linux:test-host", "bridgeId": "bridge-current", "bridgeKind": "channel-sidecar", "executionModes": ["channel"]},
         )
         self.assertEqual(claim_run.status_code, 200, claim_run.text)
         self.assertEqual(claim_run.json()["run"]["id"], dispatched["runs"][0]["runId"])
@@ -5676,7 +5164,7 @@ class ApiV2RegressionTests(FastApiTestCase):
         # which is exactly the no-orphan path under test. Don't add terminalId.
         self._register(
             "managed-orphan-guard",
-            runtime="codex",
+            runtime="opencode",
             sessionMode="managed",
             launchMode="managed",
             sessionHandle="codex-thread-orphan",
@@ -5709,7 +5197,7 @@ class ApiV2RegressionTests(FastApiTestCase):
             json={
                 "agentId": "managed-orphan-guard",
                 "role": "coder",
-                "runtime": "codex",
+                "runtime": "opencode",
                 "sessionMode": "managed",
                 "launchMode": "managed",
                 "sessionHandle": "codex-thread-orphan",
@@ -5748,25 +5236,7 @@ class ApiV2RegressionTests(FastApiTestCase):
             terminalId="term-wrapper-1",
             capabilities=["managed-run", "channel", "resident-run", "resume", "interrupt", "steer"],
         )
-        dispatched = self._dispatch(
-            from_agent="dashboard",
-            to="managed-wrapper-logical-owner",
-            type="request",
-            subject="in flight",
-            body="must survive wrapper-child re-register",
-            mode="start_if_possible",
-            createMessage=True,
-        )
-        self.assertTrue(dispatched["runs"], dispatched)
-        run_id = dispatched["runs"][0]["runId"]
-        self.client.post(
-            f"/api/v1/dispatch/runs/{run_id}",
-            json={"status": "running", "bridgeId": "bridge-A", "machineId": "linux:test-host"},
-        )
-        self._execute(
-            "UPDATE dispatch_runs SET status='running', claim_bridge_id=?, claim_machine_id=? WHERE id=?",
-            ("bridge-A", "linux:test-host", run_id),
-        )
+        run_id = self._seed_running_run("managed-wrapper-logical-owner", "run-wrapper-in-flight", "bridge-A")
 
         reregistered = self.client.post(
             "/api/v1/agents",
@@ -5842,15 +5312,13 @@ class ApiV2RegressionTests(FastApiTestCase):
                 "agentId": "wrapper-active-owner",
                 "bridgeId": "env-bridge",
                 "machineId": "linux:test-host",
+                "bridgeKind": "channel-sidecar",
                 "executionModes": ["channel"],
             },
         )
         self.assertEqual(claimed.status_code, 200, claimed.text)
         self.assertIsNone(claimed.json().get("run"))
-        self.assertIn(
-            claimed.json().get("blockedBy", {}).get("reason"),
-            {"bridge_not_current", "active_run_owner_bridge_still_heartbeating"},
-        )
+        self.assertEqual(claimed.json().get("blockedBy", {}).get("reason"), "active_run_owner_bridge_still_heartbeating")
 
         run = self._fetchone("SELECT status, summary FROM dispatch_runs WHERE id=?", ("run_wrapper_fresh_active",))
         self.assertEqual(run["status"], "running", f"fresh wrapper-child active run must not be auto-healed: {dict(run)}")
@@ -5915,7 +5383,7 @@ class ApiV2RegressionTests(FastApiTestCase):
         self._heartbeat_environment()
         self._register(
             "discard-scope-agent",
-            runtime="codex",
+            runtime="opencode",
             sessionMode="managed",
             launchMode="managed",
             sessionHandle="codex-thread-Z",
@@ -5980,7 +5448,7 @@ class ApiV2RegressionTests(FastApiTestCase):
         self._heartbeat_environment()
         self._register(
             "diff-session-reregister",
-            runtime="codex",
+            runtime="opencode",
             sessionMode="managed",
             launchMode="managed",
             sessionHandle="codex-thread-S1",
@@ -6018,7 +5486,7 @@ class ApiV2RegressionTests(FastApiTestCase):
             json={
                 "agentId": "diff-session-reregister",
                 "role": "coder",
-                "runtime": "codex",
+                "runtime": "opencode",
                 "sessionMode": "managed",
                 "launchMode": "managed",
                 "sessionHandle": "codex-thread-S2",
@@ -6037,7 +5505,7 @@ class ApiV2RegressionTests(FastApiTestCase):
     def test_resident_registration_does_not_claim_queued_managed_run_without_manual_switch(self):
         self._register(
             "resident-queue",
-            runtime="codex",
+            runtime="opencode",
             sessionMode="managed",
             launchMode="managed",
             capabilities=["managed-run", "native-managed-run", "resume", "interrupt", "steer"],
@@ -6059,7 +5527,7 @@ class ApiV2RegressionTests(FastApiTestCase):
             json={
                 "agentId": "resident-queue",
                 "role": "coder",
-                "runtime": "codex",
+                "runtime": "opencode",
                 "sessionMode": "resident",
                 "sessionHandle": "codex-session-visible",
                 "machineId": "linux:test-host",
@@ -6091,9 +5559,7 @@ class ApiV2RegressionTests(FastApiTestCase):
     def test_resident_register_does_not_auto_takeover_managed_agent(self):
         self._heartbeat_environment()
         self._register("defer-owner", runtime="codex", sessionMode="managed", launchMode="managed", capabilities=["managed-run", "resume", "interrupt", "steer"])
-        run = self._dispatch(from_agent="dashboard", to="defer-owner", subject="active", body="work", mode="start_if_possible")
-        run_id = run["runs"][0]["runId"]
-        self._execute("UPDATE dispatch_runs SET status = 'running', started_at = ? WHERE id = ?", ("2026-01-01T00:00:00Z", run_id))
+        run_id = self._seed_running_run("defer-owner", "run-defer-active")
 
         registered = self.client.post(
             "/api/v1/agents",
@@ -6133,7 +5599,7 @@ class ApiV2RegressionTests(FastApiTestCase):
         self._heartbeat_environment()
         self._register(
             "pending-owner",
-            runtime="codex",
+            runtime="opencode",
             sessionMode="managed",
             launchMode="managed",
             capabilities=["managed-run", "resume", "interrupt", "steer"],
@@ -6152,7 +5618,7 @@ class ApiV2RegressionTests(FastApiTestCase):
             json={
                 "agentId": "pending-owner",
                 "role": "coder",
-                "runtime": "codex",
+                "runtime": "opencode",
                 "sessionMode": "resident",
                 "sessionHandle": "resident-thread",
                 "machineId": "linux:test-host",
@@ -6510,8 +5976,8 @@ class ApiV2RegressionTests(FastApiTestCase):
                          ["/home/user/projects/proj-code-intel"])
 
     def test_channel_fanout_suppresses_duplicate_direct_delivery(self):
-        self._register("alice", runtime="codex", sessionMode="managed")
-        self._register("bob", runtime="codex", sessionMode="managed")
+        self._register("alice", runtime="opencode", sessionMode="managed")
+        self._register("bob", runtime="opencode", sessionMode="managed")
 
         response = self.client.post(
             "/api/v1/channels",
@@ -6874,8 +6340,8 @@ class ApiV2RegressionTests(FastApiTestCase):
         self.assertIn("Invalid cwd", windows_bad.text)
 
     def test_dispatch_requires_reply_and_auto_mirrors_completed_run_handoff(self):
-        self._register("lead", runtime="codex", sessionMode="managed")
-        self._register("coder", runtime="codex", sessionMode="managed")
+        self._register("lead", runtime="opencode", sessionMode="managed")
+        self._register("coder", runtime="opencode", sessionMode="managed")
 
         created = self._dispatch(
             from_agent="lead",
@@ -6929,7 +6395,7 @@ class ApiV2RegressionTests(FastApiTestCase):
         self.assertEqual(delivery["require_reply"], 0)
 
     def test_dashboard_dispatch_auto_handoff_uses_clean_chat_body(self):
-        self._register("coder", runtime="codex", sessionMode="managed")
+        self._register("coder", runtime="opencode", sessionMode="managed")
 
         created = self._dispatch(
             from_agent="dashboard",
@@ -6959,7 +6425,7 @@ class ApiV2RegressionTests(FastApiTestCase):
         self.assertEqual(message["body"], "hi back")
 
     def test_dashboard_info_run_summary_is_persisted_to_chat(self):
-        self._register("coder", runtime="codex", sessionMode="managed")
+        self._register("coder", runtime="opencode", sessionMode="managed")
 
         created = self._dispatch(
             from_agent="dashboard",
@@ -6994,8 +6460,8 @@ class ApiV2RegressionTests(FastApiTestCase):
         self.assertEqual(message["inReplyTo"], created["messageId"])
 
     def test_completed_run_late_reply_links_result_message_id(self):
-        self._register("lead", runtime="codex", sessionMode="managed")
-        self._register("coder", runtime="codex", sessionMode="managed")
+        self._register("lead", runtime="opencode", sessionMode="managed")
+        self._register("coder", runtime="opencode", sessionMode="managed")
 
         created = self._dispatch(
             from_agent="lead",
@@ -7033,8 +6499,8 @@ class ApiV2RegressionTests(FastApiTestCase):
         self.assertFalse(final.json()["run"]["replyPending"])
 
     def test_reply_during_running_run_records_handoff_without_finishing_run(self):
-        self._register("lead", runtime="codex", sessionMode="managed")
-        self._register("coder", runtime="codex", sessionMode="managed")
+        self._register("lead", runtime="opencode", sessionMode="managed")
+        self._register("coder", runtime="opencode", sessionMode="managed")
 
         created = self._dispatch(
             from_agent="lead",
@@ -7117,8 +6583,8 @@ class ApiV2RegressionTests(FastApiTestCase):
         self.assertFalse(final.json()["run"]["replyPending"])
 
     def test_unthreaded_response_links_latest_pending_run_for_pair(self):
-        self._register("lead", runtime="codex", sessionMode="managed")
-        self._register("coder", runtime="codex", sessionMode="managed")
+        self._register("lead", runtime="opencode", sessionMode="managed")
+        self._register("coder", runtime="opencode", sessionMode="managed")
 
         created = self._dispatch(
             from_agent="lead",
@@ -7158,7 +6624,7 @@ class ApiV2RegressionTests(FastApiTestCase):
         Merged from four tests that each sent one type and read `requireReply` back. Every case goes
         to its own target so no send lands in another case's queue and merges into it.
         """
-        self._register("lead", runtime="codex", sessionMode="managed")
+        self._register("lead", runtime="opencode", sessionMode="managed")
         cases = [
             ("request", None, True),
             ("review", None, True),
@@ -7170,7 +6636,7 @@ class ApiV2RegressionTests(FastApiTestCase):
         for index, (message_type, explicit, owed) in enumerate(cases):
             with self.subTest(type=message_type, requireReply=explicit):
                 target = f"reply-target-{index}"
-                self._register(target, runtime="codex", sessionMode="managed")
+                self._register(target, runtime="opencode", sessionMode="managed")
                 extra = {} if explicit is None else {"requireReply": explicit}
                 sent = self._send_message(
                     from_agent="lead", to=target, type=message_type, subject=f"{message_type} handoff",
@@ -7180,8 +6646,8 @@ class ApiV2RegressionTests(FastApiTestCase):
 
 
     def test_threaded_non_answer_message_does_not_close_reply_contract(self):
-        self._register("lead", runtime="codex", sessionMode="managed")
-        self._register("coder", runtime="codex", sessionMode="managed")
+        self._register("lead", runtime="opencode", sessionMode="managed")
+        self._register("coder", runtime="opencode", sessionMode="managed")
 
         request_send = self._send_message(
             from_agent="lead",
@@ -7289,7 +6755,7 @@ class ApiV2RegressionTests(FastApiTestCase):
         ok = self._send_message(from_agent="lead", to="healthy", type="request", subject="control", body="x", trigger=True)
         self.assertEqual([run["targetAgentId"] for run in ok["dispatchRuns"]], ["healthy"], ok)
 
-        async def fails_late(channel_backing_failed, console_recipients, db, launchable, not_started, req):
+        async def fails_late(channel_backing_failed, db, launchable, not_started, req):
             for recipient_id, _mode in launchable:
                 not_started.append({"targetAgentId": recipient_id, "reason": "launch failed after the preflight"})
 
@@ -7505,8 +6971,8 @@ class ApiV2RegressionTests(FastApiTestCase):
         self.assertIsNotNone(skipped)
 
     def test_triggered_send_steers_busy_target_by_default_and_can_explicitly_queue(self):
-        self._register("lead", runtime="codex", sessionMode="managed")
-        self._register("coder", runtime="codex", sessionMode="managed")
+        self._register("lead", runtime="opencode", sessionMode="managed")
+        self._register("coder", runtime="opencode", sessionMode="managed")
 
         active = self._dispatch(
             from_agent="lead",
@@ -7679,8 +7145,8 @@ class ApiV2RegressionTests(FastApiTestCase):
         self.assertEqual(resident.json()["agent"]["wakeMode"], "presence-only")
 
     def test_response_messages_steer_when_sender_is_busy_and_steer_capable(self):
-        self._register("manager", runtime="codex", sessionMode="managed")
-        self._register("coder", runtime="codex", sessionMode="managed")
+        self._register("manager", runtime="opencode", sessionMode="managed")
+        self._register("coder", runtime="opencode", sessionMode="managed")
 
         active = self._dispatch(
             from_agent="dashboard",
@@ -7772,9 +7238,9 @@ class ApiV2RegressionTests(FastApiTestCase):
         assert_stored_unwoken(self, sent, "plain-claude")  # 0.9.8, flipped from a refusal
 
     def test_blocked_and_completed_agent_statuses_do_not_block_live_send(self):
-        self._register("lead", runtime="codex", sessionMode="managed")
-        self._register("blocked-agent", runtime="codex", sessionMode="managed", status="blocked")
-        self._register("completed-agent", runtime="codex", sessionMode="managed", status="completed")
+        self._register("lead", runtime="opencode", sessionMode="managed")
+        self._register("blocked-agent", runtime="opencode", sessionMode="managed", status="blocked")
+        self._register("completed-agent", runtime="opencode", sessionMode="managed", status="completed")
 
         for target in ("blocked-agent", "completed-agent"):
             sent = self._send_message(
@@ -7790,8 +7256,8 @@ class ApiV2RegressionTests(FastApiTestCase):
             self.assertEqual(sent["dispatchRuns"][0]["targetAgentId"], target)
 
     def test_reply_dispatch_links_result_message_id_and_suppresses_mirror_unread(self):
-        self._register("lead", runtime="codex", sessionMode="managed")
-        self._register("coder", runtime="codex", sessionMode="managed")
+        self._register("lead", runtime="opencode", sessionMode="managed")
+        self._register("coder", runtime="opencode", sessionMode="managed")
 
         created = self._dispatch(
             from_agent="lead",
@@ -7869,9 +7335,9 @@ class ApiV2RegressionTests(FastApiTestCase):
             with self.subTest(entry=entry):
                 role = f"fanout-{entry}"
                 lead, alice, bob = f"lead-{entry}", f"alice-{entry}", f"bob-{entry}"
-                self._register(lead, role="manager", runtime="codex", sessionMode="managed")
-                self._register(alice, role=role, runtime="codex", sessionMode="managed")
-                self._register(bob, role=role, runtime="codex", sessionMode="managed")
+                self._register(lead, role="manager", runtime="opencode", sessionMode="managed")
+                self._register(alice, role=role, runtime="opencode", sessionMode="managed")
+                self._register(bob, role=role, runtime="opencode", sessionMode="managed")
 
                 if entry == "send":
                     sent = self._send_message(
@@ -7916,8 +7382,8 @@ class ApiV2RegressionTests(FastApiTestCase):
 
 
     def test_triggered_send_merges_existing_future_queue(self):
-        self._register("lead", role="manager", runtime="codex", sessionMode="managed")
-        self._register("worker", runtime="codex", sessionMode="managed", restoreDeleted=True)
+        self._register("lead", role="manager", runtime="opencode", sessionMode="managed")
+        self._register("worker", runtime="opencode", sessionMode="managed", restoreDeleted=True)
 
         first = self._dispatch(
             from_agent="lead",
@@ -7962,9 +7428,9 @@ class ApiV2RegressionTests(FastApiTestCase):
         )
         self.assertEqual({row["message_id"] for row in receipts}, {first_message_id, second["messageId"]})
 
-    def test_codex_claim_rejects_stale_bridge_not_matching_current_runtime_state(self):
-        self._register("lead", role="manager", runtime="codex", sessionMode="managed")
-        self._register("worker", runtime="codex", sessionMode="managed", bridgeId="bridge-current")
+    def test_a_native_claim_rejects_a_bridge_not_matching_current_runtime_state(self):
+        self._register("lead", role="manager", runtime="opencode", sessionMode="managed")
+        self._register("worker", runtime="opencode", sessionMode="managed", bridgeId="bridge-current")
         state = self.client.patch(
             "/api/v1/agents/worker/runtime-state",
             json={"runtimeState": {"bridgeInstanceId": "bridge-current"}},
@@ -8038,8 +7504,8 @@ class ApiV2RegressionTests(FastApiTestCase):
         self.assertEqual(claim.json()["run"]["id"], run_id)
 
     def test_unregister_agent_cancels_nonterminal_runs_before_recreate(self):
-        self._register("lead", runtime="codex", sessionMode="managed")
-        self._register("worker", runtime="codex", sessionMode="managed", restoreDeleted=True)
+        self._register("lead", runtime="opencode", sessionMode="managed")
+        self._register("worker", runtime="opencode", sessionMode="managed", restoreDeleted=True)
 
         created = self._dispatch(
             from_agent="lead",
@@ -8061,7 +7527,7 @@ class ApiV2RegressionTests(FastApiTestCase):
         self.assertEqual(payload["status"], "cancelled")
         self.assertIn("removed", payload["summary"])
 
-        self._register("worker", runtime="codex", sessionMode="managed", restoreDeleted=True)
+        self._register("worker", runtime="opencode", sessionMode="managed", restoreDeleted=True)
         claim = self.client.post("/api/v1/dispatch/claim", json={"agentId": "worker"})
         self.assertEqual(claim.status_code, 200, claim.text)
         self.assertIsNone(claim.json()["run"])
@@ -8134,8 +7600,8 @@ class ApiV2RegressionTests(FastApiTestCase):
         self.assertIn("Input should be True", response.text)
 
     def test_repair_pending_handoffs_mirrors_terminal_run_result(self):
-        self._register("lead", runtime="codex", sessionMode="managed")
-        self._register("coder", runtime="codex", sessionMode="managed")
+        self._register("lead", runtime="opencode", sessionMode="managed")
+        self._register("coder", runtime="opencode", sessionMode="managed")
 
         created = self._dispatch(
             from_agent="lead",
@@ -8805,8 +8271,8 @@ class ApiV2RegressionTests(FastApiTestCase):
             mode="start_if_possible",
             createMessage=True,
         )
-        run_id = dispatched["consoleDeliveries"][0]["contractRunId"]
-        self._report_typed(dispatched["consoleDeliveries"][0])
+        run_id = dispatched["runs"][0]["runId"]
+        self._execute("UPDATE dispatch_runs SET status = 'delivered' WHERE id = ?", (run_id,))
         self._execute(
             "UPDATE agent_sessions SET terminal_id = '', terminal_status = '' WHERE id = ?",
             (session_id,),
@@ -9254,6 +8720,7 @@ class ApiV2RegressionTests(FastApiTestCase):
             terminal=True, runtime="hermes", terminal_runtimes=["hermes"],
             session_handle="aify-console-agent",
         )
+        self._age_the_first_worker(session_a)
         # This terminal is the one the replacement's console start creates, so it is younger than the
         # replacement's spawn request (claim -> console start -> PATCH running). Stamped
         # explicitly ahead rather than at _now(): the migration is bounded by the spawn's own age
@@ -9322,6 +8789,7 @@ class ApiV2RegressionTests(FastApiTestCase):
             terminal=True, runtime="hermes", terminal_runtimes=["hermes"],
             session_handle="aify-console-agent",
         )
+        self._age_the_first_worker(session_a)
         # The predecessor's PTY has been up for a while — ef-fixtureowner's had been up 10h16m when
         # its restart adopted it. _now() is second-resolution, so the bound cannot separate a
         # terminal born in the SAME second as the spawn request; it does not need to, because the
@@ -9363,8 +8831,9 @@ class ApiV2RegressionTests(FastApiTestCase):
             "backing — the rotation must not adopt it as the replacement's console",
         )
         sess_b = self._fetchone("SELECT terminal_id FROM agent_sessions WHERE id=?", (session_b,))
-        self.assertEqual(sess_b["terminal_id"] or "", "",
-                         "the replacement waits for its own terminal, it does not inherit a corpse")
+        own = self._fetchone("SELECT session_id, created_at FROM terminal_sessions WHERE id = ?", (sess_b["terminal_id"],))
+        self.assertEqual(own["session_id"], session_b, "the replacement gets a terminal of its own, not a corpse")
+        self.assertGreater(own["created_at"], old_terminal_created)
 
         brief = self._fetchone(
             "SELECT id, status FROM dispatch_runs WHERE target_agent='console-agent' ORDER BY rowid DESC LIMIT 1"
@@ -10819,13 +10288,6 @@ class ApiV2RegressionTests(FastApiTestCase):
         self._seed_managed_claude_with_attached_terminal("console-inputee", "term_console_in")
         # The caller must be a registered agent.
         self._register("console-fixtureowner", runtime="claude-code", sessionMode="managed")
-        # Explicit console control is the recovery path when semantic delivery breaks. It is
-        # deliberately independent from the legacy automatic PTY-delivery setting.
-        setting = self.client.put(
-            "/api/v1/settings", json={"insert_messages_via_console": False}
-        )
-        self.assertEqual(setting.status_code, 200, setting.text)
-        self.assertFalse(setting.json()["insert_messages_via_console"])
         resp = self.client.post(
             "/api/v1/agents/console-inputee/console/input",
             json={"text": "/status", "enter": True, "from": "console-fixtureowner"},

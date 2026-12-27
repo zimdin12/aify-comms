@@ -18,7 +18,7 @@ import sqlite3
 import unittest
 from unittest import mock
 
-from service.api_core import dispatch_launch, operational_view
+from service.api_core import dispatch_launch
 from service.tests._base import FastApiTestCase
 from service.tests.defined_agents import define
 from service.tests.delivery_witnesses import HOLD_LAW, INPUT_ADAPTER, P1_CHANGES, TurnSpecimen, p1_holds
@@ -82,10 +82,7 @@ class SendTimeQueueWitness(_World):
 
     SW4 (the hard-switch plan's ordering rule): a hold withholds delivery and never skips backing, because a
     recipient with no worker never publishes the record that would release its hold. So held and released
-    sends here both cold-start and both leave the run queued; the claim (B17) delivers. The hold's decision is
-    read from the answer the launch loop got from `operational_view.send_time_hold`, and its one send-time
-    consequence, no console delivery, is witnessed in test_a_held_send_still_ensures_backing.py, where a console
-    exists.
+    sends here both cold-start and both leave the run queued; the claim (B17) alone holds or delivers.
     """
 
     def setUp(self):
@@ -98,17 +95,6 @@ class SendTimeQueueWitness(_World):
         self.assertEqual(answer.status_code, 200, answer.text)
         self.cold_starts: list[str] = []
         self.pty_ensures: list[str] = []
-        self.queue_holds: list[bool] = []
-        real_hold = operational_view.send_time_hold
-
-        def observe(view, queue_if_busy, occupied):
-            held = real_hold(view, queue_if_busy, occupied)
-            self.queue_holds.append(held)
-            return held
-
-        observer = mock.patch.object(operational_view, "send_time_hold", new=observe)
-        observer.start()
-        self.addCleanup(observer.stop)
         real_cold, real_pty = (dispatch_launch._coldstart_spawn_request_for_dispatch,
                                dispatch_launch._ensure_managed_pty_for_dispatch)
 
@@ -142,7 +128,6 @@ class SendTimeQueueWitness(_World):
         INPUT_ADAPTER.apply(self, agent_id, spec)
         self.assertEqual(self._rows("SELECT id FROM dispatch_runs WHERE target_agent = ?", (agent_id,)), [],
                          "precondition: no active and no earlier queued run, so only the turn can hold")
-        observed = len(self.queue_holds)
         answer = self.client.post("/api/v1/messages/send", json={
             "from_agent": "dashboard", "to": agent_id, "trigger": True, "queueIfBusy": True,
             "type": "info", "subject": f"queued for {agent_id}", "body": "after this turn"})
@@ -151,8 +136,7 @@ class SendTimeQueueWitness(_World):
         runs = self._rows("SELECT id, status, queue_if_busy FROM dispatch_runs WHERE target_agent = ?", (agent_id,))
         self.assertEqual(len(runs), 1, "the send is stored as exactly one run for this recipient")
         self.assertEqual((runs[0]["status"], runs[0]["queue_if_busy"]), ("queued", 1))
-        self.assertEqual(len(self.queue_holds), observed + 1, "the launch loop decides the queue once per send")
-        return {"held": self.queue_holds[-1], "starts": self._starts(agent_id),
+        return {"starts": self._starts(agent_id),
                 "legacy": self._rows("SELECT id FROM spawn_requests WHERE agent_id = ?", (agent_id,))}
 
     def _starts(self, agent_id: str) -> list[tuple]:
@@ -160,40 +144,23 @@ class SendTimeQueueWitness(_World):
         requests = self.client.get(f"/api/v1/agents/{agent_id}/lifecycle-requests").json()["requests"]
         return [(r["action"], r.get("startIntent"), r["machineId"], r["status"]) for r in requests]
 
-    def _assert_waits(self, agent_id: str, outcome: dict) -> None:
-        """Held: the queue observation says so, the run waits queued (`_queue_send`), and backing is ensured."""
-        self.assertTrue(outcome["held"], "the send is held")
-        self._assert_woken(agent_id, outcome)
-
     def _assert_woken(self, agent_id: str, outcome: dict) -> None:
         self.assertIn(agent_id, self.cold_starts)
         self.assertEqual(outcome["starts"], [("start", "automatic", MACHINE, "pending")],
                          "the eligible twin must really be woken: one automatic start, on its defining machine")
         self.assertEqual(outcome["legacy"], [], "a cold start no longer writes a legacy spawn request")
 
-    def test_each_specimen_holds_or_releases_the_queue_as_its_law_says(self):
+    def test_each_specimen_waits_queued_and_its_agent_is_started_whether_it_is_held_or_not(self):
         for case in HOLD_LAW:
             with self.subTest(case.spec.name):
-                held_agent, twin_agent = self._agent_names(case.spec)
-                outcome = self._queue_send(held_agent, case.spec)
-                twin = self._queue_send(twin_agent, case.spec.closed())
-                self.assertFalse(twin["held"], "the control: the closed twin is not held")
-                self._assert_woken(twin_agent, twin)
-                if case.expected(INPUT_ADAPTER.LAW):
-                    self._assert_waits(held_agent, outcome)
-                else:
-                    self.assertFalse(outcome["held"])
-                    self._assert_woken(held_agent, outcome)
+                for agent, spec in zip(self._agent_names(case.spec), (case.spec, case.spec.closed())):
+                    self._assert_woken(agent, self._queue_send(agent, spec))
 
-    def test_an_active_run_or_an_earlier_queued_run_also_holds_the_queue(self):
-        """The two other terms of B9, which P7 reads as `runOccupied` and queued runs (C6), with the turn closed.
-
-        A worker that is already being started (a queued or running prior run) is reached through the same
-        idempotent backing; the hold itself is read from the queue observation."""
+    def test_a_send_behind_an_active_or_queued_run_still_starts_the_agent(self):
         closed = TurnSpecimen("closed", open=False)
         for status in ("running", "queued"):
             with self.subTest(status):
-                agent, twin = f"w-occupied-{status}", f"w-occupied-{status}-twin"
+                agent = f"w-occupied-{status}"
                 self._dead_managed_claude(agent)
                 INPUT_ADAPTER.apply(self, agent, closed)
                 self._exec(
@@ -206,13 +173,9 @@ class SendTimeQueueWitness(_World):
                     "from_agent": "dashboard", "to": agent, "trigger": True, "queueIfBusy": True,
                     "type": "info", "subject": "behind the prior run", "body": "wait"})
                 self.assertEqual(answer.status_code, 200, answer.text)
-                self.assertTrue(self.queue_holds[-1], "an occupied target holds the queue")
-                self.assertIn(agent, self.cold_starts, "the hold still ensures backing")
+                self.assertIn(agent, self.cold_starts, "a waiting send still ensures backing")
                 self.assertEqual(self._starts(agent), [("start", "automatic", MACHINE, "pending")],
                                  "and the backing it ensures is one automatic start")
-                twin_outcome = self._queue_send(twin, closed)
-                self.assertFalse(twin_outcome["held"])
-                self._assert_woken(twin, twin_outcome)
 
 
 class ClaimHoldWitness(_World):

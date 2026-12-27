@@ -731,7 +731,6 @@ ANALYTICS_HOUR_SQL = ['c1 SCRIPT PRAGMA busy_timeout=5000;PRAGMA synchronous=NOR
  'c1 SQL SELECT status, COUNT(*) as cnt FROM spawn_requests WHERE updated_at >= ? GROUP BY status | '
  '["<iso>"]',
  'c1 SQL SELECT * FROM agents',
- 'c1 SQL SELECT key, value FROM settings',
  'c1 SQL SELECT * FROM agent_sessions WHERE agent_id = ? AND status NOT IN (?, ?, ?, ?, ?, ?) ORDER BY CASE '
  "WHEN status IN ('running', 'recovering', 'restarting', 'cli-takeover') THEN 0 ELSE 1 END, last_seen DESC, "
  'started_at DESC LIMIT 1 | ["freeze-alpha", "cancelled", "completed", "ended", "failed", "lost", "stopped"]',
@@ -739,7 +738,6 @@ ANALYTICS_HOUR_SQL = ['c1 SCRIPT PRAGMA busy_timeout=5000;PRAGMA synchronous=NOR
  'claimed_at, started_at, claim_bridge_id FROM dispatch_runs WHERE target_agent = ? AND status IN '
  "('claimed', 'running') ORDER BY COALESCE(started_at, claimed_at, requested_at) ASC LIMIT 1 | "
  '["freeze-alpha"]',
- 'c1 SQL SELECT key, value FROM settings',
  'c1 SQL SELECT * FROM agent_sessions WHERE agent_id = ? AND status NOT IN (?, ?, ?, ?, ?, ?) ORDER BY CASE '
  "WHEN status IN ('running', 'recovering', 'restarting', 'cli-takeover') THEN 0 ELSE 1 END, last_seen DESC, "
  'started_at DESC LIMIT 1 | ["freeze-beta", "cancelled", "completed", "ended", "failed", "lost", "stopped"]',
@@ -811,7 +809,6 @@ ANALYTICS_ALL_SQL = ['c1 SCRIPT PRAGMA busy_timeout=5000;PRAGMA synchronous=NORM
  'c1 SQL SELECT status, COUNT(*) as cnt FROM dispatch_runs GROUP BY status',
  'c1 SQL SELECT status, COUNT(*) as cnt FROM spawn_requests GROUP BY status',
  'c1 SQL SELECT * FROM agents',
- 'c1 SQL SELECT key, value FROM settings',
  'c1 SQL SELECT * FROM agent_sessions WHERE agent_id = ? AND status NOT IN (?, ?, ?, ?, ?, ?) ORDER BY CASE '
  "WHEN status IN ('running', 'recovering', 'restarting', 'cli-takeover') THEN 0 ELSE 1 END, last_seen DESC, "
  'started_at DESC LIMIT 1 | ["freeze-alpha", "cancelled", "completed", "ended", "failed", "lost", "stopped"]',
@@ -819,7 +816,6 @@ ANALYTICS_ALL_SQL = ['c1 SCRIPT PRAGMA busy_timeout=5000;PRAGMA synchronous=NORM
  'claimed_at, started_at, claim_bridge_id FROM dispatch_runs WHERE target_agent = ? AND status IN '
  "('claimed', 'running') ORDER BY COALESCE(started_at, claimed_at, requested_at) ASC LIMIT 1 | "
  '["freeze-alpha"]',
- 'c1 SQL SELECT key, value FROM settings',
  'c1 SQL SELECT * FROM agent_sessions WHERE agent_id = ? AND status NOT IN (?, ?, ?, ?, ?, ?) ORDER BY CASE '
  "WHEN status IN ('running', 'recovering', 'restarting', 'cli-takeover') THEN 0 ELSE 1 END, last_seen DESC, "
  'started_at DESC LIMIT 1 | ["freeze-beta", "cancelled", "completed", "ended", "failed", "lost", "stopped"]',
