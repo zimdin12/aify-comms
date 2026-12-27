@@ -23,7 +23,7 @@ from service.api_core.vocabulary import LAUNCHABLE_RUNTIMES
 
 import time
 import uuid
-from typing import Any, Optional
+from typing import Optional
 
 from service.api_core.channel_delivery import _CHANNEL_SIDECAR_DELIVERY_RUNTIMES
 from service.api_core.dispatch_start import _coldstart_spawn_request_for_dispatch
@@ -41,14 +41,13 @@ from service.api_core.live_process_probes import (
 from service.api_core.managed_env import _has_pending_or_booting_spawn_request
 from service.api_core.restart_continuations import BACKSTOP_FENCE, fail_lost_replacements
 from service.api_core.runtime import _normalize_runtime, _normalize_session_mode
-from service.api_core.settings import _load_settings
 from service.clock import now as _now
 from service.fixed_times import QUEUED_RUN_BACKSTOP_SECONDS
 from service.reconcilers.status_cache import invalidate_agent_live_state as _invalidate_agent_live_state
 
 
 async def _agent_has_live_claimer(
-    db, agent_row, *, settings: Optional[dict[str, Any]] = None, left_within_seconds: float = 0,
+    db, agent_row, *, left_within_seconds: float = 0,
 ) -> bool:
     """WS3 (2026-06-02): True when SOME process can claim + deliver a dispatch to
     this agent right now — the runtime-agnostic "live claimer" deliverability
@@ -82,7 +81,6 @@ async def _agent_has_live_claimer(
     """
     if agent_row is None:
         return False
-    settings = settings or await _load_settings(db)
     runtime = _normalize_runtime(agent_row["runtime"] or "")
     session_mode = _normalize_session_mode(agent_row["session_mode"] or "resident")
     if session_mode == "resident":
@@ -185,7 +183,6 @@ async def _reap_undeliverable_queued_runs(db, *, backstop_seconds: int = QUEUED_
     claimed and delivered on the next poll. A run inside the backstop window is
     also left alone (a cold `available` agent may still lazy-autostart on claim).
     """
-    settings = await _load_settings(db)
     cutoff_param = f"-{backstop_seconds} seconds"
     now = _now()
     await fail_lost_replacements(db, now)
@@ -222,7 +219,7 @@ async def _reap_undeliverable_queued_runs(db, *, backstop_seconds: int = QUEUED_
         if agent_row is None:
             # Tombstoned target — its runs are drained by agent-delete; skip here.
             continue
-        if await _agent_has_live_claimer(db, agent_row, settings=settings, left_within_seconds=backstop_seconds):
+        if await _agent_has_live_claimer(db, agent_row, left_within_seconds=backstop_seconds):
             # Deliverable — a live claimer will pick it up on the next poll.
             continue
         # Bug D fix (2026-07-02): SELF-HEAL before failing. The run may be queued because
@@ -247,7 +244,6 @@ async def _reap_undeliverable_queued_runs(db, *, backstop_seconds: int = QUEUED_
                 db,
                 target_agent,
                 runtime=run_runtime,
-                settings=settings,
                 requested_by="queued-run-backstop",
             )
             if rescued or await _has_pending_or_booting_spawn_request(db, target_agent):

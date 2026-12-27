@@ -21,7 +21,6 @@ from service.db import get_db, init_db
 from service import main as service_main
 from service.reconcilers import status_cache
 from service.api_core.live_process_probes import _has_live_channel_sidecar
-from service.api_core.settings import DEFAULT_SETTINGS
 from service.api_core.virtual_rpc import VIRTUAL_PI_RPC_COMMAND
 # REPOINTED AT OWNERS in v0.5.4. Every name below used to be reached as `api_v2.X` through
 # `service.control_plane`, which declared no functions and merely re-exported them. That indirection
@@ -61,9 +60,6 @@ from service.reconcilers.terminal_consistency import _repair_terminal_session_co
 from service.reconcilers.terminal_runs import (
     _close_active_terminal_runs_for_terminal,
 )
-from service.reconcilers.terminals import (
-    _close_idle_virtual_rpc_workers,
-)
 from service.routers.spawn_requests import list_spawn_requests
 from service.terminal_write_queue import TerminalOutputWriteQueue
 # PATCH WHAT THE PATH ACTUALLY CALLS. `patch.object` rebinds a name in ONE module's namespace, and a
@@ -84,7 +80,7 @@ from service.routers.agents import console as agents_console
 from service.routers.api_v2 import router
 
 from service.tests import env_records
-from service.tests._base import FastApiTestCase, DummyWS, PRE_PLAN4_SETTINGS
+from service.tests._base import FastApiTestCase, DummyWS
 from service.tests.defined_agents import define, legacy_spawn_request, publish, spawn_defined, undefine
 from service.api_core.events import _append_terminal_control
 from service.api_core.runtime import _normalize_runtime
@@ -106,23 +102,6 @@ _DummyWS = DummyWS
 
 
 class ApiV2RegressionTests(FastApiTestCase):
-    # Most existing regression tests were written when PTY-input
-    # ("via-console") was the implicit default for managed claude. The new
-    # default (operator design) is channel routing — managed claude flows
-    # through claude-channel.js notifications. Opt this whole suite into the
-    # legacy via-console mode so the historical contracts (consoleDeliveries,
-    # terminal-control inputs, etc.) still apply.
-    # Individual tests for the new channel-route default set this back to
-    # False explicitly.
-    #
-    # Plan 4 (2026-05-25) also flipped managed_via_wrapper and
-    # managed_pty_eager_spawn defaults to ON. Most legacy regressions predate
-    # the wrapper-backed path / eager-spawn behavior; opt this whole suite
-    # back into the pre-Plan-4 defaults so those historical contracts still
-    # apply. The Plan-4 defaults themselves are asserted by
-    # test_settings_include_dashboard_appearance_defaults below.
-    LEGACY_SETTINGS = PRE_PLAN4_SETTINGS
-
     def _register(self, agent_id: str, *, role: str = "coder", **extra):
         payload = {"agentId": agent_id, "role": role}
         payload.update(extra)
@@ -483,14 +462,6 @@ class ApiV2RegressionTests(FastApiTestCase):
         self.assertEqual(settings.json()["reply_reminder_minutes"], 10)
         self.assertEqual(settings.json()["reply_reminder_repeat_minutes"], 10)
         self.assertEqual(settings.json()["reply_reminder_full_every"], 3)
-        self.assertTrue(settings.json()["managed_terminal_backing_enabled"])
-        self.assertTrue(DEFAULT_SETTINGS["managed_pty_eager_spawn"])
-        self.assertEqual(DEFAULT_SETTINGS["managed_via_wrapper"], ["codex", "hermes"])
-        self.assertFalse(settings.json()["managed_pty_eager_spawn"])
-        self.assertFalse(settings.json()["managed_via_wrapper"])
-        self.assertFalse(DEFAULT_SETTINGS["insert_messages_via_console"])
-        self.assertTrue(settings.json()["insert_messages_via_console"])
-        self.assertEqual(settings.json()["worker_idle_close_minutes"], 0)
         self.assertEqual(settings.json()["dashboard_tertiary_color"], "")
 
         updated = self.client.put(
@@ -501,10 +472,6 @@ class ApiV2RegressionTests(FastApiTestCase):
                 "dashboard_primary_color": "#f2b76e",
                 "dashboard_secondary_color": "#8ebaf1",
                 "dashboard_tertiary_color": "#e78776",
-                "managed_terminal_backing_enabled": False,
-                "managed_pty_eager_spawn": False,
-                "managed_via_wrapper": ["hermes"],
-                "insert_messages_via_console": True,
             },
         )
         self.assertEqual(updated.status_code, 200, updated.text)
@@ -513,10 +480,6 @@ class ApiV2RegressionTests(FastApiTestCase):
         self.assertEqual(updated.json()["dashboard_primary_color"], "#f2b76e")
         self.assertEqual(updated.json()["dashboard_secondary_color"], "#8ebaf1")
         self.assertEqual(updated.json()["dashboard_tertiary_color"], "#e78776")
-        self.assertFalse(updated.json()["managed_terminal_backing_enabled"])
-        self.assertFalse(updated.json()["managed_pty_eager_spawn"])
-        self.assertEqual(updated.json()["managed_via_wrapper"], ["hermes"])
-        self.assertTrue(updated.json()["insert_messages_via_console"])
 
     def test_settings_reject_a_malformed_managed_model(self):
         """The THIRD model ingress, and the one with the longest fuse.
@@ -548,26 +511,29 @@ class ApiV2RegressionTests(FastApiTestCase):
         self.assertEqual(r.status_code, 200, r.text)
         self.assertEqual(r.json()["managed_claude_model"], "")
 
-    def test_settings_schema_serves_the_shown_declarations_and_retired_keys_are_ignored(self):
+    def test_settings_schema_serves_every_declaration_and_retired_keys_are_ignored(self):
         # The dashboard draws its settings panel from this route, so what it serves IS the panel.
         from service.api_core.settings_spec import GROUPS, RETIRED, SETTINGS
         served = self.client.get("/api/v1/settings/schema")
         self.assertEqual(served.status_code, 200, served.text)
         body = served.json()
         self.assertEqual(body["groups"], list(GROUPS))
-        self.assertEqual([d["key"] for d in body["settings"]], [s.key for s in SETTINGS if s.shown])
-        self.assertNotIn("managed_pty_eager_spawn", [d["key"] for d in body["settings"]])
-        retired = sorted(RETIRED)[0]
-        r = self.client.put("/api/v1/settings", json={retired: True, "reply_contracts_enabled": False})
+        self.assertEqual([d["key"] for d in body["settings"]], [s.key for s in SETTINGS])
+        # EVERY retired key: a tab opened before the upgrade sends all of them, with whatever its form held.
+        stale_tab = {key: "false" for key in RETIRED}
+        r = self.client.put("/api/v1/settings", json={**stale_tab, "reply_contracts_enabled": False})
         self.assertEqual(r.status_code, 200, r.text)
-        self.assertNotIn(retired, r.json(), "a retired key must be neither stored nor served")
+        self.assertEqual(RETIRED & set(r.json()), set(), "a retired key must not be served")
+        self.assertEqual([row["key"] for row in self._fetchall("SELECT key FROM settings")], ["reply_contracts_enabled"],
+                         "a retired key must not be stored")
         self.assertFalse(r.json()["reply_contracts_enabled"], "a retired key must not block the rest of the save")
         # A row an older version stored stays in the table (this install held `idle_minutes` and
         # `status_engine` rows nothing had read for months); reading must not serve it back.
         from service.api_core.settings import _invalidate_settings_cache
-        self._execute("INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)", (retired, "true"))
+        for key in RETIRED:
+            self._execute("INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)", (key, "true"))
         _invalidate_settings_cache()
-        self.assertNotIn(retired, self.client.get("/api/v1/settings").json())
+        self.assertEqual(RETIRED & set(self.client.get("/api/v1/settings").json()), set())
 
     def test_settings_reject_bad_coercions(self):
         # bughunt 2026-07-03: a bool setting must NOT accept the STRING "false" as True
@@ -575,11 +541,11 @@ class ApiV2RegressionTests(FastApiTestCase):
         # Since 2026-09-19 a value the setting cannot hold is REFUSED with its reason (400) rather than
         # dropped behind a 200 that the dashboard reported as "Saved".
         base = self.client.get("/api/v1/settings").json()
-        r = self.client.put("/api/v1/settings", json={"insert_messages_via_console": "false"})
+        r = self.client.put("/api/v1/settings", json={"managed_reply_capture_fallback": "false"})
         self.assertEqual(r.status_code, 200, r.text)
-        self.assertFalse(r.json()["insert_messages_via_console"], "string 'false' must not set a bool True")
-        r = self.client.put("/api/v1/settings", json={"insert_messages_via_console": "true"})
-        self.assertTrue(r.json()["insert_messages_via_console"])
+        self.assertFalse(r.json()["managed_reply_capture_fallback"], "string 'false' must not set a bool True")
+        r = self.client.put("/api/v1/settings", json={"managed_reply_capture_fallback": "true"})
+        self.assertTrue(r.json()["managed_reply_capture_fallback"])
         r = self.client.put("/api/v1/settings", json={"reply_contracts_enabled": "yes-please"})
         self.assertEqual(r.status_code, 400, r.text)
         self.assertIn("reply_contracts_enabled", r.json()["detail"])
@@ -589,12 +555,12 @@ class ApiV2RegressionTests(FastApiTestCase):
         # serialize inf, but a real client sends "1e999", which the server's parser turns into inf.
         r = self.client.put(
             "/api/v1/settings",
-            content=b'{"dashboard_refresh_seconds": 1e999}',
+            content=b'{"usage_poll_minutes": 1e999}',
             headers={"Content-Type": "application/json"},
         )
         self.assertEqual(r.status_code, 400, r.text)
-        self.assertEqual(self.client.get("/api/v1/settings").json()["dashboard_refresh_seconds"],
-                         base["dashboard_refresh_seconds"])
+        self.assertEqual(self.client.get("/api/v1/settings").json()["usage_poll_minutes"],
+                         base["usage_poll_minutes"])
 
     def test_analytics_range_filters_run_mix_and_all_time_series(self):
         self._register("lead")
@@ -846,7 +812,6 @@ class ApiV2RegressionTests(FastApiTestCase):
         self.assertEqual(settings.status_code, 200, settings.text)
         self.assertEqual(settings.json().get("managed_codex_model"), "")
         self.assertEqual(settings.json().get("managed_claude_model"), "")
-        self.assertEqual(settings.json().get("managed_pi_model"), "")
         publish(self, environment_id="wsl:test-host:default", machine_id="linux:test-host", bridge_id="bridge-current")
 
         created = self.client.post(
@@ -3046,40 +3011,7 @@ class ApiV2RegressionTests(FastApiTestCase):
         self.assertEqual(execution_mode2, None)
         self.assertIn("managed-run", error2 or "")
 
-    def test_managed_via_wrapper_routes_dispatch_as_channel(self):
-        # Unified-backing refactor: when managed_via_wrapper includes a runtime,
-        # _agent_execution_mode returns 'channel' for managed dispatches so the
-        # wrapper's child bridge (claiming with executionModes=['channel',
-        # 'resident']) picks it up. Main bridge's dispatch loop has been
-        # gated off for this runtime (Task A4).
-        from service.api_core.execution_mode import _agent_execution_mode
-        class _R(dict):
-            def keys(self): return super().keys()
-        managed_hermes = _R({
-            "id": "h-managed-wrapped",
-            "runtime": "hermes",
-            "session_mode": "managed",
-            "session_handle": "",
-            "launch_mode": "detached",
-            "capabilities": '["managed-run","native-managed-run","resume","interrupt","spawn"]',
-            "runtime_config": "{}",
-        })
-        # Without settings: existing behavior (returns 'managed').
-        mode_default, _ = _agent_execution_mode(managed_hermes)
-        self.assertEqual(mode_default, "managed", "default behavior unchanged when no settings passed")
-        # With settings flagging hermes wrapper-backed: returns 'channel'.
-        settings = {"managed_via_wrapper": ["hermes"]}
-        mode_wrapped, error = _agent_execution_mode(managed_hermes, settings=settings)
-        self.assertIsNone(error)
-        self.assertEqual(mode_wrapped, "channel",
-                         f"wrapper-backed hermes managed must route as channel; got {mode_wrapped}")
-        # Codex NOT in the wrapper list: still managed (mixed runtime opt-in).
-        managed_codex = _R({**managed_hermes, "id": "c-managed", "runtime": "codex"})
-        mode_codex, _ = _agent_execution_mode(managed_codex, settings=settings)
-        self.assertEqual(mode_codex, "managed", "codex unflagged stays on managed")
-
     def test_wrapper_backed_codex_spawn_initial_message_routes_as_channel(self):
-        self.client.put("/api/v1/settings", json={"managed_via_wrapper": ["codex", "hermes"]})
         self._create_running_session(
             agent_id="codex-initial-channel",
             runtime="codex",
@@ -3093,34 +3025,12 @@ class ApiV2RegressionTests(FastApiTestCase):
         self.assertIsNotNone(run)
         self.assertEqual(run["execution_mode"], "channel")
 
-    def test_managed_via_wrapper_forces_eager_pty_spawn(self):
-        # Unified-backing refactor: when managed_via_wrapper includes a runtime,
-        # the wrapper PTY must pre-exist at spawn-request running transition.
-        # Otherwise the main bridge stops claiming managed runs for that
-        # runtime (Task A4 gate) AND the wrapper child bridge doesn't exist
-        # yet → dispatches queue forever.
-        self.client.put("/api/v1/settings", json={
-            "managed_terminal_backing_enabled": True,
-            "managed_pty_eager_spawn": False,  # NOT relying on the general eager flag
-            "managed_via_wrapper": ["hermes"],
-        })
-        session_id = self._create_running_session(terminal=True, runtime="hermes")
-        rows = self._fetchall("SELECT id FROM terminal_sessions WHERE session_id = ?", (session_id,))
-        self.assertGreaterEqual(
-            len(rows), 1,
-            "wrapper-backed managed must eagerly spawn the PTY even when managed_pty_eager_spawn is false",
-        )
-
     def test_ensure_managed_pty_writes_terminal_id_into_agent_runtime_state(self):
         # The wrapper PTY's terminal_session id must land in agents.runtime_state.terminalId
         # so the dashboard's chooseSessionConsoleWidget renders xterm against it.
         # Before this fix only the native-RPC ensure_virtual_terminal path published
         # virtualTerminalId (api_v2.py:7396); the wrapper PTY's row was orphaned from
         # the dashboard POV (operator-reported 2026-05-24).
-        self.client.put("/api/v1/settings", json={
-            "managed_terminal_backing_enabled": True,
-            "managed_pty_eager_spawn": True,
-        })
         session_id = self._create_running_session(terminal=True, runtime="hermes")
         # The spawn-request running transition with eager_spawn=True triggers
         # _ensure_managed_pty_for_dispatch which inserts a terminal_session row.
@@ -3135,34 +3045,6 @@ class ApiV2RegressionTests(FastApiTestCase):
                       "_ensure_managed_pty_for_dispatch must publish terminalId in agents.runtime_state")
         self.assertTrue(rs["terminalId"].startswith("term_"),
                         f"terminalId must be a real terminal_session id, got {rs['terminalId']!r}")
-
-    def test_managed_via_wrapper_for_runtime_handles_bool_list_none(self):
-        from service.api_core.capabilities import _managed_via_wrapper_for_runtime
-        # Off: returns False for all runtimes. (Plan 4 (2026-05-25)
-        # flipped the DEFAULT to ON, so `{}` now resolves via
-        # DEFAULT_SETTINGS to ["codex","hermes","pi"]. The off-state
-        # contract still holds when callers pass an explicit False.)
-        self.assertFalse(_managed_via_wrapper_for_runtime({"managed_via_wrapper": False}, "hermes"))
-        self.assertFalse(_managed_via_wrapper_for_runtime({"managed_via_wrapper": False}, "codex"))
-        # True: returns True for runtimes whose adapter declares
-        # preferred_delivery_mode == "managed-via-wrapper" (codex/hermes).
-        self.assertTrue(_managed_via_wrapper_for_runtime({"managed_via_wrapper": True}, "hermes"))
-        self.assertTrue(_managed_via_wrapper_for_runtime({"managed_via_wrapper": True}, "codex"))
-        # claude-code is already wrapper-backed via claude-channel; not gated by this flag.
-        self.assertFalse(_managed_via_wrapper_for_runtime({"managed_via_wrapper": True}, "claude-code"))
-        # Pi/OMP stays native RPC because OMP is single-client and the
-        # dashboard Console must attach to the same virtual RPC stream that
-        # chat dispatch uses, not a sibling pi-aify PTY.
-        self.assertFalse(_managed_via_wrapper_for_runtime({"managed_via_wrapper": True}, "pi"))
-        self.assertFalse(_managed_via_wrapper_for_runtime({"managed_via_wrapper": ["pi"]}, "pi"))
-        # opencode adapter prefers "managed" (native RPC), not "managed-via-wrapper",
-        # so it stays out even when the setting is True.
-        self.assertFalse(_managed_via_wrapper_for_runtime({"managed_via_wrapper": True}, "opencode"))
-        # List: only listed eligible runtimes route via wrapper.
-        self.assertTrue(_managed_via_wrapper_for_runtime({"managed_via_wrapper": ["hermes"]}, "hermes"))
-        self.assertFalse(_managed_via_wrapper_for_runtime({"managed_via_wrapper": ["hermes"]}, "codex"))
-        # Unknown runtime: always False (defensive).
-        self.assertFalse(_managed_via_wrapper_for_runtime({"managed_via_wrapper": True}, "unknown"))
 
     def test_resident_hermes_with_gateway_url_does_not_require_session_handle(self):
         # Operator-reported 2026-05-24: sc-hermes-test-2 → sc-hermes-test-1
@@ -3234,16 +3116,13 @@ class ApiV2RegressionTests(FastApiTestCase):
         self.assertIsNone(mode3)
         self.assertIn("gatewayurl", (error3 or "").lower())
 
-    def test_managed_pty_eager_spawn_creates_terminal_at_spawn_request_running(self):
-        # Slices 1/2/4: when managed_pty_eager_spawn is on AND
-        # managed_terminal_backing_enabled is on, the wrapper PTY is
-        # created the moment the spawn-request transitions to running.
+    def test_a_running_spawn_request_has_its_console_already(self):
+        # The wrapper PTY is created the moment the spawn-request transitions to running.
         # Operator-visible effect: console pre-exists by the time the
         # first dispatch arrives, so no "console pops up when I send"
         # UI symptom. Subsequent sends reuse via slice-3's
         # console-attach reuse + the dispatch _active_terminal_for_agent
         # lookup in _ensure_managed_pty_for_dispatch.
-        self.client.put("/api/v1/settings", json={"managed_pty_eager_spawn": True})
         # Run the standard spawn-request->running flow via _create_running_session.
         session_id = self._create_running_session(terminal=True)
         # A terminal_session for this agent now exists eagerly.
@@ -3258,23 +3137,6 @@ class ApiV2RegressionTests(FastApiTestCase):
         # The agent_session points at it.
         sess = self._fetchone("SELECT terminal_id, terminal_status FROM agent_sessions WHERE id = ?", (session_id,))
         self.assertEqual(sess["terminal_id"], terminals[0]["id"])
-
-    def test_managed_pty_eager_spawn_default_off_preserves_prior_behavior(self):
-        # Pre-Plan-4 contract guard: lazy-PTY behavior with the flag
-        # explicitly OFF. Plan 4 (2026-05-25) flipped the default to
-        # ON; this test now explicitly opts out via settings to keep
-        # the legacy-lazy contract covered. The post-Plan-4 default-ON
-        # assertion lives in test_settings_include_dashboard_appearance_defaults.
-        self.client.put("/api/v1/settings", json={"managed_pty_eager_spawn": False})
-        session_id = self._create_running_session(terminal=True)
-        terminals = self._fetchall(
-            "SELECT id FROM terminal_sessions WHERE session_id = ?",
-            (session_id,),
-        )
-        self.assertEqual(
-            len(terminals), 0,
-            f"with eager-spawn off, no terminal_session must exist at spawn-request running; got {[dict(r) for r in terminals]}",
-        )
 
     def test_console_start_reuses_existing_live_terminal_session(self):
         # Slice 3: clicking Start Console (or auto-attaching via the
@@ -3761,7 +3623,6 @@ class ApiV2RegressionTests(FastApiTestCase):
             self.assertIn(words, inside)
 
     def test_managed_dispatch_native_runtime_can_fall_back_to_native_when_terminal_backing_disabled(self):
-        self.client.put("/api/v1/settings", json={"managed_terminal_backing_enabled": False})
         # codex only since D8: pi and opencode are no harness a definition can name, so no managed worker of
         # either can be started (test_spawn_request_refusals.py).
         for runtime, handle in (("codex", "codex-thread-1"),):
@@ -4872,7 +4733,6 @@ class ApiV2RegressionTests(FastApiTestCase):
         self.assertEqual(run["summary"], "")
 
     def test_dispatch_claim_includes_scoped_direct_conversation_context(self):
-        self.client.put("/api/v1/settings", json={"managed_terminal_backing_enabled": False})
         # No `dashboard` agent row: the dashboard is not an agent, and the name is reserved.
         self._create_running_session(
             agent_id="worker",
@@ -6005,7 +5865,6 @@ class ApiV2RegressionTests(FastApiTestCase):
         # the resulting dispatch_run carries execution_mode='channel'
         # so claude-channel.js claims it. (Earlier name was
         # claude_managed_channel_only with inverted polarity.)
-        self.client.put("/api/v1/settings", json={"insert_messages_via_console": False})
         self._heartbeat_environment(
             terminal=True,
             pty=True,
@@ -6176,7 +6035,6 @@ class ApiV2RegressionTests(FastApiTestCase):
         self.assertEqual(run["status"], "failed", "different-owner re-register must fail the prior owner's in-flight run")
 
     def test_resident_registration_does_not_claim_queued_managed_run_without_manual_switch(self):
-        self.client.put("/api/v1/settings", json={"managed_terminal_backing_enabled": False})
         self._register(
             "resident-queue",
             runtime="codex",
@@ -6769,7 +6627,6 @@ class ApiV2RegressionTests(FastApiTestCase):
         self.assertEqual(rows_after, [])
 
     def test_unsending_queued_message_cancels_attached_dispatch_run(self):
-        self.client.put("/api/v1/settings", json={"managed_terminal_backing_enabled": False})
         self._register("lead", runtime="codex", sessionMode="managed")
         self._create_running_session(
             agent_id="manager",
@@ -7424,7 +7281,6 @@ class ApiV2RegressionTests(FastApiTestCase):
         # Review of d7173725: a recipient that passed the preflight but failed at launch lands in not_started
         # with no run. The launch seam is substituted, which is route evidence, not a native failure.
         from unittest import mock
-        self.client.put("/api/v1/settings", json={"managed_terminal_backing_enabled": False})
         self._register("lead", runtime="codex", sessionMode="managed")
         self._create_running_session(agent_id="healthy", role="crew", terminal=True, runtime="codex",
                                      terminal_runtimes=["codex"], session_handle="thread-healthy")
@@ -7433,7 +7289,7 @@ class ApiV2RegressionTests(FastApiTestCase):
         ok = self._send_message(from_agent="lead", to="healthy", type="request", subject="control", body="x", trigger=True)
         self.assertEqual([run["targetAgentId"] for run in ok["dispatchRuns"]], ["healthy"], ok)
 
-        async def fails_late(channel_backing_failed, console_recipients, db, launchable, not_started, req, settings):
+        async def fails_late(channel_backing_failed, console_recipients, db, launchable, not_started, req):
             for recipient_id, _mode in launchable:
                 not_started.append({"targetAgentId": recipient_id, "reason": "launch failed after the preflight"})
 
@@ -7470,7 +7326,6 @@ class ApiV2RegressionTests(FastApiTestCase):
         self.assertEqual(sent["notStarted"][0]["recipientStatus"], "migrating", "its own reason, not a forced offline")
 
     def test_a_mixed_send_wakes_the_healthy_recipient_and_stores_the_other_unwoken(self):
-        self.client.put("/api/v1/settings", json={"managed_terminal_backing_enabled": False})
         self._register("lead", runtime="codex", sessionMode="managed")
         self._create_running_session(agent_id="healthy", role="crew", terminal=True, runtime="codex",
                                      terminal_runtimes=["codex"], session_handle="thread-healthy")
@@ -7557,7 +7412,6 @@ class ApiV2RegressionTests(FastApiTestCase):
         self.assertIsNone(self._fetchone("SELECT id FROM dispatch_runs WHERE target_agent = ?", ("dashboard",)))
 
     def test_async_manager_summary_is_reported_to_dashboard_chat(self):
-        self.client.put("/api/v1/settings", json={"managed_terminal_backing_enabled": False})
         self._create_running_session(
             agent_id="manager",
             role="manager",
@@ -7610,7 +7464,6 @@ class ApiV2RegressionTests(FastApiTestCase):
         self.assertEqual(count["c"], 1)
 
     def test_async_manager_summary_does_not_duplicate_explicit_dashboard_reply(self):
-        self.client.put("/api/v1/settings", json={"managed_terminal_backing_enabled": False})
         # Registered, not started: since D8 no managed opencode worker can be started (it is no harness a
         # definition can name), and the delivery path under test does not need one.
         self._register("manager", role="manager", runtime="opencode", sessionMode="managed", launchMode="managed",
@@ -7728,7 +7581,6 @@ class ApiV2RegressionTests(FastApiTestCase):
         self.assertEqual((queued_row["queue_if_busy"], queued_row["steer_if_busy"]), (1, 0))
 
     def test_normal_send_to_busy_opencode_target_steers(self):
-        self.client.put("/api/v1/settings", json={"managed_terminal_backing_enabled": False})
         self._register("lead", runtime="codex", sessionMode="managed")
         self._register("qa", runtime="codex", sessionMode="managed")
         # Registered, not started: since D8 no managed opencode worker can be started (it is no harness a
@@ -9571,14 +9423,6 @@ class ApiV2RegressionTests(FastApiTestCase):
         # Phase 2: when NO online env advertises the runtime, the send must
         # reject — but with the clear "no online environment can host" hint,
         # not a misleading wrapper-PTY message, and create no spawn_request.
-        self.client.put(
-            "/api/v1/settings",
-            json={
-                "insert_messages_via_console": False,
-                "managed_via_wrapper": ["codex", "hermes"],
-                "managed_terminal_backing_enabled": True,
-            },
-        )
         self._register("orphan-codex", runtime="codex", sessionMode="managed")
         sent = self._send_message(
             from_agent="dashboard",
@@ -9600,14 +9444,6 @@ class ApiV2RegressionTests(FastApiTestCase):
         # offline bound env (so it waits for that env to return); the auto-bind
         # fallback is only for agents with NO usable bound env. Pins the
         # no-migrate contract end-to-end through the send path.
-        self.client.put(
-            "/api/v1/settings",
-            json={
-                "insert_messages_via_console": False,
-                "managed_via_wrapper": ["codex", "hermes"],
-                "managed_terminal_backing_enabled": True,
-            },
-        )
         # env_A advertises codex; env_B (online) also advertises codex.
         self._heartbeat_environment(
             id="env_A", bridgeId="bridge-A", machineId="linux:a",
@@ -9643,16 +9479,6 @@ class ApiV2RegressionTests(FastApiTestCase):
         self.assertEqual(len(rows), 0, f"no spawn_request — must not silently migrate to env_B; got {rows}")
 
     # ── Phase 3: explicit disable (stop) = hard-block, no auto-start ───────
-    def _modern_wrapper_settings(self):
-        self.client.put(
-            "/api/v1/settings",
-            json={
-                "insert_messages_via_console": False,
-                "managed_via_wrapper": ["codex", "hermes"],
-                "managed_terminal_backing_enabled": True,
-            },
-        )
-
     def _codex_env_online(self):
         self._heartbeat_environment(
             id="env_codex",
@@ -9670,7 +9496,6 @@ class ApiV2RegressionTests(FastApiTestCase):
         # NOT auto-start (no Phase 2 cold-start spawn_request) and must refuse
         # dispatches from OTHER agents, even when an online env could host it.
         # Operator policy: a disabled agent stays down until re-enabled.
-        self._modern_wrapper_settings()
         self._codex_env_online()
         self._register("disabled-codex", runtime="codex", sessionMode="managed")
         # Operator disables it.
@@ -9698,7 +9523,6 @@ class ApiV2RegressionTests(FastApiTestCase):
     def test_resume_reenables_disabled_agent_for_coldstart(self):
         # Phase 3: disabling is operator-reversible. After Resume the agent is
         # `available` again and a send auto-starts it (Phase 2 cold-start).
-        self._modern_wrapper_settings()
         self._codex_env_online()
         self._register("toggle-codex", runtime="codex", sessionMode="managed")
         self.client.post("/api/v1/agents/toggle-codex/control", json={"action": "stop", "from_agent": "dashboard"})
@@ -10303,269 +10127,6 @@ class ApiV2RegressionTests(FastApiTestCase):
         a2 = r2.json()["agent"]
         self.assertEqual(a2.get("sessionMode"), "managed")
         self.assertEqual(a2.get("consoleAvailable"), True)
-
-    def test_idle_virtual_rpc_workers_auto_close_when_setting_enabled(self):
-        # Operator-driven feature: managed worker terminal_sessions whose
-        # updated_at is older than worker_idle_close_minutes AND have no
-        # in-flight dispatch runs get auto-closed by the periodic reconciler.
-        self.client.put("/api/v1/settings", json={"worker_idle_close_minutes": 5})
-        self._heartbeat_environment(
-            id="env_idle_close",
-            bridgeId="bridge-idle-close",
-            machineId="linux:idle-close",
-            runtimes=[
-                {
-                    "runtime": "pi",
-                    "modes": ["managed-warm"],
-                    "capabilities": {"interrupt": True},
-                }
-            ],
-        )
-        self._register("idle-pi", runtime="pi", sessionMode="managed")
-        self._execute(
-            """
-            INSERT INTO agent_sessions (
-                id, agent_id, environment_id, runtime, workspace, mode,
-                owner_mode, owner_bridge_id, terminal_id, terminal_status,
-                terminal_command, terminal_workspace, process_id, session_handle,
-                app_server_url, spawn_spec_id, spawn_request_id, capabilities,
-                telemetry, status, started_at, last_seen, ended_at
-            ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
-            """,
-            (
-                "sess_idle_close_1", "idle-pi", "env_idle_close", "pi", "/w", "managed",
-                "managed", "bridge-idle-close", "vterm_idle_close_1", "running",
-                "aify://virtual-rpc/pi", "/w", "", "pi-handle", "", None, None,
-                "{}", "{}", "running", _now(), _now(), None,
-            ),
-        )
-        # Stale terminal_session (updated 30 min ago).
-        stale_at = (datetime.now(timezone.utc) - timedelta(minutes=30)).strftime("%Y-%m-%dT%H:%M:%SZ")
-        self._execute(
-            """
-            INSERT INTO terminal_sessions (
-                id, session_id, agent_id, environment_id, bridge_id, runtime,
-                workspace, command, output, status, requested_by,
-                created_at, updated_at, stopped_at, error
-            ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
-            """,
-            (
-                "vterm_idle_close_1", "sess_idle_close_1", "idle-pi", "env_idle_close",
-                "bridge-idle-close", "pi", "/w", "aify://virtual-rpc/pi",
-                "", "running", "bridge-rpc", stale_at, stale_at, None, "",
-            ),
-        )
-        self._execute(
-            "UPDATE agents SET runtime_state = ? WHERE id = ?",
-            (json.dumps({"virtualTerminal": True, "virtualTerminalId": "vterm_idle_close_1"}), "idle-pi"),
-        )
-
-        # Run the reconciler.
-        async def _run():
-            from service.db import get_db as _get_db
-            db = await _get_db()
-            try:
-                return await _close_idle_virtual_rpc_workers(db, idle_close_minutes=1, limit=10)
-            finally:
-                await db.commit()
-                await db.close()
-        closed = asyncio.run(_run())
-        self.assertEqual(len(closed), 1, closed)
-        self.assertEqual(closed[0]["agentId"], "idle-pi")
-
-        # Terminal stopped, agent runtime_state cleared.
-        term = self._fetchone("SELECT status FROM terminal_sessions WHERE id = ?", ("vterm_idle_close_1",))
-        self.assertEqual(term["status"], "stopped")
-        agent_row = self._fetchone("SELECT runtime_state FROM agents WHERE id = ?", ("idle-pi",))
-        rs = json.loads(agent_row["runtime_state"] or "{}")
-        self.assertNotIn("virtualTerminalId", rs)
-
-    def test_idle_managed_wrapper_worker_auto_close_enqueues_stop_control(self):
-        self.client.put("/api/v1/settings", json={"worker_idle_close_minutes": 5})
-        self._heartbeat_environment(
-            id="env_idle_wrapper",
-            bridgeId="bridge-idle-wrapper",
-            machineId="linux:idle-wrapper",
-            runtimes=[{"runtime": "hermes", "modes": ["managed-warm"], "capabilities": {"interrupt": True}}],
-        )
-        self._register("idle-hermes", runtime="hermes", sessionMode="managed")
-        stale_at = (datetime.now(timezone.utc) - timedelta(minutes=30)).strftime("%Y-%m-%dT%H:%M:%SZ")
-        self._execute(
-            """
-            INSERT INTO agent_sessions (
-                id, agent_id, environment_id, runtime, workspace, mode,
-                owner_mode, owner_bridge_id, terminal_id, terminal_status,
-                terminal_command, terminal_workspace, process_id, session_handle,
-                app_server_url, spawn_spec_id, spawn_request_id, capabilities,
-                telemetry, status, started_at, last_seen, ended_at
-            ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
-            """,
-            (
-                "sess_idle_wrapper", "idle-hermes", "env_idle_wrapper", "hermes", "/w", "managed",
-                "managed", "bridge-idle-wrapper", "term_idle_wrapper", "attached",
-                "hermes-aify --aify-agent idle-hermes --resume h1", "/w", "", "h1", "", None, None,
-                "{}", "{}", "running", stale_at, stale_at, None,
-            ),
-        )
-        self._execute(
-            """
-            INSERT INTO terminal_sessions (
-                id, session_id, agent_id, environment_id, bridge_id, runtime,
-                workspace, command, output, status, requested_by,
-                created_at, updated_at, stopped_at, error
-            ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
-            """,
-            (
-                "term_idle_wrapper", "sess_idle_wrapper", "idle-hermes", "env_idle_wrapper",
-                "bridge-idle-wrapper", "hermes", "/w", "hermes-aify --aify-agent idle-hermes --resume h1",
-                "", "attached", "dashboard", stale_at, stale_at, None, "",
-            ),
-        )
-        self._execute(
-            "UPDATE agents SET runtime_state = ? WHERE id = ?",
-            (json.dumps({"terminalId": "term_idle_wrapper"}), "idle-hermes"),
-        )
-
-        async def _run():
-            from service.db import get_db as _get_db
-            db = await _get_db()
-            try:
-                return await _close_idle_virtual_rpc_workers(db, idle_close_minutes=1, limit=10)
-            finally:
-                await db.commit()
-                await db.close()
-
-        closed = asyncio.run(_run())
-        self.assertEqual(closed, [{"terminalId": "term_idle_wrapper", "agentId": "idle-hermes"}])
-        term = self._fetchone("SELECT status FROM terminal_sessions WHERE id = ?", ("term_idle_wrapper",))
-        self.assertEqual(term["status"], "stopping")
-        control = self._fetchone(
-            "SELECT action, status, requested_by FROM terminal_controls WHERE terminal_id = ?",
-            ("term_idle_wrapper",),
-        )
-        self.assertEqual(control["action"], "stop")
-        self.assertEqual(control["status"], "pending")
-        self.assertEqual(control["requested_by"], "auto-close-idle-worker")
-        session = self._fetchone("SELECT terminal_status FROM agent_sessions WHERE id = ?", ("sess_idle_wrapper",))
-        self.assertEqual(session["terminal_status"], "stopping")
-        agent_row = self._fetchone("SELECT runtime_state FROM agents WHERE id = ?", ("idle-hermes",))
-        self.assertNotIn("terminalId", json.loads(agent_row["runtime_state"] or "{}"))
-
-    def test_idle_managed_wrapper_without_bridge_owner_marks_stopped(self):
-        self.client.put("/api/v1/settings", json={"worker_idle_close_minutes": 5})
-        self._heartbeat_environment(
-            id="env_idle_orphan",
-            bridgeId="bridge-idle-orphan",
-            machineId="linux:idle-orphan",
-            runtimes=[{"runtime": "codex", "modes": ["managed-warm"], "capabilities": {"interrupt": True}}],
-        )
-        self._register("idle-orphan-codex", runtime="codex", sessionMode="managed")
-        stale_at = (datetime.now(timezone.utc) - timedelta(minutes=30)).strftime("%Y-%m-%dT%H:%M:%SZ")
-        self._execute(
-            """
-            INSERT INTO agent_sessions (
-                id, agent_id, environment_id, runtime, workspace, mode,
-                owner_mode, owner_bridge_id, terminal_id, terminal_status,
-                terminal_command, terminal_workspace, process_id, session_handle,
-                app_server_url, spawn_spec_id, spawn_request_id, capabilities,
-                telemetry, status, started_at, last_seen, ended_at
-            ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
-            """,
-            (
-                "sess_idle_orphan", "idle-orphan-codex", "env_idle_orphan", "codex", "/w", "managed",
-                "managed", "bridge-idle-orphan", "term_idle_orphan", "running",
-                "codex-aify --aify-agent idle-orphan-codex", "/w", "", "codex-orphan", "", None, None,
-                "{}", "{}", "running", stale_at, stale_at, None,
-            ),
-        )
-        self._execute(
-            """
-            INSERT INTO terminal_sessions (
-                id, session_id, agent_id, environment_id, bridge_id, runtime,
-                workspace, command, output, status, requested_by,
-                created_at, updated_at, stopped_at, error
-            ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
-            """,
-            (
-                "term_idle_orphan", "sess_idle_orphan", "idle-orphan-codex", "env_idle_orphan", "",
-                "codex", "/w", "codex-aify --aify-agent idle-orphan-codex",
-                "", "running", "dashboard", stale_at, stale_at, None, "",
-            ),
-        )
-
-        async def _run():
-            from service.db import get_db as _get_db
-            db = await _get_db()
-            try:
-                return await _close_idle_virtual_rpc_workers(db, idle_close_minutes=1, limit=10)
-            finally:
-                await db.commit()
-                await db.close()
-
-        self.assertEqual(asyncio.run(_run()), [{"terminalId": "term_idle_orphan", "agentId": "idle-orphan-codex"}])
-        term = self._fetchone("SELECT status FROM terminal_sessions WHERE id = ?", ("term_idle_orphan",))
-        self.assertEqual(term["status"], "stopped")
-        control = self._fetchone(
-            "SELECT COUNT(*) AS count FROM terminal_controls WHERE terminal_id = ?",
-            ("term_idle_orphan",),
-        )
-        self.assertEqual(control["count"], 0)
-
-    def test_idle_worker_auto_close_is_off_at_zero_minutes(self):
-        # One setting since 2026-09-19: `worker_idle_close_minutes`, 0 = off.
-        self.client.put("/api/v1/settings", json={"worker_idle_close_minutes": 0})
-        self._heartbeat_environment(
-            id="env_idle_disabled",
-            bridgeId="bridge-idle-disabled",
-            machineId="linux:idle-disabled",
-            runtimes=[{"runtime": "pi", "modes": ["managed-warm"], "capabilities": {}}],
-        )
-        self._register("disabled-pi", runtime="pi", sessionMode="managed")
-        stale_at = (datetime.now(timezone.utc) - timedelta(minutes=30)).strftime("%Y-%m-%dT%H:%M:%SZ")
-        self._execute(
-            """
-            INSERT INTO agent_sessions (
-                id, agent_id, environment_id, runtime, workspace, mode,
-                owner_mode, owner_bridge_id, terminal_id, terminal_status,
-                terminal_command, terminal_workspace, process_id, session_handle,
-                app_server_url, spawn_spec_id, spawn_request_id, capabilities,
-                telemetry, status, started_at, last_seen, ended_at
-            ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
-            """,
-            (
-                "sess_idle_disabled", "disabled-pi", "env_idle_disabled", "pi", "/w", "managed",
-                "managed", "bridge-idle-disabled", "vterm_idle_disabled", "running",
-                "aify://virtual-rpc/pi", "/w", "", "pi-handle-disabled", "", None, None,
-                "{}", "{}", "running", stale_at, stale_at, None,
-            ),
-        )
-        self._execute(
-            """
-            INSERT INTO terminal_sessions (
-                id, session_id, agent_id, environment_id, bridge_id, runtime,
-                workspace, command, output, status, requested_by,
-                created_at, updated_at, stopped_at, error
-            ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
-            """,
-            (
-                "vterm_idle_disabled", "sess_idle_disabled", "disabled-pi", "env_idle_disabled",
-                "bridge-idle-disabled", "pi", "/w", "aify://virtual-rpc/pi",
-                "", "running", "bridge-rpc", stale_at, stale_at, None, "",
-            ),
-        )
-
-        async def _run():
-            from service.db import get_db as _get_db
-            db = await _get_db()
-            try:
-                return await _close_idle_virtual_rpc_workers(db, idle_close_minutes=0, limit=10)
-            finally:
-                await db.commit()
-                await db.close()
-
-        self.assertEqual(asyncio.run(_run()), [])
-        term = self._fetchone("SELECT status FROM terminal_sessions WHERE id = ?", ("vterm_idle_disabled",))
-        self.assertEqual(term["status"], "running")
 
     def test_agent_favorite_endpoint_toggles_and_returns_in_payload(self):
         self._register("fav-agent")
@@ -11481,7 +11042,6 @@ class ApiV2RegressionTests(FastApiTestCase):
         # The suite opts into legacy via-console (insert_messages_via_console=True),
         # under which reroute is a deliberate no-op. Flip to the channel-route
         # default for this test so the reroute path is exercised.
-        self.client.put("/api/v1/settings", json={"insert_messages_via_console": False})
         self._heartbeat_environment(
             runtimes=[{"runtime": "hermes", "modes": ["resident"], "capabilities": {}}],
         )
@@ -11505,7 +11065,6 @@ class ApiV2RegressionTests(FastApiTestCase):
     def test_reroute_does_not_touch_non_channel_runtime(self):
         # A pi run (not in _CHANNEL_MANAGED_RUNTIMES | _CHANNEL_FLAG_GATED_RUNTIMES)
         # must NOT be rerouted even with a live sidecar bridge present.
-        self.client.put("/api/v1/settings", json={"insert_messages_via_console": False})
         self._heartbeat_environment(
             runtimes=[{"runtime": "pi", "modes": ["managed-warm"], "capabilities": {}}],
         )
@@ -11698,14 +11257,6 @@ class ApiV2RegressionTests(FastApiTestCase):
 
     # ── Phase 1 G1: coldstart carries the agent's native session handle ──────
     def _online_codex_env_for_coldstart(self, env_id="env_g1"):
-        self.client.put(
-            "/api/v1/settings",
-            json={
-                "insert_messages_via_console": False,
-                "managed_via_wrapper": ["codex", "hermes"],
-                "managed_terminal_backing_enabled": True,
-            },
-        )
         self._heartbeat_environment(
             id=env_id,
             bridgeId="bridge-g1",
@@ -11722,7 +11273,7 @@ class ApiV2RegressionTests(FastApiTestCase):
             try:
                 settings = await _load_settings(db)
                 created = await dispatch_start._coldstart_spawn_request_for_dispatch(
-                    db, agent_id, runtime="codex", settings=settings, requested_by="test",
+                    db, agent_id, runtime="codex", requested_by="test",
                 )
                 await db.commit()
                 return created

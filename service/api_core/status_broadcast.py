@@ -24,9 +24,8 @@ async def _broadcast_agent_status(ws, db, agent_id: str) -> None:
     await _push_word(ws, db, agent_id)
 
 
-async def _broadcast_engine_status(ws, db, agent_id: str, *, settings=None) -> None:
-    """Push one agent's word to dashboards the moment an event moved it. `settings` is accepted from callers that
-    hold them and is no longer read."""
+async def _broadcast_engine_status(ws, db, agent_id: str) -> None:
+    """Push one agent's word to dashboards the moment an event moved it."""
     await _push_word(ws, db, agent_id)
 
 

@@ -138,7 +138,7 @@ class BugDColdstartSelfHealTests(FastApiTestCase):
             try:
                 settings = await _load_settings(db)
                 created = await dispatch_start._coldstart_spawn_request_for_dispatch(
-                    db, agent_id, runtime=runtime, settings=settings, requested_by="test",
+                    db, agent_id, runtime=runtime, requested_by="test",
                 )
                 await db.commit()
                 return created

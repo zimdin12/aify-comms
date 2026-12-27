@@ -33,7 +33,6 @@ ENVIRONMENT = "linux:test-host:default"
 
 
 class TerminalRecordsHowItEndedTests(FastApiTestCase):
-    LEGACY_SETTINGS = {"managed_via_wrapper": ["codex", "hermes"]}
 
     AGENT = "exit-probe-agent"
     TERMINAL = "term_exit_probe"

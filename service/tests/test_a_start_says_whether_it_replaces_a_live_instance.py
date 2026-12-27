@@ -122,7 +122,7 @@ class AStartSaysWhetherItReplacesALiveInstance(FastApiTestCase):
                 await db.execute("UPDATE terminal_sessions SET status = 'stopped' WHERE id = ?", (first["id"],))
                 await db.execute("UPDATE agent_sessions SET terminal_id = '', terminal_status = '' WHERE agent_id = ?", (agent_id,))
                 terminal = await _ensure_managed_pty_for_dispatch(
-                    db, agent_id, runtime="claude-code", settings=await _load_settings(db), requested_by="dispatch")
+                    db, agent_id, runtime="claude-code", requested_by="dispatch")
                 await db.commit()
                 return terminal
             finally:
@@ -238,7 +238,7 @@ class AStartSaysWhetherItReplacesALiveInstance(FastApiTestCase):
             db = await get_db()
             try:
                 started = await _coldstart_spawn_request_for_dispatch(
-                    db, agent_id, runtime="claude-code", settings=await _load_settings(db), requested_by="sc-fixtureowner")
+                    db, agent_id, runtime="claude-code", requested_by="sc-fixtureowner")
                 await db.commit()
                 return started
             finally:

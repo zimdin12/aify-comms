@@ -67,7 +67,6 @@ from service.api_core.serialization import (
     _machine_ids_same_host,
     _row_require_reply,
 )
-from service.api_core.settings import _load_settings
 from service.api_core.ws import _get_ws
 from service.clock import (
     iso_to_epoch as _iso_to_epoch,
@@ -86,13 +85,6 @@ async def _claim_dispatch_once(req: DispatchClaimRequest, request: Request):
     db = await get_db(busy_timeout_ms=SQLITE_CLAIM_BUSY_TIMEOUT_MS)
     try:
         await db.execute("BEGIN IMMEDIATE")
-        # Plan 5 (2026-05-25): settings is needed below for the `_agent_execution_mode` call, so
-        # the wrapper-backed channel route fires symmetrically with the dispatch-create path. That
-        # call now lives in `api_core/claim_run_selection.py`, which is why `claim_settings` is read
-        # here and passed down rather than used in this function. (The comment also cited "line
-        # 1047", from a file that no longer exists at that length — a line number is a pointer that
-        # rots on the next edit, so it is not replaced with another one.)
-        claim_settings = await _load_settings(db)
         cursor = await db.execute("SELECT * FROM agents WHERE id = ?", (req.agentId,))
         agent = await cursor.fetchone()
         if not agent:
@@ -370,7 +362,7 @@ async def _claim_dispatch_once(req: DispatchClaimRequest, request: Request):
         runs = await run_cursor.fetchall()
         selected_run = await _select_claimable_run(
             db, req, runs, agent,
-            agent_runtime, claim_settings, hold_explicit_queue, supported_modes,
+            agent_runtime, hold_explicit_queue, supported_modes,
         )
 
         if not selected_run:

@@ -112,7 +112,7 @@ NEVER_INHERITED = (
 )
 
 
-def launches_via_wrapper(settings: dict[str, Any], runtime: str) -> bool:
+def launches_via_wrapper(runtime: str) -> bool:
     """Does THIS runtime's worker run inside a `*-aify` wrapper whose child bridge claims work?
 
     NOT `_managed_via_wrapper_for_runtime`, AND THE DIFFERENCE COST A LIVE FLEET ITS DELIVERY.
@@ -143,7 +143,7 @@ def launches_via_wrapper(settings: dict[str, Any], runtime: str) -> bool:
     # Everything else follows the routing policy, which is the question that flag was written for.
     from service.api_core.capabilities import _managed_via_wrapper_for_runtime
 
-    return _managed_via_wrapper_for_runtime(settings, runtime_n)
+    return _managed_via_wrapper_for_runtime(runtime_n)
 
 
 def managed_launch_env(

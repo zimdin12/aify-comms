@@ -11,7 +11,7 @@ from service.api_core.vocabulary import LAUNCHABLE_RUNTIMES
 
 import json
 import uuid
-from typing import Any, Optional
+from typing import Optional
 
 
 from fastapi import HTTPException
@@ -83,7 +83,6 @@ async def _coldstart_spawn_request_for_dispatch(
     agent_id: str,
     *,
     runtime: str,
-    settings: dict[str, Any],
     requested_by: str,
     warnings: Optional[list[str]] = None,
     refusal: str = "",

@@ -114,13 +114,12 @@ import { _settingsSig, renderSection } from "./render-memo.mjs";
 // kind. The real declarations are checked end to end by the Python gates, which feed the served schema
 // through this module; these tests pin the MAPPING from a declaration to a control.
 const SERVED = {
-  groups: ["Replies & messages", "Agent liveness", "Appearance", "Advanced", "Empty group"],
+  groups: ["Replies & messages", "Replies", "Appearance", "Managed workers", "Empty group"],
   settings: [
     { key: "reply_contracts_enabled", default: true, kind: "bool", group: "Replies & messages", label: "Remind agents", help: "", unit: "", min: null, max: null, choices: [], applies: "now" },
-    { key: "agent_liveness_seconds", default: 90, kind: "int", group: "Agent liveness", label: "Offline after", help: "Three missed beats.", unit: "s", min: 30, max: 600, choices: [], applies: "now" },
+    { key: "reply_reminder_minutes", default: 10, kind: "int", group: "Replies", label: "First reminder after", help: "Also when a reply counts as overdue.", unit: "min", min: 1, max: 240, choices: [], applies: "now" },
     { key: "dashboard_theme", default: "default", kind: "choice", group: "Appearance", label: "Colour scheme", help: "", unit: "", min: null, max: null, choices: ["default", "ember"], applies: "now" },
-    { key: "managed_claude_effort", default: "high", kind: "choice", group: "Advanced", label: "Effort", help: "", unit: "", min: null, max: null, choices: ["low", "high"], applies: "next worker start" },
-    { key: "managed_via_wrapper", default: ["codex"], kind: "runtimes", group: "Advanced", label: "Wrapped", help: "", unit: "", min: null, max: null, choices: ["codex", "hermes"], applies: "next worker start" },
+    { key: "managed_claude_effort", default: "high", kind: "choice", group: "Managed workers", label: "Effort", help: "", unit: "", min: null, max: null, choices: ["low", "high"], applies: "next worker start" },
   ],
 };
 const allItems = () => SETTINGS_SCHEMA.flatMap((g) => g.items);
@@ -130,19 +129,18 @@ test("a declaration becomes the control its kind promises, with its unit, bounds
   adoptSettingsSchema(SERVED);
   assert.equal(item("reply_contracts_enabled").type, "toggle");
   assert.deepEqual(
-    [item("agent_liveness_seconds").type, item("agent_liveness_seconds").label, item("agent_liveness_seconds").min, item("agent_liveness_seconds").max],
-    ["number", "Offline after (s)", 30, 600],
+    [item("reply_reminder_minutes").type, item("reply_reminder_minutes").label, item("reply_reminder_minutes").min, item("reply_reminder_minutes").max],
+    ["number", "First reminder after (min)", 1, 240],
   );
-  assert.equal(item("agent_liveness_seconds").hint, "Three missed beats.");
+  assert.equal(item("reply_reminder_minutes").hint, "Also when a reply counts as overdue.");
   assert.equal(item("dashboard_theme").type, "theme", "the theme keeps its preview tiles");
   assert.deepEqual([item("managed_claude_effort").type, item("managed_claude_effort").options], ["select", ["low", "high"]]);
   assert.match(item("managed_claude_effort").hint, /next starts/, "a setting that waits for a restart must say so");
-  assert.equal(item("managed_via_wrapper").type, "csv");
 });
 
 test("groups keep the served order, and a group with nothing shown is not a tab", () => {
   adoptSettingsSchema(SERVED);
-  assert.deepEqual(SETTINGS_SCHEMA.map((g) => g.group), ["Replies & messages", "Agent liveness", "Appearance", "Advanced"]);
+  assert.deepEqual(SETTINGS_SCHEMA.map((g) => g.group), ["Replies & messages", "Replies", "Appearance", "Managed workers"]);
   assert.equal(SETTINGS_SCHEMA.find((g) => g.group === "Appearance").appearance, true);
 });
 
@@ -395,7 +393,6 @@ test("settingsItemFromDeclaration maps each declared kind to the control that ca
   assert.deepEqual([effort.type, effort.options, effort.optionLabels], ["select", ["", "high"], { "": "default" }]);
   const minutes = item({ key: "m", kind: "int", label: "Idle", unit: "minutes", min: 0, max: 60 });
   assert.deepEqual([minutes.type, minutes.label, minutes.min, minutes.max], ["number", "Idle (minutes)", 0, 60]);
-  assert.equal(item({ key: "r", kind: "runtimes", label: "R" }).type, "csv");
   assert.equal(item({ key: "c", kind: "color", label: "C" }).type, "color");
   assert.equal(item({ key: "w", kind: "int", label: "W", applies: "next worker start" }).hint,
     "Takes effect when a worker next starts.");

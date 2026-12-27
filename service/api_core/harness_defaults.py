@@ -1,7 +1,7 @@
 """The model and effort an agent of each runtime gets when it was given none (P0 C12): one owner.
 
 A runtime HAS defaults when the settings declare `managed_<name>_model`, `<name>` being its adapter's
-settings name (`service.runtimes.settings_name`: claude, codex, hermes, pi). Derived, so a runtime that
+settings name (`service.runtimes.settings_name`: claude, codex, hermes). Derived, so a runtime that
 is given settings is covered without being added here. Three call sites used to list the runtimes by
 hand (spawn, environment assignment, "apply defaults"), and hermes was in none of them.
 
@@ -35,7 +35,7 @@ def defaults_for(settings: dict[str, Any], runtime: str) -> Optional[tuple[str, 
     """The (model, effort) a new agent of `runtime` gets, or None when the runtime has no defaults.
 
     A saved empty model means the runtime's own; a saved empty effort falls back to the declared
-    default, which for claude and codex is "high" and for hermes and pi is empty (the runtime's own)."""
+    default, which for claude and codex is "high" and for hermes is empty (the runtime's own)."""
     keys = _keys(runtime)
     if not keys:
         return None

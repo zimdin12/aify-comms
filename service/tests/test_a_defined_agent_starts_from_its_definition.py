@@ -389,7 +389,7 @@ class ADefinedAgentStartsFromItsDefinition(FastApiTestCase):
             db = await get_db()
             try:
                 started = await dispatch_start._coldstart_spawn_request_for_dispatch(
-                    db, agent_id, runtime=runtime, settings={}, requested_by="test", warnings=reasons)
+                    db, agent_id, runtime=runtime, requested_by="test", warnings=reasons)
                 await db.commit()
                 return started
             finally:

@@ -34,7 +34,6 @@ from service.api_core.managed_env import _managed_environment_unavailable_reason
 from service.api_core.records import _status_with_dispatch
 from service.api_core.runtime import _normalize_runtime, _normalize_session_mode
 from service.api_core.serialization import _json_loads_or
-from service.api_core.settings import _load_settings
 from service.api_core.status_refresh import _compute_agent_status
 from service.status_vocabulary import NON_LIVE_AGENT_STATUSES
 
@@ -51,7 +50,6 @@ async def _preflight_live_send_recipients(
     Normal chat is live-wake-only: do not leave future inbox work behind when a
     recipient cannot start handling the message now.
     """
-    settings = await _load_settings(db)
     launchable: list[tuple[str, str]] = []
     not_started: list[dict[str, Any]] = []
     # THE DECLARED PARTITION, not a hand-written literal. This read
@@ -74,7 +72,7 @@ async def _preflight_live_send_recipients(
         if not row:
             not_started.append(await _unregistered_recipient_hint(db, recipient_id))
             continue
-        row, _transition = await _auto_return_resident_to_managed_if_possible(db, row, settings=settings)
+        row, _transition = await _auto_return_resident_to_managed_if_possible(db, row)
         if _normalize_runtime(row["runtime"] or "") == "pi":
             runtime_state = _json_loads_or(row["runtime_state"], {})
             if runtime_state.get("pi_resident_pending_flip"):
@@ -110,7 +108,7 @@ async def _preflight_live_send_recipients(
             not_started.append(hint)
             continue
 
-        execution_mode, reason = _agent_execution_mode(row, settings=settings)
+        execution_mode, reason = _agent_execution_mode(row)
         if reason or not execution_mode:
             hint = _dispatch_fix_hint(recipient_id, row, reason or "active dispatch unavailable")
             hint["recipientStatus"] = effective_status

@@ -27,7 +27,6 @@ import { loadSpawnHistory } from './spawn-history.mjs';
 import { loadLaunchFailures } from './agent-launch-failures.mjs';
 
 export async function runRefreshCycle({
-  armRefreshTimer,
   chatController,
   evaluateFlowGates,
   loadContractsForState,
@@ -151,7 +150,6 @@ export async function runRefreshCycle({
     state.settings = val(9);
     applyTheme(state.settings); // apply the server-stored appearance (theme/palette/title)
     refreshActiveTerminalTheme(); // keep a mounted console's accent in sync
-    armRefreshTimer(); // honor dashboard_refresh_seconds (no-op unless it changed)
   }
   if (!(await chatLoadChannels())) failed.push('channels'); // it reports and keeps the prior list itself (message-transport.mjs)
   // Keep an OPEN channel conversation live: channel messages are otherwise fetched only on

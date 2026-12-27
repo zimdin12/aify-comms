@@ -24,16 +24,15 @@ import { esc } from './util.js';
 
 export const SETTINGS_SCHEMA = []; // filled from GET /settings/schema by adoptSettingsSchema()
 const SETTINGS_TAB_LABELS = {
-  'Replies & messages': 'Replies', 'Agent liveness': 'Liveness', 'Managed workers': 'Workers',
-  'Files & retention': 'Files', 'Appearance': 'Appearance', 'Advanced': 'Advanced',
+  'Replies & messages': 'Replies', 'Managed workers': 'Workers',
+  'Files & retention': 'Files', 'Appearance': 'Appearance', 'Usage': 'Usage',
 };
 const SETTINGS_TAB_DESC = {
   'Replies & messages': 'When agents are reminded to reply, and what happens when they do not.',
-  'Agent liveness': 'How much silence before an agent or a machine reads offline.',
   'Managed workers': 'What new dashboard-spawned workers start with. Saving changes only new workers; use the button to update existing ones.',
   'Files & retention': "Shared file size, and how long messages and a removed agent's run history are kept.",
   'Appearance': 'Theme, accent colours, and the dashboard title.',
-  'Advanced': 'Internal timings and legacy switches. The defaults suit almost every setup.',
+  'Usage': 'How often the subscription quota of each provider is read.',
 };
 export const HELP_TAB = 'Help';
 function activeSettingsTab() {
@@ -171,7 +170,7 @@ function showActiveSettingsTab() {
 // THE PANEL IS DRAWN FROM THE SERVICE'S DECLARATIONS (service/api_core/settings_spec.py), served by
 // GET /settings/schema, so a setting's type, bounds, label and help exist in one place. Until
 // 2026-09-19 this module hand-listed them, and the list and the service disagreed about bounds.
-const WIDGET = { bool: 'toggle', int: 'number', model: 'text', text: 'text', color: 'color', runtimes: 'csv' };
+const WIDGET = { bool: 'toggle', int: 'number', model: 'text', text: 'text', color: 'color' };
 const APPLIES_NOTE = { 'next worker start': 'Takes effect when a worker next starts.', 'next rotation': '' };
 
 export function settingsItemFromDeclaration(d) {

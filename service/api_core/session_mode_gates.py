@@ -68,7 +68,7 @@ async def _enforce_switch_not_blocked_by_active_run(db, force: bool, agent_id: s
                     )
 
 
-async def _start_managed_backing_after_switch(db, agent_id: str, new_mode: str, runtime: str, settings,
+async def _start_managed_backing_after_switch(db, agent_id: str, new_mode: str, runtime: str,
                                               requested_by: str, now: str, logger, side_effects) -> None:
         """Give a just-switched agent something to run on, without disturbing what is already there.
 
@@ -103,7 +103,7 @@ async def _start_managed_backing_after_switch(db, agent_id: str, new_mode: str, 
                 # resident agent_sessions row(s) and cold-start a managed-warm
                 # spawn_request so a bridge spawns a real managed worker whose
                 # in-session MCP registers the wrapper-child claimer.
-                if _managed_via_wrapper_for_runtime(settings, runtime):
+                if _managed_via_wrapper_for_runtime(runtime):
                     await db.execute(
                         """
                         UPDATE agent_sessions
@@ -115,7 +115,7 @@ async def _start_managed_backing_after_switch(db, agent_id: str, new_mode: str, 
                     )
                     _switch_coldstart_warnings: list[str] = []
                     coldstarted = await _coldstart_spawn_request_for_dispatch(
-                        db, agent_id, runtime=runtime, settings=settings, requested_by=requested_by,
+                        db, agent_id, runtime=runtime, requested_by=requested_by,
                         warnings=_switch_coldstart_warnings,
                     )
                     if _switch_coldstart_warnings:
@@ -127,7 +127,7 @@ async def _start_managed_backing_after_switch(db, agent_id: str, new_mode: str, 
                             _switch_coldstart_warnings, runtime)
                 else:
                     terminal = await _ensure_managed_pty_for_dispatch(
-                        db, agent_id, runtime=runtime, settings=settings, requested_by=requested_by
+                        db, agent_id, runtime=runtime, requested_by=requested_by
                     )
                     if terminal is not None:
                         # `_ensure_managed_pty_for_dispatch` returns either a sqlite

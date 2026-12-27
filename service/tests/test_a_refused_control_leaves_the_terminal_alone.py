@@ -23,7 +23,6 @@ ENVIRONMENT = "linux:test-host:default"
 
 
 class RefusedControlTests(FastApiTestCase):
-    LEGACY_SETTINGS = {"managed_via_wrapper": ["codex", "hermes"]}
 
     AGENT = "refused-control-agent"
     TERMINAL = "term_refused_probe"

@@ -141,7 +141,7 @@ def wake_mode(row):
     return 'message-only'
 
 
-def execution_mode(row, requested_runtime=None, settings=None):
+def execution_mode(row, requested_runtime=None):
     runtime = _normalize_runtime(row['runtime'] or 'generic')
     if requested_runtime and _normalize_runtime(requested_runtime) != runtime:
         return None, f'requested runtime "{requested_runtime}" does not match registered runtime "{runtime}"'
@@ -152,7 +152,7 @@ def execution_mode(row, requested_runtime=None, settings=None):
     if inputs.mode == 'managed':
         if inputs.disabled:
             return None, 'launch mode is disabled'
-        if settings is not None and _managed_via_wrapper_for_runtime(settings, runtime):
+        if _managed_via_wrapper_for_runtime(runtime):
             return 'channel', None
         enabled = profile.channel_enabled(inputs.config)
         if inputs.capabilities and 'managed-run' not in inputs.capabilities and not enabled:

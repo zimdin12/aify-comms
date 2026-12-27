@@ -204,14 +204,6 @@ class DeafTargetAlwaysQueuesTests(unittest.TestCase):
         app.include_router(router, prefix="/api/v1")
         self.client = TestClient(app)
         # Production wrapper-backed defaults (managed hermes routes to channel).
-        self.client.put(
-            "/api/v1/settings",
-            json={
-                "insert_messages_via_console": False,
-                "managed_via_wrapper": ["codex", "hermes"],
-                "managed_terminal_backing_enabled": True,
-            },
-        )
 
     def tearDown(self):
         self.client.close()

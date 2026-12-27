@@ -95,15 +95,10 @@ def _sanitize_session_handle(session_handle: Any) -> str:
 # in v0.5.4 - six router importers, and a router declaring it blocked an api_core split.
 
 
-def _synth_terminal_should_be_created(runtime: str, settings: dict[str, Any]) -> bool:
-    """Plan 4 (2026-05-25): synth-terminal (aify://virtual-rpc/<runtime>) is
-    deprecated for wrapper-backed runtimes. The wrapper PTY IS the terminal.
-    Synth stays for native managed runtimes such as pi/opencode and for
-    native-controller fallback when wrapper backing is disabled.
-    """
-    if _managed_via_wrapper_for_runtime(settings, runtime):
-        return False
-    return True
+def _synth_terminal_should_be_created(runtime: str) -> bool:
+    """A wrapper-backed runtime's wrapper PTY IS its terminal. Synth (aify://virtual-rpc/<runtime>) stays
+    for the native managed runtimes such as pi and opencode."""
+    return not _managed_via_wrapper_for_runtime(runtime)
 
 
 # _validate_registration_cwd moved to service/api_core/registration_gates.py in v0.5.4.

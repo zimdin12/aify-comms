@@ -1,38 +1,10 @@
-"""Plan 4 synth-terminal deprecation: when managed_via_wrapper is on for a
-runtime, synth terminal_session row must NOT be created. The wrapper PTY
-IS the terminal. Synth stays only for opencode + hard-failure fallback.
-"""
+"""A synth terminal_session row stands in for a PTY only where the worker has none: a wrapper-backed runtime's
+wrapper PTY IS the terminal, and a second row beside it is a duplicate console."""
+import pytest
 
-import sys
-from pathlib import Path
-
-ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT))
-sys.path.insert(0, str(ROOT.parent))
+from service.routers.agents.shared import _synth_terminal_should_be_created
 
 
-def test_synth_skipped_for_wrapper_backed_runtimes():
-    from service.routers.agents.shared import _synth_terminal_should_be_created
-    settings_on = {"managed_via_wrapper": ["codex", "hermes"]}
-    assert _synth_terminal_should_be_created("codex", settings_on) is False
-    assert _synth_terminal_should_be_created("hermes", settings_on) is False
-
-
-def test_synth_still_created_for_pi_native_rpc_even_if_setting_mentions_pi():
-    from service.routers.agents.shared import _synth_terminal_should_be_created
-    settings_on = {"managed_via_wrapper": ["codex", "hermes", "pi"]}
-    assert _synth_terminal_should_be_created("pi", settings_on) is True
-
-
-def test_synth_still_created_for_opencode():
-    from service.routers.agents.shared import _synth_terminal_should_be_created
-    settings_on = {"managed_via_wrapper": ["codex", "hermes"]}
-    assert _synth_terminal_should_be_created("opencode", settings_on) is True
-
-
-def test_synth_used_when_wrapper_setting_off():
-    from service.routers.agents.shared import _synth_terminal_should_be_created
-    settings_off = {"managed_via_wrapper": False}
-    assert _synth_terminal_should_be_created("codex", settings_off) is True
-    assert _synth_terminal_should_be_created("hermes", settings_off) is True
-    assert _synth_terminal_should_be_created("pi", settings_off) is True
+@pytest.mark.parametrize("runtime, created", [("codex", False), ("hermes", False), ("pi", True), ("opencode", True)])
+def test_only_a_runtime_without_a_wrapper_pty_gets_a_synth_terminal(runtime, created):
+    assert _synth_terminal_should_be_created(runtime) is created

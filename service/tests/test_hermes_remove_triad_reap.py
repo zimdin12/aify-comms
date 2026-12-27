@@ -23,13 +23,12 @@ from service.db import get_db
 # v0.5.2m: agents-owned helper. _now stays -- only the moved name follows the code.
 from service.routers.agents import shared as agents_shared
 
-from service.tests._base import FastApiTestCase, PRE_PLAN4_SETTINGS
+from service.tests._base import FastApiTestCase
 from service.api_core import agent_terminal_ops  # v0.5.4: call the OWNER
 from service.clock import now as _now
 
 
 class HermesRemoveTriadReapTests(FastApiTestCase):
-    LEGACY_SETTINGS = PRE_PLAN4_SETTINGS
 
     def _execute(self, query, params=()):
         async def _run():

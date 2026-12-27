@@ -29,7 +29,6 @@ from service.api_core.session_mode_gates import (
     _start_managed_backing_after_switch,
 )
 from service.api_core.session_mode_writes import _apply_session_mode_switch_to_agent
-from service.api_core.settings import _load_settings
 from service.api_core.terminal_status import TERMINAL_STOPPABLE_STATUSES
 
 logger = logging.getLogger("aify_comms.api_core.session_mode_switch")
@@ -166,9 +165,8 @@ async def switch_session_mode(db, agent_id: str, row, new_mode: str, *, requeste
     # `sideEffects.error` field.
     side_effects: dict[str, Any] = {}
     if start_backing:
-        settings = await _load_settings(db)
         await _start_managed_backing_after_switch(
-            db, agent_id, new_mode, runtime, settings, requested_by, now, logger, side_effects,
+            db, agent_id, new_mode, runtime, requested_by, now, logger, side_effects,
         )
     if forced_resident_warning:
         switch_warnings.insert(0, forced_resident_warning)

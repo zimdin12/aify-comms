@@ -23,41 +23,26 @@ from typing import Any, Callable, Optional
 
 from service.api_core.serialization import _json_loads_or
 from service.api_core.runtime import _normalize_runtime, _normalize_session_mode
-from service.api_core.settings import DEFAULT_SETTINGS
 
 
 
-def _managed_via_wrapper_for_runtime(settings: dict[str, Any], runtime: str) -> bool:
-    """True when managed dispatches for this runtime should route through a
-    *-aify wrapper PTY (the wrapper's child bridge claims and delivers) instead
-    of the bridge's native RPC adapter. Unified-backing refactor 2026-05-24,
-    extended in Plan 2 (2026-05-25) to consult the runtime adapter.
+def _managed_via_wrapper_for_runtime(runtime: str) -> bool:
+    """True when managed dispatches for this runtime route through a *-aify wrapper PTY (the wrapper's
+    child bridge claims and delivers) instead of the bridge's native RPC adapter.
 
-    claude-code is excluded — it's already wrapper-backed via claude-channel.js
-    inside claude-aify regardless of this flag.
-
-    For all other runtimes, eligibility is driven by the adapter's
-    preferred_delivery_mode == "managed-via-wrapper". Pi is explicitly
-    excluded because OMP is single-client RPC; dashboard chat and Console must
-    share the same native managed controller and virtual terminal stream.
+    The runtime's adapter says so (`preferred_delivery_mode`). claude-code is excluded: it is
+    wrapper-backed too, but claude-channel.js inside claude-aify claims for it, on its own route.
     """
     from service.runtimes import adapter_for
 
-    val = settings.get("managed_via_wrapper", DEFAULT_SETTINGS.get("managed_via_wrapper", False))
     runtime_n = _normalize_runtime(runtime or "")
-    if not _capability_profile(runtime_n).wrapper_setting:
+    if not _capability_profile(runtime_n).wrapper_child_route:
         return False
     try:
         adapter = adapter_for(runtime_n)
     except ValueError:
         return False
-    if adapter.preferred_delivery_mode != "managed-via-wrapper":
-        return False
-    if isinstance(val, bool):
-        return val
-    if isinstance(val, list):
-        return runtime_n in {str(item).strip().lower() for item in val if item}
-    return False
+    return adapter.preferred_delivery_mode == "managed-via-wrapper"
 
 
 def _has_live_rpc_controller(agent_id: str) -> bool:
@@ -211,7 +196,7 @@ def _has_codex_live_app_server(runtime_config: Optional[dict[str, Any]] = None) 
 
 @dataclass(frozen=True)
 class _CapabilityProfile:
-    wrapper_setting: bool = True
+    wrapper_child_route: bool = True
     managed_steer_requires_channel: bool = False
     managed: tuple[str, ...] = ()
     # No tuple means pass through. An empty tuple with no readiness check strips resident driving.
@@ -226,14 +211,13 @@ def _has_literal_channel_flag(config: Any) -> bool:
 _RESIDENT_DRIVING = ("resident-run", "interrupt", "steer")
 _DEFAULT_CAPABILITY_PROFILE = _CapabilityProfile()
 _CAPABILITY_PROFILES = {
-    "claude-code": _CapabilityProfile(wrapper_setting=False, resident=_RESIDENT_DRIVING,
+    "claude-code": _CapabilityProfile(wrapper_child_route=False, resident=_RESIDENT_DRIVING,
                                       resident_ready=_has_literal_channel_flag),
     "hermes": _CapabilityProfile(managed_steer_requires_channel=True,
                                   managed=("managed-run", "resume", "interrupt", "spawn"),
                                   resident=("resident-run", "resume", "interrupt", "steer"),
                                   resident_ready=_has_hermes_gateway_url),
-    "pi": _CapabilityProfile(wrapper_setting=False,
-                              managed=("managed-run", "resume", "interrupt", "steer", "spawn"), resident=()),
+    "pi": _CapabilityProfile(managed=("managed-run", "resume", "interrupt", "steer", "spawn"), resident=()),
     "opencode": _CapabilityProfile(resident=()),
 }
 

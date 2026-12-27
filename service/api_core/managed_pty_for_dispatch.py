@@ -23,7 +23,6 @@ from service.api_core.vocabulary import LAUNCHABLE_RUNTIMES
 import json
 import time
 import uuid
-from typing import Any
 
 from service.api_core.agent_sessions import ENDED_AGENT_SESSION_STATUS_SQL
 from service.api_core.capabilities import _default_console_argv, _environment_supports_terminal
@@ -39,7 +38,7 @@ from service.clock import now as _now
 
 
 async def _ensure_managed_pty_for_dispatch(
-    db, agent_id: str, *, runtime: str, settings: dict[str, Any], requested_by: str,
+    db, agent_id: str, *, runtime: str, requested_by: str,
     for_session_id: str = "", start_intent: str = START, refusal: str = "",
 ):
     """`for_session_id` scopes adoption to ONE session, and a restart is why it exists.
@@ -64,7 +63,7 @@ async def _ensure_managed_pty_for_dispatch(
     at a restart that terminal is, by definition, the one being destroyed.
     """
     wanted_session = str(for_session_id or "").strip()
-    active = await _active_terminal_for_agent(db, agent_id, settings=settings)
+    active = await _active_terminal_for_agent(db, agent_id)
     # `active` is a sqlite3.Row, NOT a dict — it has no `.get()`. The first version of this line
     # called `active.get("session_id")`, which raises AttributeError, and the caller's
     # `except Exception: pass` swallowed it whole. Worse than a plain crash: it only triggered when
@@ -211,4 +210,4 @@ async def _ensure_managed_pty_for_dispatch(
         """,
         (bridge_id, terminal_id, command, workspace, now, session["id"]),
     )
-    return await _active_terminal_for_agent(db, agent_id, settings=settings)
+    return await _active_terminal_for_agent(db, agent_id)

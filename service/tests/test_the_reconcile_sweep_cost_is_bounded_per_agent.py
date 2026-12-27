@@ -82,7 +82,6 @@ def _sweep_statements(client) -> list[str]:
 
 
 class ReconcileSweepCostIsBoundedPerAgentTests(FastApiTestCase):
-    LEGACY_SETTINGS = {"managed_via_wrapper": ["codex", "hermes"]}
     AGENTS = SMALL
 
     def setUp(self) -> None:

@@ -28,7 +28,7 @@ from __future__ import annotations
 
 from service.routers.api_v2 import router  # noqa: F401 — the base builds the app from it
 from service.tests._base import FastApiTestCase
-from service.tests._bridge_rows import registered_bridge
+from service.tests._bridge_rows import fresh_terminal, registered_bridge
 
 RESOLVE_ROUTES = ("confirm", "keep")
 
@@ -64,13 +64,8 @@ class SessionResolvePairTests(FastApiTestCase):
           * `requestedBy` must be EXACTLY `"bridge-heartbeat"`. Any other caller — a dashboard set, a
             console attach — is a deliberate operator re-pin and is unguarded by design, so it adopts
             the id straight away.
-          * `auto_confirm_session_id` must be OFF. It defaults to TRUE (2026-06-04) because auto-
-            confirming "breaks the managed-claude session-changed -> stale-console-owner -> recycle
-            loop", so on a default install a drifting id is ADOPTED and these two routes never see a
-            pending id at all.
-
-        That second point is the useful one: `confirm`/`keep` are the ORIGINAL sticky-identity
-        governance behaviour and are only reachable when an operator has turned auto-confirm off.
+          * the agent's live terminal must have started FRESH (`fresh_terminal` in setUp). Any other drifting
+            id is adopted, so these two routes never see it.
         """
         response = self.client.patch(
             f"/api/v1/agents/{agent_id}/session-handle",
@@ -88,14 +83,8 @@ class SessionResolvePairTests(FastApiTestCase):
 
     def setUp(self):
         super().setUp()
-        # Auto-confirm OFF — see `_park_pending`. With the default (ON) a drifting id is adopted and
-        # the two routes under test are unreachable, so this is not tuning: it is the configuration
-        # in which they exist at all.
-        settings = self.client.get("/api/v1/settings").json()
-        settings["auto_confirm_session_id"] = False
-        applied = self.client.put("/api/v1/settings", json=settings)
-        self.assertEqual(applied.status_code, 200, applied.text)
         self._register("pinned-agent", session_handle="handle-one")
+        fresh_terminal(self._db_path, "pinned-agent")  # see `_park_pending`
 
     # ── the shared shape: both routes must agree about WHEN they refuse ──────────────────────
 

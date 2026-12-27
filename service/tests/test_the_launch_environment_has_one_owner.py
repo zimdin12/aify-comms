@@ -123,8 +123,8 @@ class TheLaunchEnvironmentHasOneOwnerTests(unittest.TestCase):
         self.assertEqual(env["AIFY_SESSION_MODE"], "managed")
 
     def test_managed_via_wrapper_is_the_CALLERS_answer_not_a_guess_here(self):
-        """The service owns that setting (`_managed_via_wrapper_for_runtime`) and the bridge already
-        fetches it from here. Re-deriving it in this function would be a third reader of one rule."""
+        """`launches_via_wrapper` owns that answer. Re-deriving it in this function would be a second
+        reader of one rule."""
         on = managed_launch_env(terminal=_terminal(), managed_via_wrapper=True)
         off = managed_launch_env(terminal=_terminal(), managed_via_wrapper=False)
         self.assertEqual(on["AIFY_MANAGED_VIA_WRAPPER"], "1")
@@ -180,24 +180,23 @@ class TheLaunchEnvironmentHasOneOwnerTests(unittest.TestCase):
         claims nothing — indistinguishable from a delivery bug anywhere else in the chain."""
         from service.api_core.capabilities import _managed_via_wrapper_for_runtime
 
-        settings = {}
-        self.assertTrue(launches_via_wrapper(settings, "claude-code"))
+        self.assertTrue(launches_via_wrapper("claude-code"))
         self.assertFalse(
-            _managed_via_wrapper_for_runtime(settings, "claude-code"),
+            _managed_via_wrapper_for_runtime("claude-code"),
             "if these two ever agree for claude-code, one of them has been changed to answer the "
             "other's question and this test is what should say so",
         )
 
     def test_the_flag_reaches_the_environment_the_child_bridge_reads(self):
         env = managed_launch_env(
-            terminal=_terminal(), managed_via_wrapper=launches_via_wrapper({}, "claude-code"),
+            terminal=_terminal(), managed_via_wrapper=launches_via_wrapper("claude-code"),
         )
         self.assertEqual(env["AIFY_MANAGED_VIA_WRAPPER"], "1")
 
     def test_pi_still_stays_NATIVE_managed(self):
         """The exclusion the routing flag exists for is preserved: OMP is single-client RPC, and
         dashboard chat and Console must share one native managed controller."""
-        self.assertFalse(launches_via_wrapper({}, "pi"))
+        self.assertFalse(launches_via_wrapper("pi"))
 
 
 if __name__ == "__main__":

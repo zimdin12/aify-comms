@@ -35,7 +35,6 @@ from service.api_core.records import _agent_session_to_dict, _terminal_session_t
 from service.api_core.routing import domain_router
 from service.api_core.runtime import _normalize_runtime
 from service.api_core.serialization import _json_loads_or
-from service.api_core.settings import _load_settings
 from service.api_core.virtual_rpc import VIRTUAL_RPC_COMMANDS_BY_RUNTIME
 from service.api_core.ws import _get_ws
 from service.clock import now as _now
@@ -135,8 +134,7 @@ async def ensure_virtual_terminal(agent_id: str, req: VirtualTerminalEnsureReque
         # don't create a synth row in parallel. Reuse of a pre-existing synth
         # row (handled above) is still allowed for backwards compatibility
         # and for the hard-failure fallback path that may seed one explicitly.
-        settings_for_synth_gate = await _load_settings(db)
-        if not _synth_terminal_should_be_created(runtime, settings_for_synth_gate):
+        if not _synth_terminal_should_be_created(runtime):
             raise HTTPException(
                 409,
                 f'Synth terminal creation skipped for wrapper-backed runtime "{runtime}" '

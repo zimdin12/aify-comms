@@ -32,14 +32,11 @@ from service.api_core.managed_pty_for_dispatch import _ensure_managed_pty_for_di
 from service.api_core.capabilities import _default_capabilities_for, _managed_via_wrapper_for_runtime
 from service.api_core.channel_delivery import (
     _apply_channel_routing_to_claude_runs,
-    _insert_messages_via_console,
 )
 from service.api_core.definition_guard import kept_when_defined
 from service.api_core.dispatch_runs import _create_dispatch_runs
-from service.api_core.runtime import _normalize_runtime
 from service.api_core.runtime_state import _runtime_state_with_handle
 from service.api_core.serialization import _json_loads_or
-from service.api_core.settings import DEFAULT_SETTINGS, _load_settings, _managed_terminal_backing_enabled
 from service.reconcilers.stuck_controls import _UNSETTLED_CONTROL_STATUSES
 
 #: DELIBERATELY the ROUTER'S logger name, not this module's. The one warning in this block records an
@@ -195,36 +192,10 @@ async def _settle_running_spawn(
             if row["status"] != "running" and str(row["initial_message"] or "").strip():
                 await _hand_settled_spawn_to_dispatch(db, row)
 
-            # Slices 1/2/4 (architectural): when managed_terminal_backing
-            # is enabled, proactively launch the wrapper PTY for this
-            # newly-registered managed agent. The wrapper stays alive
-            # across dispatches; subsequent sends reuse it via slice 3's
-            # console-attach reuse + the existing
-            # _active_terminal_for_agent lookup in
-            # _ensure_managed_pty_for_dispatch. Operator-visible win: no
-            # "console pops up when I send" — the console pre-exists by
-            # the time the first dispatch arrives. Best-effort: a
-            # wrapper-launch failure here does NOT fail the spawn-request
-            # running transition (the dispatch path's lazy spawn is the
-            # fallback).
-            settings_for_pty = await _load_settings(db)
-            _is_claude_managed = _normalize_runtime(row["runtime"]) == "claude-code"
-            _eager_flag = bool(settings_for_pty.get("managed_pty_eager_spawn", DEFAULT_SETTINGS["managed_pty_eager_spawn"]))
-            # When insert_messages_via_console=false (the default), managed
-            # claude needs a wrapper PTY hosting claude-aify so its
-            # claude-channel.js child polls /dispatch/claim for this
-            # specific agent. Without it, channel dispatches sit queued
-            # forever (originally observed in run_1779309370301).
-            _claude_needs_wrapper = _is_claude_managed and not _insert_messages_via_console(settings_for_pty)
-            # Unified-backing refactor 2026-05-24: when this runtime is
-            # wrapper-backed, the wrapper PTY MUST pre-exist by spawn-request
-            # running transition — otherwise nothing claims dispatches (the
-            # main bridge dispatch loop drops 'managed' from supportedExecutionModes
-            # for this runtime, and the wrapper's child bridge doesn't exist
-            # until the PTY launches).
-            _wrapper_backed = _managed_via_wrapper_for_runtime(settings_for_pty, row["runtime"] or "")
-            if _managed_terminal_backing_enabled(settings_for_pty) and (_eager_flag or _claude_needs_wrapper or _wrapper_backed):
-                await _ensure_pty_for_settled_spawn(db, row, settings_for_pty, session_id=session_id)
+            # Launch the wrapper PTY now, so the console exists before the first dispatch and the process
+            # that claims this agent's runs is up. Best-effort: a launch failure here does not fail the
+            # spawn's running transition, and the dispatch path's lazy spawn is the fallback.
+            await _ensure_pty_for_settled_spawn(db, row, session_id=session_id)
         return session_id
 
 
@@ -294,7 +265,6 @@ async def _hand_settled_spawn_to_dispatch(db, row):
                 a request and became a worker, so the work that was waiting on it becomes real dispatch runs.
                 Guarded on the row having only just reached `running`, so a re-run does not double-dispatch.
                 """
-                settings_for_runs = await _load_settings(db)
                 sender = row["created_by"] or "dashboard"
                 subject = row["subject"] or f"Spawn {row['agent_id']}"
                 body = row["initial_message"]
@@ -333,7 +303,7 @@ async def _hand_settled_spawn_to_dispatch(db, row):
                     dispatch_mode="start_if_possible",
                     execution_mode=(
                         "channel"
-                        if _managed_via_wrapper_for_runtime(settings_for_runs, row["runtime"] or "")
+                        if _managed_via_wrapper_for_runtime(row["runtime"] or "")
                         else "managed"
                     ),
                     requested_runtime=row["runtime"],
@@ -341,15 +311,14 @@ async def _hand_settled_spawn_to_dispatch(db, row):
                     require_reply=True,
                 )
                 # Spawn-time initial-message dispatches for managed claude
-                # must honor insert_messages_via_console=false (the channel-
-                # route default). Deep-test caught this earlier — without
+                # must take the channel route. Deep-test caught this earlier — without
                 # the helper here e2e-test-claude's initial run stayed
                 # execution_mode='managed' and claude-channel.js never
                 # claimed it.
-                await _apply_channel_routing_to_claude_runs(db, runs, settings_for_runs)
+                await _apply_channel_routing_to_claude_runs(db, runs)
 
 
-async def _ensure_pty_for_settled_spawn(db, row, settings_for_pty, *, session_id: str):
+async def _ensure_pty_for_settled_spawn(db, row, *, session_id: str):
                 """Give a settled spawn its managed PTY, best-effort.
 
                 Extracted from `_settle_running_spawn` in v0.5.4. Best-effort by design: the spawn is already
@@ -361,7 +330,6 @@ async def _ensure_pty_for_settled_spawn(db, row, settings_for_pty, *, session_id
                         db,
                         row["agent_id"],
                         runtime=row["runtime"],
-                        settings=settings_for_pty,
                         requested_by="spawn-request",
                         # Scope adoption to THIS spawn's session. Without it a restart adopts the
                         # outgoing worker's terminal — which is killed two seconds later — and the

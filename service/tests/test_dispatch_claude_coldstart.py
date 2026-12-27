@@ -266,7 +266,7 @@ class DispatchClaudeColdstartTests(FastApiTestCase):
             try:
                 effects = {}
                 await _start_managed_backing_after_switch(db, 'switched', 'managed', 'codex',
-                    {'managed_via_wrapper': True}, 'operator', now(), logging.getLogger(__name__), effects)
+                    'operator', now(), logging.getLogger(__name__), effects)
                 await db.commit()
                 return effects
             finally:

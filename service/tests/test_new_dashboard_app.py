@@ -470,10 +470,9 @@ class NewDashboardAppTest(unittest.TestCase):
 
         # Settings parity — keys that were missing from the new schema
         for key in (
-            "dashboard_theme", "dashboard_primary_color", "auto_confirm_session_id",
-            "managed_via_wrapper", "contract_stale_hours",
+            "dashboard_theme", "dashboard_primary_color", "contract_stale_hours",
         ):
-            self.assertTrue(BY_KEY[key].shown, f"settings schema must expose {key}")
+            self.assertIn(key, BY_KEY, f"settings schema must expose {key}")
         self.assertIn("xhigh", EFFORTS, "effort options must include xhigh")
 
     def test_help_reference_lives_on_settings_page_as_links_not_essay(self):

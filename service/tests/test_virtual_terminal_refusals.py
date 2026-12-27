@@ -18,10 +18,9 @@ pre-split copy of this function and the coverage scan was reading it. Nothing as
 TWO INDEPENDENT LISTS DECIDE WHICH RUNTIMES GET ONE, and they disagree on purpose:
 
     VIRTUAL_RPC_COMMANDS_BY_RUNTIME   pi, hermes, codex, opencode   — has a sentinel command
-    settings["managed_via_wrapper"]   codex, hermes  (default)      — the wrapper PTY IS the terminal
+    _managed_via_wrapper_for_runtime  codex, hermes                 — the wrapper PTY IS the terminal
 
-So of the four runtimes that CAN have a virtual terminal, two are refused at the last gate under
-default settings — and it is the settings list, not the map, that decides which. Asserted as the
+So of the four runtimes that CAN have a virtual terminal, two are refused at the last gate. Asserted as the
 intersection of both rather than as one example each, because the interesting failure is the two
 lists drifting: a runtime added to the map and never considered for the deprecation would silently
 get a second terminal beside its wrapper PTY, which is the duplicate this module's docstring names as
@@ -47,7 +46,7 @@ ENVIRONMENT_ID = "linux:test-host:default"
 ACTIVE_SESSION_STATUSES = ("running", "recovering", "starting", "managed-warm")
 INACTIVE_SESSION_STATUSES = ("ended", "stopped", "failed", "dead", "")
 
-#: Wrapper-backed by default — the wrapper PTY is their terminal, so the last gate refuses them.
+#: Wrapper-backed — the wrapper PTY is their terminal, so the last gate refuses them.
 WRAPPER_BACKED = ("codex", "hermes")
 
 

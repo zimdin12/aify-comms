@@ -88,7 +88,6 @@ class TheListEndpointIsSlim(FastApiTestCase):
     route using it. A helper suite green while the call site passes the default is the exact shape
     that has bitten this repo repeatedly."""
 
-    LEGACY_SETTINGS = {"managed_via_wrapper": ["codex", "hermes"]}
 
     def setUp(self):
         super().setUp()

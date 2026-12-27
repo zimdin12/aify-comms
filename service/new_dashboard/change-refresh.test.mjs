@@ -4,6 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
+  POLL_INTERVAL_MS,
   CHANGE_DEBOUNCE_MS, ChangeDrivenRefresh, LIVENESS_INTERVAL_MS, RETRY_AFTER_MS, SLICE_MIN_INTERVAL_MS,
 } from './change-refresh.mjs';
 import { SLICE_TABLES, slicesReading } from './slice-tables.mjs';
@@ -13,11 +14,10 @@ function rig({ failing = [] } = {}) {
   let now = 1_000_000;
   let nextId = 1;
   const timers = new Map();
-  const log = { full: 0, slices: [], pollSeconds: 15 };
+  const log = { full: 0, slices: [] };
   const refresher = new ChangeDrivenRefresh({
     fullRefresh: () => { log.full += 1; },
     refreshSlices: async (slices) => { log.slices.push([...slices]); return slices.filter((s) => failing.includes(s)); },
-    pollSeconds: () => log.pollSeconds,
     now: () => now,
     timers: {
       setTimeout: (fn, ms) => { const id = nextId++; timers.set(id, { fn, at: now + ms }); return id; },
@@ -118,7 +118,7 @@ test('the first change on a connection sets the baseline without a full refetch'
 test('the timed poll runs only while the socket is down', async () => {
   const { refresher, log, advance } = rig();
   refresher.armPoll();
-  await advance(15_000);
+  await advance(POLL_INTERVAL_MS);
   assert.equal(log.full, 1, 'a disconnected dashboard stopped polling');
   refresher.opened({ reconnected: false });
   assert.equal(log.full, 2, 'the open recovers once');
@@ -126,13 +126,12 @@ test('the timed poll runs only while the socket is down', async () => {
   assert.equal(log.full, 2, 'the poll kept running with the socket up');
   refresher.armPoll();
   await advance(120_000);
-  assert.equal(log.full, 2, 're-arming from a settings change restarted the poll while connected');
-  log.pollSeconds = 30;
+  assert.equal(log.full, 2, 'arming it again restarted the poll while connected');
   refresher.closed();
-  await advance(29_999);
-  assert.equal(log.full, 2, 'the poll ignored the operator interval');
+  await advance(POLL_INTERVAL_MS - 1);
+  assert.equal(log.full, 2);
   await advance(1);
-  assert.equal(log.full, 3);
+  assert.equal(log.full, 3, 'a dashboard that lost its socket did not poll');
 });
 
 test('stats is held to its own floor', async () => {
@@ -227,7 +226,6 @@ function racingRig({ tail = false } = {}) {
       partials.push([...slices]);
       held.push({ kind: 'partial', release: () => { for (const slice of slices) screen[slice] = version; resolve([]); } });
     }),
-    pollSeconds: () => 15,
     now: () => now,
     timers: {
       setTimeout: (fn, ms) => { const id = nextId++; timers.set(id, { fn, at: now + ms }); return id; },

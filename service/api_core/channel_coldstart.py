@@ -22,7 +22,6 @@ from __future__ import annotations
 from service.api_core.channel_delivery import _CHANNEL_CLAIM_RUNTIMES
 from service.api_core.live_process_probes import _has_live_managed_wrapper_child
 from service.api_core.runtime import _normalize_runtime, _normalize_session_mode
-from service.api_core.settings import _load_settings
 from service.api_core.dispatch_start import _coldstart_spawn_request_for_dispatch
 
 
@@ -37,7 +36,6 @@ async def _coldstart_cold_channel_members(db, req, launchable_recipients):
             # roll-call wakes a cold team in seconds, not minutes. The helper is idempotent
             # (pending/booting spawn_request short-circuits; unresolvable env returns False,
             # leaving the run queued for the backstop rescue as before).
-            coldstart_settings = await _load_settings(db)
             for recipient_id, _exec_mode in launchable_recipients:
                 agent_cursor = await db.execute("SELECT * FROM agents WHERE id = ?", (recipient_id,))
                 agent_row = await agent_cursor.fetchone()
@@ -59,6 +57,5 @@ async def _coldstart_cold_channel_members(db, req, launchable_recipients):
                     db,
                     recipient_id,
                     runtime=member_runtime,
-                    settings=coldstart_settings,
                     requested_by=req.from_agent,
                 )

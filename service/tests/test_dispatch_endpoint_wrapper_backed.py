@@ -5,15 +5,13 @@ wrapper-backed managed codex/hermes dispatches to PTY-input
 Bug (feature-surrounding review): for the /dispatch endpoint,
 api_v2.py:10927-10948 received execution_mode='channel' from
 _agent_execution_mode (correctly), then unconditionally fell through into
-the _managed_terminal_backing_enabled branch and overwrote
-execution_mode=None, routing the message via PTY keystrokes
+a branch that set execution_mode=None and routed the message via PTY keystrokes
 (console_recipients). The operator banned scrambled-text PTY input:
 "I do not want pseudo terminal input because i might write while other
 agent sends message in and it gets scrambled. It is bad solution."
 
-The fix narrows the PTY-input branch to execution_mode=='managed' only,
-so wrapper-backed managed runtimes (where _agent_execution_mode returns
-'channel') flow through to the channel-claim path.
+That branch is gone, so wrapper-backed managed runtimes (where _agent_execution_mode
+returns 'channel') flow through to the channel-claim path.
 
 Mirrors test_dispatch_channel_claim.py for the /messages/send path. Pi stays
 native managed RPC because OMP is single-client.
@@ -37,7 +35,6 @@ from service.tests._base import FastApiTestCase
 
 
 class DispatchEndpointWrapperBackedTests(FastApiTestCase):
-    LEGACY_SETTINGS = {"managed_via_wrapper": ["codex", "hermes"]}
 
     def _heartbeat_environment(self, runtime: str) -> None:
         response = self.client.post(
@@ -239,15 +236,6 @@ class DispatchEndpointWrapperBackedTests(FastApiTestCase):
                     runtime=runtime,
                     agent_id=agent_id,
                 )
-
-    def test_dispatch_endpoint_keeps_codex_native_when_wrapper_backing_disabled(self):
-        self.client.put("/api/v1/settings", json={"managed_via_wrapper": False})
-        self._heartbeat_environment("codex")
-        self._register_managed_agent(agent_id="codex-native-managed", runtime="codex")
-        self._assert_dispatch_endpoint_creates_native_managed_run(
-            runtime="codex",
-            agent_id="codex-native-managed",
-        )
 
     def test_dispatch_endpoint_wrapper_backed_without_session_does_not_queue_orphan_run(self):
         self._heartbeat_environment("hermes")

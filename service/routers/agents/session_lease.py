@@ -42,7 +42,6 @@ from service.api_core.routing import domain_router
 from service.api_core.runtime import _normalize_runtime, _normalize_session_mode
 from service.api_core.runtime_state import _runtime_state_replacing_handle
 from service.api_core.serialization import _json_loads_or
-from service.api_core.settings import _load_settings
 from service.api_core.status_refresh import _compute_agent_status
 from service.api_core.validation import validate_name
 from service.api_core.ws import _get_ws
@@ -244,11 +243,9 @@ async def resident_lost(agent_id: str, req: AgentResidentLostRequest, request: R
                 (now, bridge_id, agent_id),
             )
 
-        settings = await _load_settings(db)
         returned, transition = await _auto_return_resident_to_managed_if_possible(
             db,
             row,
-            settings=settings,
             force=True,
             reason="resident_runtime_lost",
         )

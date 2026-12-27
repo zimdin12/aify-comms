@@ -18,7 +18,7 @@
 //     and instance checks are now, and a disconnected socket has neither.
 //
 // A class because this is a thing with state that changes -- a baseline, pending slices, timers --
-// and every input arrives from a different place: the socket, the settings, the clock.
+// and every input arrives from a different place: the socket, the fetches, the clock.
 
 import { LIVENESS_SLICES, SLICE_TABLES, slicesReading } from './slice-tables.mjs';
 
@@ -29,18 +29,18 @@ export const LIVENESS_INTERVAL_MS = 60_000;
 export const SLICE_MIN_INTERVAL_MS = Object.freeze({ stats: 30_000 });
 /** A slice whose fetch failed is tried again after this long, while the socket stays up. */
 export const RETRY_AFTER_MS = 5_000;
+/** The timed full refresh, which runs only while the socket is down. */
+export const POLL_INTERVAL_MS = 15_000;
 
 export class ChangeDrivenRefresh {
   /**
    * @param {object} deps
    * @param {() => void} deps.fullRefresh           the whole bundle (app.js `refresh`)
    * @param {(slices: string[]) => Promise<string[]>} deps.refreshSlices  loads them; resolves the ones that FAILED
-   * @param {() => number} deps.pollSeconds         the operator's refresh interval, read at every arm
    */
-  constructor({ fullRefresh, refreshSlices, pollSeconds, now = () => Date.now(), timers = globalThis }) {
+  constructor({ fullRefresh, refreshSlices, now = () => Date.now(), timers = globalThis }) {
     this.fullRefresh = fullRefresh;
     this.refreshSlices = refreshSlices;
-    this.pollSeconds = pollSeconds;
     this.now = now;
     this.timers = timers;
     this.connected = false;
@@ -166,12 +166,11 @@ export class ChangeDrivenRefresh {
   armPoll() {
     if (this.connected) return;
     this.stopPolling();
-    const seconds = Math.max(5, Number(this.pollSeconds()) || 15);
     this.pollTimer = this.timers.setTimeout(() => {
       this.pollTimer = null;
       this.fullRefresh();
       this.armPoll();
-    }, seconds * 1000);
+    }, POLL_INTERVAL_MS);
   }
 
   stopPolling() {

@@ -50,7 +50,6 @@ OPENCODE_PRESENCE = (
     'until a real multi-client surface is wired.'
 )
 DISABLED = 'launch mode is disabled'
-WRAPPER_OFF = {'managed_via_wrapper': []}
 
 
 def agent(runtime, mode, caps, config=None, handle=None, launch='detached'):
@@ -76,14 +75,14 @@ CLAIMS = [
     pytest.param(agent('codex', 'resident', [], handle='thread'), 'message-only', (None, CODEX_NO_APP_SERVER), id='codex-handle-without-cap-or-config'),
     pytest.param(agent('codex', 'resident', [], launch='none'), 'disabled', (None, CODEX_NO_APP_SERVER), id='resident-refusal-precedes-disabled'),
     pytest.param(agent('codex', 'resident', ['resident-run'], handle='thread', launch='none'), 'disabled', (None, DISABLED), id='resident-valid-but-disabled'),
-    pytest.param(agent('codex', 'managed', ['managed-run']), 'managed-worker', ('managed', None), id='codex-managed-no-handle'),
-    pytest.param(agent('codex', 'managed', None), 'message-only', ('managed', None), id='codex-managed-legacy-empty-caps'),
-    pytest.param(agent('codex', 'managed', ['resident-run']), 'message-only', (None, NO_MANAGED_RUN), id='codex-managed-wrong-cap'),
+    pytest.param(agent('codex', 'managed', ['managed-run']), 'managed-worker', ('channel', None), id='codex-managed-no-handle'),
+    pytest.param(agent('codex', 'managed', None), 'message-only', ('channel', None), id='codex-managed-legacy-empty-caps'),
+    pytest.param(agent('codex', 'managed', ['resident-run']), 'message-only', ('channel', None), id='codex-managed-its-wrapper-needs-no-managed-run-cap'),
     pytest.param(agent('codex', 'unknown', ['managed-run']), 'codex-missing-handle', (None, CODEX_NO_APP_SERVER), id='unknown-session-mode-is-resident'),
     pytest.param(agent('hermes', 'resident', [], {'gatewayUrl': 'wss://fixture.invalid'}), 'hermes-live', ('resident', None), id='hermes-gateway-without-handle-or-cap'),
     pytest.param(agent('hermes', 'resident', ['resident-run'], {'gatewayUrl': 'https://fixture.invalid'}, 'native'), 'hermes-missing-handle', (None, HERMES_NO_GATEWAY), id='hermes-native-handle-does-not-replace-gateway'),
     pytest.param(agent('hermes', 'resident', [], {'gatewayUrl': 'WSS://fixture.invalid'}), 'hermes-live', (None, 'agent "target" is a resident Hermes session without a bound session handle. Restart with hermes-aify and a resumable session handle, or create an environment-managed session.'), id='hermes-uppercase-gateway-without-handle-split'),
-    pytest.param(agent('hermes', 'managed', None), 'managed-worker', ('managed', None), id='hermes-managed-flag-absent'),
+    pytest.param(agent('hermes', 'managed', None), 'managed-worker', ('channel', None), id='hermes-managed-flag-absent'),
     pytest.param(agent('hermes', 'managed', [], {'channelEnabled': True}), 'managed-worker', ('channel', None), id='hermes-managed-channel-flag'),
     pytest.param(agent('pi', 'resident', ['resident-run'], handle='native'), 'presence-only', (None, PI_PRESENCE), id='pi-presence-even-with-cap-and-handle'),
     pytest.param(agent('pi', 'resident', None), 'presence-only', (None, PI_PRESENCE), id='pi-presence-even-without-handle'),
@@ -102,7 +101,6 @@ def db_with_agent(row):
 
 def preflight(monkeypatch, *, fresh=True, status='online', unavailable=None):
     for name, value in {
-        '_load_settings': WRAPPER_OFF,
         '_resident_bridge_is_fresh': fresh,
         '_get_dispatch_state_for_agent': {},
         '_compute_agent_status': status,
@@ -114,7 +112,7 @@ def preflight(monkeypatch, *, fresh=True, status='online', unavailable=None):
 @pytest.mark.parametrize('row,wake,execution', CLAIMS)
 def test_wake_execution_and_recipient_availability(monkeypatch, row, wake, execution):
     assert _agent_wake_mode(row) == wake
-    assert _agent_execution_mode(row, settings=WRAPPER_OFF) == execution
+    assert _agent_execution_mode(row) == execution
     preflight(monkeypatch)
     available, refused = asyncio.run(send_preflight._preflight_live_send_recipients(db_with_agent(row), ['target']))
     assert available == ([('target', execution[0])] if execution[0] else [])
@@ -153,16 +151,15 @@ def test_channel_consumers_keep_coldstart_sidecar_and_wrapper_paths_distinct(
     monkeypatch, runtime, coldstart, sidecar_live, sidecar_dead, wrapper,
 ):
     row = agent(runtime, 'managed', ['managed-run'])
-    assert _agent_execution_mode(row, settings={'managed_via_wrapper': True}) == (wrapper, None)
+    assert _agent_execution_mode(row) == (wrapper, None)
 
     db = db_with_agent(row)
     queue_spawn = AsyncMock()
-    monkeypatch.setattr(channel_coldstart, '_load_settings', AsyncMock(return_value={}))
     monkeypatch.setattr(channel_coldstart, '_has_live_managed_wrapper_child', AsyncMock(return_value=False))
     monkeypatch.setattr(channel_coldstart, '_coldstart_spawn_request_for_dispatch', queue_spawn)
     asyncio.run(channel_coldstart._coldstart_cold_channel_members(db, SimpleNamespace(from_agent='sender'), [('target', 'channel')]))
     if coldstart:
-        queue_spawn.assert_awaited_once_with(db, 'target', runtime=runtime, settings={}, requested_by='sender')
+        queue_spawn.assert_awaited_once_with(db, 'target', runtime=runtime, requested_by='sender')
     else:
         queue_spawn.assert_not_awaited()
 

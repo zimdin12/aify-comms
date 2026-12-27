@@ -22,7 +22,6 @@ from service.api_core.agent_sessions import _current_agent_session_row
 from service.api_core.manual_status import _MANUAL_STATUSES
 from service.api_core.records import _row_status_note
 from service.api_core.serialization import _iso_add_seconds, _json_loads_or
-from service.api_core.settings import _load_settings
 from service.clock import now as _now
 from service.fixed_times import AGENT_LIVENESS_SECONDS
 
@@ -30,7 +29,7 @@ from service.fixed_times import AGENT_LIVENESS_SECONDS
 NEVER = "9999-12-31T23:59:59Z"
 
 
-async def status_entry(db, agent_row, *, settings: Optional[dict[str, Any]] = None,
+async def status_entry(db, agent_row, *,
                        now: Optional[str] = None) -> dict[str, Any]:
     """The entry for one agent row, with no word in it yet unless the operator stopped the agent."""
     now = now or _now()
@@ -39,7 +38,6 @@ async def status_entry(db, agent_row, *, settings: Optional[dict[str, Any]] = No
         return {"status": manual, "reason": _row_status_note(agent_row), "environment_id": "", "session_id": "",
                 "terminal_id": "", "active_run_id": "", "active_run_status": "", "refresh_after": NEVER,
                 "updated_at": now}
-    settings = settings or await _load_settings(db)
     session = await _current_agent_session_row(db, agent_row["id"])
     active_run = await _current_active_run_row(db, agent_row["id"])
     keys = session.keys() if session else ()

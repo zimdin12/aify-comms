@@ -28,7 +28,7 @@ from service.clock import now as _now
 
 async def _select_claimable_run(
     db, req, runs, agent,
-    agent_runtime, claim_settings, hold_explicit_queue, supported_modes,
+    agent_runtime, hold_explicit_queue, supported_modes,
 ):
         """The first run this bridge can execute, or None — recording a reason for each it skips."""
         selected_run = None
@@ -54,12 +54,7 @@ async def _select_claimable_run(
             if requested_runtime and _normalize_runtime(requested_runtime) != agent_runtime:
                 continue
 
-            # Plan 5 (2026-05-25): pass settings so the wrapper-backed
-            # channel route (line 1047) matches what _agent_execution_mode
-            # returned when the run was created. Without settings here, the
-            # helper short-circuits to 'managed', then line 11258 below sees
-            # run.execution_mode='channel' != 'managed' and cancels the run.
-            execution_mode, reason = _agent_execution_mode(agent, requested_runtime or None, settings=claim_settings)
+            execution_mode, reason = _agent_execution_mode(agent, requested_runtime or None)
             if reason or not execution_mode:
                 final_status = "failed" if run_dispatch_mode == "require_start" else "cancelled"
                 await db.execute(

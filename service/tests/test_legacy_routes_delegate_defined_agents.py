@@ -213,7 +213,7 @@ class LegacyRoutesDelegateDefinedAgents(FastApiTestCase):
             db = await get_db()
             try:
                 started = await dispatch_start._coldstart_spawn_request_for_dispatch(
-                    db, "coder", runtime="claude-code", settings={}, requested_by="test", warnings=reasons)
+                    db, "coder", runtime="claude-code", requested_by="test", warnings=reasons)
                 await db.commit()
                 return started
             finally:

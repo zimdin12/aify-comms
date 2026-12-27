@@ -118,7 +118,7 @@ class LifecyclePhase7Tests(FastApiTestCase):
             try:
                 settings = await _load_settings(db)
                 result = await dispatch_start._coldstart_spawn_request_for_dispatch(
-                    db, agent_id, runtime=runtime, settings=settings, requested_by=requested_by,
+                    db, agent_id, runtime=runtime, requested_by=requested_by,
                 )
                 await db.commit()
                 return result

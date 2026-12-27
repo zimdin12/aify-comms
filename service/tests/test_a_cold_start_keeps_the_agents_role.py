@@ -101,7 +101,7 @@ class AColdStartKeepsTheAgentsRole(FastApiTestCase):
             db = await get_db()
             try:
                 started = await _coldstart_spawn_request_for_dispatch(
-                    db, agent_id, runtime="claude-code", settings=await _load_settings(db), requested_by="sc-fixtureowner")
+                    db, agent_id, runtime="claude-code", requested_by="sc-fixtureowner")
                 await db.commit()
                 return started
             finally:

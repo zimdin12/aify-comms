@@ -40,7 +40,7 @@ class _Db:
 
 class AHeldSendStillEnsuresBacking(unittest.TestCase):
 
-    def _run(self, *, runtime, execution_mode, held, settings, live_terminal, env="idle"):
+    def _run(self, *, runtime, execution_mode, held, live_terminal, env="idle"):
         """`env`: what aify-env's record says, 'idle' or 'busy', or 'unknown' for eligibility comms cannot read."""
         calls = {"cold": [], "pty": []}
 
@@ -92,51 +92,40 @@ class AHeldSendStillEnsuresBacking(unittest.TestCase):
         req = types.SimpleNamespace(queueIfBusy=True, from_agent="dashboard")
         row = {"id": "agent-1", "runtime": runtime}
         asyncio.run(dispatch_launch._launch_recipients_for_dispatch(
-            failed, console, _Db(row), [("agent-1", execution_mode)], not_started, req, settings))
+            failed, console, _Db(row), [("agent-1", execution_mode)], not_started, req))
         return calls, console
 
     def test_a_held_recipient_with_no_backing_is_cold_started_like_its_twin(self):
         """Channel-managed claude with no live claimer and no spawn request: the hold must not skip the cold start."""
-        settings = {"insert_messages_via_console": False, "managed_terminal_backing_enabled": True}
-        held, _ = self._run(runtime="claude-code", execution_mode="channel", held=True, settings=settings,
-                            live_terminal=False)
-        twin, _ = self._run(runtime="claude-code", execution_mode="channel", held=False, settings=settings,
-                            live_terminal=False)
+        held, _ = self._run(runtime="claude-code", execution_mode="channel", held=True, live_terminal=False)
+        twin, _ = self._run(runtime="claude-code", execution_mode="channel", held=False, live_terminal=False)
         self.assertTrue(twin["cold"], "the control: the twin with no hold is cold-started")
         self.assertEqual(held, twin, "a held send must still ensure backing, exactly as its twin does")
 
     def test_a_held_recipient_is_never_put_on_a_console(self):
         """A console-delivered recipient with a live terminal: the hold withholds the console, the twin gets it."""
-        settings = {"insert_messages_via_console": True, "managed_terminal_backing_enabled": True}
-        _, held = self._run(runtime="generic", execution_mode="", held=True, settings=settings, live_terminal=True)
-        _, twin = self._run(runtime="generic", execution_mode="", held=False, settings=settings, live_terminal=True)
+        _, held = self._run(runtime="generic", execution_mode="", held=True, live_terminal=True)
+        _, twin = self._run(runtime="generic", execution_mode="", held=False, live_terminal=True)
         self.assertEqual(twin, {"agent-1": TERMINAL}, "the control: the twin is delivered on its console")
         self.assertEqual(held, {}, "a held send must deliver nothing")
 
     def test_a_recipient_held_only_by_aify_envs_busy_is_never_put_on_a_console(self):
         """No active run and no queued run: aify-env's busy alone holds. Its twin is the same recipient known idle."""
-        settings = {"insert_messages_via_console": True, "managed_terminal_backing_enabled": True}
-        _, held = self._run(runtime="generic", execution_mode="", held=False, settings=settings, live_terminal=True,
+        _, held = self._run(runtime="generic", execution_mode="", held=False, live_terminal=True,
                             env="busy")
-        _, twin = self._run(runtime="generic", execution_mode="", held=False, settings=settings, live_terminal=True)
+        _, twin = self._run(runtime="generic", execution_mode="", held=False, live_terminal=True)
         self.assertEqual(twin, {"agent-1": TERMINAL}, "the control: the unheld twin is delivered on its console")
         self.assertEqual(held, {}, "a send held only by aify-env's busy must deliver nothing")
 
     def test_an_unknown_recipient_is_never_put_on_a_console_and_is_still_cold_started(self):
         """Page 1: every delivery route checks eligibility first, so unknown puts nothing on a console; and the
         ordering rule: an unknown agent with no backing is still started, or its record would never come."""
-        console_settings = {"insert_messages_via_console": True, "managed_terminal_backing_enabled": True}
-        _, held = self._run(runtime="generic", execution_mode="", held=False, settings=console_settings,
-                            live_terminal=True, env="unknown")
-        _, twin = self._run(runtime="generic", execution_mode="", held=False, settings=console_settings,
-                            live_terminal=True)
+        _, held = self._run(runtime="generic", execution_mode="", held=False, live_terminal=True, env="unknown")
+        _, twin = self._run(runtime="generic", execution_mode="", held=False, live_terminal=True)
         self.assertEqual(twin, {"agent-1": TERMINAL}, "the control: the known idle twin is delivered on its console")
         self.assertEqual(held, {}, "an unknown recipient must be put on no console")
-        channel_settings = {"insert_messages_via_console": False, "managed_terminal_backing_enabled": True}
-        unknown, _ = self._run(runtime="claude-code", execution_mode="channel", held=False, settings=channel_settings,
-                               live_terminal=False, env="unknown")
-        twin, _ = self._run(runtime="claude-code", execution_mode="channel", held=False, settings=channel_settings,
-                            live_terminal=False)
+        unknown, _ = self._run(runtime="claude-code", execution_mode="channel", held=False, live_terminal=False, env="unknown")
+        twin, _ = self._run(runtime="claude-code", execution_mode="channel", held=False, live_terminal=False)
         self.assertTrue(twin["cold"], "the control: the known idle twin with no backing is cold-started")
         self.assertEqual(unknown, twin, "an unknown recipient with no backing is started exactly as its twin is")
 

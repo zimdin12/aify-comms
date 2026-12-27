@@ -36,7 +36,6 @@ from service.api_core.live_process_probes import ACTIVE_RUN_BRIDGE_STALE_SECONDS
 from service.api_core.serialization import (
     _json_loads_or,
 )
-from service.api_core.settings import _load_settings
 from service.api_core.ws import _get_ws
 from service.clock import now as _now
 from service.db import get_db
@@ -148,8 +147,7 @@ async def create_dispatch(req: DispatchRequest, request: Request):
         launchable_recipients = []
         console_recipients = {}
         recipient_rows = {}
-        settings = await _load_settings(db)
-        await _resolve_dispatch_recipient_delivery(console_recipients, db, launchable_recipients, not_started, recipient_rows, recipients, req, settings)
+        await _resolve_dispatch_recipient_delivery(console_recipients, db, launchable_recipients, not_started, recipient_rows, recipients, req)
 
         if req.mode == "require_start" and not_started:
             details = "; ".join(f"{item['targetAgentId']}: {item['reason']}" for item in not_started)
@@ -206,7 +204,7 @@ async def create_dispatch(req: DispatchRequest, request: Request):
                 require_reply=require_reply,
             )
             runs = await _finalize_dispatch_runs(db, runs, launchable_recipients, not_started)
-            await _apply_channel_routing_to_claude_runs(db, runs, settings)
+            await _apply_channel_routing_to_claude_runs(db, runs)
 
         console_deliveries = []
         await _queue_console_inputs_for_dispatch(

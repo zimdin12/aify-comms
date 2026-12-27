@@ -79,9 +79,6 @@ export function settingsFieldHtml(item, value, settings = {}) {
     control = `<select id="${id}" data-setting-key="${esc(item.key)}" data-setting-type="select">${opts}</select>`;
   } else if (item.type === 'number') {
     control = `<input type="number" id="${id}" data-setting-key="${esc(item.key)}" data-setting-type="number" value="${esc(value ?? '')}"${bounds}>`;
-  } else if (item.type === 'csv') {
-    const text = Array.isArray(value) ? value.join(', ') : (value ?? '');
-    control = `<input type="text" id="${id}" data-setting-key="${esc(item.key)}" data-setting-type="csv" value="${esc(text)}">`;
   } else {
     control = `<input type="text" id="${id}" data-setting-key="${esc(item.key)}" data-setting-type="text" value="${esc(value ?? '')}">`;
   }

@@ -10,12 +10,11 @@ The control: the same reply from an agent the run does not target closes nothing
 """
 from __future__ import annotations
 
-from service.tests._base import PRE_PLAN4_SETTINGS, FastApiTestCase
+from service.tests._base import FastApiTestCase
 
 
 class AReplyToAMergedMessageClosesItsRun(FastApiTestCase):
     DB_NAME = "aify-test-reply-to-merged-message.db"
-    LEGACY_SETTINGS = PRE_PLAN4_SETTINGS  # the managed run queues without a live PTY, as the merge regression does
 
     def setUp(self):
         super().setUp()

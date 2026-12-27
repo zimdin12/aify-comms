@@ -39,7 +39,6 @@ ENVIRONMENT = "linux:test-host:default"
 
 
 class ARunThatOwedNoReplyIsNotToldOneIsMissing(FastApiTestCase):
-    LEGACY_SETTINGS = {"managed_via_wrapper": ["codex", "hermes"]}
 
     AGENT = "reply-claim-agent"
     TERMINAL = "term_reply_claim"

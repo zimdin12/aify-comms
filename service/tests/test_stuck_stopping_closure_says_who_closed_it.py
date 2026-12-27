@@ -34,7 +34,6 @@ ENV_ID = "linux:test-host:default"
 
 
 class StuckStoppingClosureTests(FastApiTestCase):
-    LEGACY_SETTINGS = {"managed_via_wrapper": ["codex", "hermes"]}
 
     #: Two terminals, so the batch behaviour is what is under test rather than a single row.
     TERMINALS = ("term-stuck-a", "term-stuck-b")

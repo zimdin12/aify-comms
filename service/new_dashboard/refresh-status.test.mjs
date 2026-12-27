@@ -287,11 +287,9 @@ test('a SUSTAINED outage — a second consecutive miss — says how long', () =>
   assert.match(down(2_045_000).title, /for 45s/);
 });
 
-test('the threshold is a CYCLE, so it holds at either end of the configurable cadence', () => {
-  // The rule this replaced waited a fixed 30 seconds and called it "one poll interval". `app.js`
-  // derives the cadence from `dashboard_refresh_seconds`, floored at 5 and exposed to 300, so 30s is
-  // six intervals at the floor and a tenth of one at the ceiling. Keying on the second consecutive
-  // miss is exactly one observed interval whatever the cadence.
+test('the threshold is a CYCLE, so it holds whatever the time between refreshes', () => {
+  // The rule this replaced waited a fixed 30 seconds and called it "one poll interval". A refresh also
+  // runs when a change is pushed or a hidden tab is shown again, so the gap between two is not fixed.
   live(10_000_000);
   down(10_000_000);
   assert.match(down(10_005_000).title, /for 5s/, 'at a 5s cadence the age must appear on cycle two');

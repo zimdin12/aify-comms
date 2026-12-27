@@ -14,7 +14,6 @@ from service.api_core.dispatch_run_state import _finalize_dispatch_runs
 from service.api_core.dispatch_runs import _create_dispatch_runs
 from service.api_core.message_view import SERVICE_SENDER
 from service.api_core.send_preflight import _preflight_live_send_recipients
-from service.api_core.settings import _load_settings
 
 
 async def send_service_notice(db, agent_id: str, subject: str, body: str) -> str:
@@ -38,6 +37,6 @@ async def send_service_notice(db, agent_id: str, subject: str, body: str) -> str
             execution_mode="managed", requested_runtime=None, message_id=message_id,
             steer=False, require_reply=False,
         )
-        await _apply_channel_routing_to_claude_runs(db, runs, await _load_settings(db))
+        await _apply_channel_routing_to_claude_runs(db, runs)
         await _finalize_dispatch_runs(db, runs, launchable, not_started)
     return message_id

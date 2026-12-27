@@ -46,7 +46,6 @@ from service.api_core.session_handle_change import (
     _refuse_colliding_session_handle,
     resident_pin_requires_transcript,
 )
-from service.api_core.settings import DEFAULT_SETTINGS, _load_settings
 from service.api_core.status_refresh import _compute_agent_status
 from service.api_core.validation import validate_name
 from service.api_core.ws import _get_ws
@@ -137,27 +136,13 @@ async def update_agent_session_handle(agent_id: str, req: AgentSessionHandleUpda
                     persisted_handle, now, _owner,
                 )
 
-        # Auto-confirm (2026-06-04): when ON (default), a SAFE self-change — the
-        # cross-agent collision guard above already returned for a live-owned id —
-        # is adopted immediately (fall through to the bind path below) instead of
-        # parked. This breaks the managed-claude session-changed → stale-console-
-        # owner → recycle loop. When OFF, park as `pending_session_id` and wait for
-        # a manual Confirm (the original sticky-identity governance behavior).
-        _auto_confirm_sid = bool(
-            (await _load_settings(db)).get(
-                "auto_confirm_session_id", DEFAULT_SETTINGS["auto_confirm_session_id"]
-            )
-        )
+        # A SAFE self-change (the collision guard above already returned for a live-owned id) is adopted at once, which
+        # ended the managed-claude session-changed -> stale-console-owner -> recycle loop. One case is parked for a
+        # manual Confirm: an id from a terminal that started fresh.
         _fresh_start_terminal = await _detect_fresh_start_terminal(
-            db, agent_id, _auto_confirm_sid, requested_by, session_handle, persisted_handle
+            db, agent_id, requested_by, session_handle, persisted_handle
         )
-        if (
-            requested_by == "bridge-heartbeat"
-            and session_handle
-            and persisted_handle
-            and session_handle != persisted_handle
-            and (not _auto_confirm_sid or _fresh_start_terminal)
-        ):
+        if _fresh_start_terminal:
             return await _park_pending_session_handle_change(
                 db, request, agent_id, session_handle,
                 persisted_handle, now,

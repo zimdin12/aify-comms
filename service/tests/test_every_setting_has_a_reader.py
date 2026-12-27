@@ -1,15 +1,10 @@
 """A setting somebody can change must be a setting something reads.
 
-THE DEFECT CLASS IS PROVEN IN THIS REPO. `service/new_dashboard/app.js` carries the note: *"Poll
-fallback interval, honoring the `dashboard_refresh_seconds` setting (was hardcoded to 15s -- the
-setting silently did nothing)"*. A knob that nothing consults is worse than no knob at all: an
-operator sets it, watches nothing change, and concludes the SYSTEM is broken rather than the wiring.
+THE DEFECT CLASS IS PROVEN IN THIS REPO: the dashboard's poll interval was a setting while the code used
+a hardcoded 15 s. A knob that nothing consults is worse than no knob at all: an operator sets it, watches
+nothing change, and concludes the SYSTEM is broken rather than the wiring.
 
-MEASURED 2026-08-26 across 611 product files: 43 declared settings, and every one of them has a
-reader except the two below, which are DELIBERATE and say so at their declaration. The scan reads
-`settings.py` too -- excluding only the `DEFAULT_SETTINGS` literal itself -- because several settings
-are consulted by helper functions in that same file, and excluding the whole file reported four of
-them as unread.
+The scan reads `settings.py` too, because helpers in that file consult settings.
 
 WHAT THIS CANNOT TELL YOU: it asks whether a key is READ, not whether reading it changes anything. A
 setting fetched into a variable nobody uses would pass. That is the weaker question on purpose -- the
@@ -97,7 +92,7 @@ class EverySettingHasAReaderTests(unittest.TestCase):
         """Anti-vacuity. An empty source map makes every setting look unread, and an empty settings
         dict makes them all look fine."""
         self.assertGreater(len(self.sources), 300, f"only {len(self.sources)} product files walked")
-        self.assertGreater(len(self.declared), 30, f"only {len(self.declared)} settings declared")
+        self.assertGreater(len(self.declared), 15, f"only {len(self.declared)} settings declared")
         self.assertIn(DECLARATION, self.sources)
 
     def test_the_scan_can_say_PRESENT_and_ABSENT(self):
@@ -117,7 +112,7 @@ class EverySettingHasAReaderTests(unittest.TestCase):
             "these settings are declared and consulted by nothing:\n  "
             + "\n  ".join(f"{k} = {self.declared[k]!r}" for k in unread)
             + "\nAn operator can set each of them, watch nothing happen, and conclude the system is "
-            "broken rather than the wiring. `dashboard_refresh_seconds` shipped exactly like this. "
+            "broken rather than the wiring. "
             "Wire it, delete it, or -- if it is retained for response compatibility -- say so at the "
             "declaration and add it to DELIBERATELY_UNREAD in the same commit."
         ))

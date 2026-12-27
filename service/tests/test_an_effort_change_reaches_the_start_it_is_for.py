@@ -22,7 +22,7 @@ import threading
 from unittest.mock import patch
 
 from service.routers.agents import attributes
-from service.tests._base import PRE_PLAN4_SETTINGS, FastApiTestCase
+from service.tests._base import FastApiTestCase
 from service.tests import published_state
 from service.tests.defined_agents import definition_entry, publish, spawn_defined
 
@@ -32,7 +32,6 @@ CLAIM = {"environmentId": ENV, "bridgeId": "bridge-current", "machineId": "linux
 
 class AnEffortChangeReachesItsStart(FastApiTestCase):
     DB_NAME = "aify-test-effort-reaches-its-start.db"
-    LEGACY_SETTINGS = PRE_PLAN4_SETTINGS
 
     def ok(self, response):
         self.assertEqual(response.status_code, 200, response.text)

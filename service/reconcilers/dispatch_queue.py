@@ -11,7 +11,7 @@ module in v0.5.3 because this file held their only callers. But `_agent_has_live
 router-owned helpers of its own, so retiring it traded one borrow for three. That is the right trade
 — a 70-line predicate now lives with its caller instead of 700 lines away — but it is a trade, not a
 free win, and the borrow table is the place to admit it. Each name still borrowed is either a many-caller helper
-(`_create_dispatch_runs`, `_finalize_dispatch_runs`, `_insert_messages_via_console`) or a constant whose
+(`_create_dispatch_runs`, `_finalize_dispatch_runs`) or a constant whose
 duplication would be a drift hazard. Moving them would convert a 471-line relocation into a rewrite
 of the dispatch core, which is not what an empty-behaviour-changelog release does.
 
@@ -51,7 +51,6 @@ from service.reconcilers.status_cache import invalidate_agent_live_state as _inv
 from service.api_core.channel_delivery import (
     _CHANNEL_FLAG_GATED_RUNTIMES,
     _CHANNEL_MANAGED_RUNTIMES,
-    _insert_messages_via_console,
 )
 
 logger = logging.getLogger(__name__)
@@ -337,7 +336,7 @@ async def _requeue_orphaned_claimed_runs(db, *, grace_seconds: int = 90, limit: 
 
 
 async def _reroute_orphaned_managed_channel_runs(db, *, limit: int = 200) -> int:
-    """Reconcile (2026-06-03): a managed_via_wrapper agent's QUEUED run can be
+    """Reconcile (2026-06-03): a wrapper-backed agent's QUEUED run can be
     stuck at execution_mode='managed' when it was created BEFORE the agent's
     channel-sidecar/flag came up — the SPAWN-INITIAL message is the common case
     (the spawn creates the run, THEN the agent registers; _apply_channel_routing
@@ -347,11 +346,8 @@ async def _reroute_orphaned_managed_channel_runs(db, *, limit: int = 200) -> int
     forever (the live test confirmed: a fresh send routed to 'channel' and the
     agent replied 'ALIVE', but the spawn-initial run stayed 'managed' + unclaimed).
     This re-applies channel routing to ANY queued 'managed' run whose target now
-    has a LIVE channel-sidecar (the authoritative delivery mechanism). Idempotent;
-    skips when insert_messages_via_console is enabled. Returns rows re-routed."""
-    settings = await _load_settings(db)
-    if _insert_messages_via_console(settings):
-        return 0
+    has a LIVE channel-sidecar (the authoritative delivery mechanism). Idempotent.
+    Returns rows re-routed."""
     channel_runtimes = sorted(_CHANNEL_MANAGED_RUNTIMES | _CHANNEL_FLAG_GATED_RUNTIMES)
     if not channel_runtimes:
         return 0

@@ -52,7 +52,7 @@ def resident_pin_requires_transcript(runtime: str, mode: str) -> bool:
 
 
 async def _detect_fresh_start_terminal(
-    db, agent_id, _auto_confirm_sid, requested_by, session_handle, persisted_handle
+    db, agent_id, requested_by, session_handle, persisted_handle
 ):
         """Did the agent's live terminal start FRESH rather than resume? Parking depends on it.
 
@@ -66,11 +66,10 @@ async def _detect_fresh_start_terminal(
         # e.g. the wrapper dropped an unresumable handle after days offline), the reported id
         # is an EMPTY session: adopting it overwrites the pinned handle of the real
         # context-bearing session, and every later Restart then "correctly" resumes the empty
-        # one. Park such ids for manual Confirm instead, even when auto-confirm is ON.
+        # one. Park such ids for manual Confirm instead.
         _fresh_start_terminal = False
         if (
-            _auto_confirm_sid
-            and requested_by == "bridge-heartbeat"
+            requested_by == "bridge-heartbeat"
             and session_handle
             and persisted_handle
             and session_handle != persisted_handle

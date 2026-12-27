@@ -103,7 +103,7 @@ async def get_settings_schema(request: Request):
     """Settings declarations and the effective operator-key policy for known lifecycle actions."""
     return {
         "groups": list(GROUPS),
-        "settings": [s.describe() for s in SETTINGS if s.shown],
+        "settings": [s.describe() for s in SETTINGS],
         "lifecycleActionsRequiringOperatorKey": list(IRREVERSIBLE_ACTIONS) if operator_key_from(request) else [],
     }
 

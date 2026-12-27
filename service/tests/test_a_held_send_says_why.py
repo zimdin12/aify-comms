@@ -26,7 +26,6 @@ ENV_ID = f"{MACHINE}:default"
 class AHeldSendSaysWhy(FastApiTestCase):
     # The reviewer's route: console insertion off and codex NOT wrapper-backed, so the backing loop reaches the native
     # managed branch, which leaves the run for the native adapter's claim and attempts no cold start.
-    LEGACY_SETTINGS = {"insert_messages_via_console": False, "managed_via_wrapper": ["hermes"]}
     def setUp(self):
         super().setUp()
         heartbeat = self.client.post("/api/v1/environments/heartbeat", json={

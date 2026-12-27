@@ -356,7 +356,7 @@ class HermesVisibleTuiDeliveryTests(FastApiTestCase):
                 await db.commit()
 
                 await _apply_channel_routing_to_claude_runs(
-                    db, [{"runId": "run-A"}], settings={"managed_via_wrapper": ["codex"]}
+                    db, [{"runId": "run-A"}]
                 )
                 await db.commit()
                 row = await (
@@ -395,7 +395,7 @@ class HermesVisibleTuiDeliveryTests(FastApiTestCase):
                 )
                 await db.commit()
                 await _apply_channel_routing_to_claude_runs(
-                    db, [{"runId": "run-B"}], settings={"managed_via_wrapper": ["codex"]}
+                    db, [{"runId": "run-B"}]
                 )
                 await db.commit()
                 row = await (

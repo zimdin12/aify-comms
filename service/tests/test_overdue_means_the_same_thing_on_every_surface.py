@@ -34,7 +34,6 @@ OWED_MINUTES = 15
 
 
 class OverdueMeansTheSameThingOnEverySurfaceTests(FastApiTestCase):
-    LEGACY_SETTINGS = {"reply_reminder_minutes": 10}
 
     def setUp(self) -> None:
         super().setUp()

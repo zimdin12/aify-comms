@@ -41,7 +41,6 @@ from service.tests._base import FastApiTestCase
 
 
 class DispatchStatusNormalisationTests(FastApiTestCase):
-    LEGACY_SETTINGS = {"managed_via_wrapper": ["codex", "hermes"]}
 
     SENDER = "norm-sender"
     TARGET = "norm-target"

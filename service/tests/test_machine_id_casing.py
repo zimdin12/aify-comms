@@ -64,14 +64,6 @@ class MachineIdCasingSupersessionTests(unittest.TestCase):
         app.state.testing = True
         app.include_router(router, prefix="/api/v1")
         self.client = TestClient(app)
-        self.client.put(
-            "/api/v1/settings",
-            json={
-                "insert_messages_via_console": True,
-                "managed_via_wrapper": False,
-                "managed_pty_eager_spawn": False,
-            },
-        )
 
     def tearDown(self):
         self.client.close()

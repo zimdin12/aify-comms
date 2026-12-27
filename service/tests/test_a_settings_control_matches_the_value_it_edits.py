@@ -28,9 +28,6 @@ WHAT THE NEGATIVE CONTROLS BELOW DO AND DO NOT PROVE, stated because review was 
 they feed `disagreements()` known-bad pairs, so they prove the COMPARISON can report each defect
 class. They do not prove the extractor -- nothing written in Python could, which is why the extractor
 is no longer written in Python.
-
-A SETTING WITH NO CONTROL IS NOT A FAILURE. Internal tunables are deliberately not operator-facing.
-They are pinned by NAME, in both directions, so hiding a NEW one is a decision somebody writes down.
 """
 
 from __future__ import annotations
@@ -55,7 +52,6 @@ CONTROL_ACCEPTS = {
     "color": (str,),
     "theme": (str,),
     "select": (str,),
-    "csv": (list,),
 }
 
 #: What each schema type must actually EMIT. The schema says a control is a number; the renderer
@@ -68,32 +64,11 @@ WIDGET_FOR_TYPE = {
     "color": "color",
     "theme": "select",
     "select": "select",
-    "csv": "text",
 }
 
-#: Declared but deliberately NOT on the panel: the declarations marked `shown=False`. Derived, so a
-#: setting cannot be hidden without saying so at its declaration.
 from service.api_core.settings_spec import GROUPS, SETTINGS, defaults as _spec_defaults  # noqa: E402
 
-#: The settings deliberately kept off the operator's panel, WRITTEN OUT rather than derived.
-#:
-#: EXTERNAL REVIEW, 2026-09-21, finding 10. This was `{s.key for s in SETTINGS if not s.shown}`, and
-#: the served schema below is filtered by the same `shown` flag -- so the test that compares them
-#: was comparing a set with itself and could not fail, while this file's own docstring still claimed
-#: names are "pinned by NAME, in both directions". A list somebody has to edit is the whole point:
-#: hiding a new setting should cost a deliberate line here, which is what makes it a decision rather
-#: than a default.
-NOT_OPERATOR_FACING = frozenset({
-    # Under aify-env every managed worker starts from its console row, so turning this off stops
-    # them all. Not a panel control; see settings_spec.py.
-    "managed_terminal_backing_enabled",
-    # pi/opencode console pre-spawn. pi is deprecated and this is a legacy regression-suite lever.
-    "managed_pty_eager_spawn",
-})
-
-#: What the SPEC currently hides, derived -- the other side of the comparison, so the two can differ.
-SPEC_HIDES = {s.key for s in SETTINGS if not s.shown}
-SERVED_SCHEMA = {"groups": list(GROUPS), "settings": [s.describe() for s in SETTINGS if s.shown]}
+SERVED_SCHEMA = {"groups": list(GROUPS), "settings": [s.describe() for s in SETTINGS]}
 
 
 def declared_settings() -> dict:
@@ -261,8 +236,6 @@ def as_displayed(control: dict, value) -> str | None:
     kind = control.get("type")
     if kind == "toggle":
         return "true" if value else "false"
-    if kind == "csv":
-        return ", ".join(str(v) for v in value) if isinstance(value, list) else str(value)
     if value is None:
         return ""
     return str(value)
@@ -351,8 +324,8 @@ class SettingsControlsMatchTheirValues(unittest.TestCase):
         a render that produced nothing looks exactly like one with no disagreements."""
         self.assertIsNone(self.probe["renderError"], "the settings panel threw while rendering")
         self.assertGreater(len(self.probe["arms"]["baseline"]), 1000, "the panel rendered almost nothing")
-        self.assertGreater(len(self.controls), 30, "the evaluated schema holds almost no controls")
-        self.assertGreater(len(self.defaults), 30, "DEFAULT_SETTINGS parsed as almost nothing")
+        self.assertGreater(len(self.controls), 15, "the evaluated schema holds almost no controls")
+        self.assertGreater(len(self.defaults), 15, "DEFAULT_SETTINGS parsed as almost nothing")
 
     def test_no_setting_is_edited_by_two_controls(self):
         """A duplicated key gives one value two widgets. The parser reports it directly."""
@@ -472,30 +445,8 @@ class SettingsControlsMatchTheirValues(unittest.TestCase):
                     wrong.append(f"{key}: the panel emits max={emitted} but the default is {value}")
         self.assertEqual(wrong, [], "\n".join(["emitted bounds exclude their own defaults:"] + wrong))
 
-    def test_a_setting_hidden_from_the_operator_is_named(self):
-        """The panel's hidden set must equal the WRITTEN list, not the flag that produced the panel.
-
-        Both sides used to come from `shown`, so this compared a set with itself. Now the left side
-        is what the rendered panel actually shows and the right side is a list a human maintains.
-        """
-        shown = {c["key"] for c in self.controls}
-        hidden = {key for key in self.defaults if key not in shown}
-        self.assertEqual(
-            hidden, set(NOT_OPERATOR_FACING),
-            "a setting appeared on neither the panel nor the named list; decide which it is",
-        )
-
-    def test_the_spec_hides_exactly_what_this_file_names(self):
-        """The second direction: a setting marked `shown=False` without being named here is caught,
-        and a name here whose setting became visible is caught too."""
-        self.assertEqual(
-            SPEC_HIDES, set(NOT_OPERATOR_FACING),
-            "settings_spec and the named list disagree about what is hidden",
-        )
-
-    def test_the_list_of_hidden_settings_holds_no_ghosts(self):
-        gone = NOT_OPERATOR_FACING - set(self.defaults)
-        self.assertEqual(gone, set(), f"named as internal but no longer declared: {sorted(gone)}")
+    def test_every_declared_setting_is_on_the_panel(self):
+        self.assertEqual(sorted(set(self.defaults) - {c["key"] for c in self.controls}), [])
 
     # ── the comparison can say PRESENT, proven on inputs it must reject ───────────────────────
     #
@@ -539,12 +490,11 @@ class SettingsControlsMatchTheirValues(unittest.TestCase):
     def test_positive_control_a_matching_pair_reports_nothing(self):
         """Without this, a comparison that flagged EVERYTHING would satisfy every control above."""
         self.assertEqual(disagreements(
-            {"flag": True, "count": 90, "name": "x", "runtimes": ["a"], "effort": "high"},
+            {"flag": True, "count": 90, "name": "x", "effort": "high"},
             [
                 {"key": "flag", "label": "Flag", "type": "toggle"},
                 {"key": "count", "label": "Count", "type": "number", "min": 1, "max": 600},
                 {"key": "name", "label": "Name", "type": "text"},
-                {"key": "runtimes", "label": "Runtimes", "type": "csv"},
                 {"key": "effort", "label": "Effort", "type": "select", "options": ["low", "high"]},
             ],
         ), [])

@@ -63,7 +63,6 @@ globalThis.document = {
 function pairFor(control, index) {
   if (control.type === "toggle") return [true, false];
   if (control.type === "number") return [1000 + index, 2000 + index];
-  if (control.type === "csv") return [[`alpha${index}`], [`beta${index}`]];
   if (Array.isArray(control.options) && control.options.length >= 2) {
     return [control.options[0], control.options[1]];
   }

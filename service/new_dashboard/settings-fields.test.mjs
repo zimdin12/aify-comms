@@ -37,13 +37,6 @@ test("a select renders one option per choice and marks the current value", () =>
   assert.match(html, />\(default\)</, "the empty option is labelled (default)");
 });
 
-test("a csv field joins an array and survives a bare string", () => {
-  const fromArray = settingsFieldHtml({ key: "roots", label: "Roots", type: "csv" }, ["a", "b"]);
-  assert.match(fromArray, /value="a, b"/);
-  const fromString = settingsFieldHtml({ key: "roots", label: "Roots", type: "csv" }, "a, b");
-  assert.match(fromString, /value="a, b"/);
-});
-
 test("a number field carries its bounds only when they are given", () => {
   const bounded = settingsFieldHtml({ key: "n", label: "N", type: "number", min: 1, max: 9 }, 5);
   assert.match(bounded, / min="1"/);

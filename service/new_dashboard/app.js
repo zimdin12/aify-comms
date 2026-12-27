@@ -141,7 +141,7 @@ function evaluateFlowGates() {
 
 setApiBase(apiBase, apiOrigin);
 const refreshGate = createRefreshGate({ onVisibleAgain: () => refresh() }); // a hidden tab fetches nothing and catches up once when shown (refresh-visibility.mjs)
-const changeRefresh = new ChangeDrivenRefresh({ fullRefresh: () => refresh(), refreshSlices: (slices) => (refreshGate.admit() ? loadSlices(slices, { evaluateFlowGates, renderAll, refreshOpenInspector }) : Promise.resolve([])), pollSeconds: () => state.settings?.dashboard_refresh_seconds }); // what changed is refetched, and the timer runs only while the socket is down (change-refresh.mjs)
+const changeRefresh = new ChangeDrivenRefresh({ fullRefresh: () => refresh(), refreshSlices: (slices) => (refreshGate.admit() ? loadSlices(slices, { evaluateFlowGates, renderAll, refreshOpenInspector }) : Promise.resolve([])) }); // what changed is refetched, and the timer runs only while the socket is down (change-refresh.mjs)
 
 function refreshSoon() {
   if (refreshTimer) clearTimeout(refreshTimer);
@@ -211,7 +211,6 @@ function refreshOpenInspector() {
 // The IMPLEMENTATION of the poll cycle lives in ./refresh-cycle.mjs. The bag is built at CALL time,
 // not here, so every name resolves however app.js has it at the moment the poll fires.
 const _refreshImpl = () => runRefreshCycle({
-  armRefreshTimer,
   chatController,
   evaluateFlowGates,
   loadContractsForState,
@@ -270,7 +269,6 @@ async function saveSettings() {
         payload[key] = n;
       }
     }
-    else if (type === 'csv') payload[key] = el.value.split(',').map((s) => s.trim()).filter(Boolean);
     else payload[key] = el.value; // text, select, theme, color
   });
   for (const key of Object.keys(payload)) if (settingUnchanged(key, payload[key], state.settings, payload.dashboard_theme)) delete payload[key]; // send only what changed (theme.js)
@@ -280,7 +278,6 @@ async function saveSettings() {
     state.settings = res && typeof res === 'object' ? res : { ...state.settings, ...payload };
     applyTheme(state.settings); // persist + paint the saved appearance
     refreshActiveTerminalTheme();
-    armRefreshTimer(); // a changed dashboard_refresh_seconds takes effect immediately, not next poll
     if (statusEl) statusEl.textContent = 'Saved';
     // Out of range is saved at the limit and said, never silently.
     toast(clampedNotes.length ? `Settings saved; outside the allowed range: ${clampedNotes.join(', ')}` : 'Settings saved', clampedNotes.length ? 'warn' : 'ok');
@@ -413,9 +410,7 @@ initRealtimeSocket({ changeRefresh, dashboardNotifier, evaluateFlowGates, refres
 connectRealtimeSocket();
 wireRealtimeResumeReconnect();
 refresh();
-// The timed poll honours `dashboard_refresh_seconds` and runs only while the socket is down (change-refresh.mjs).
-function armRefreshTimer() { changeRefresh.armPoll(); }
-armRefreshTimer();
+changeRefresh.armPoll(); // runs only while the socket is down
 // The Settings page's controls moved to ./boot-wiring.mjs in v0.5.4.
 wireSettingsControls({ saveSettings });
 

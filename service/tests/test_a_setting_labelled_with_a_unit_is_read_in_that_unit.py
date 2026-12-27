@@ -111,7 +111,7 @@ def schema_rows() -> list[dict]:
     """
     from service.api_core.settings_spec import SETTINGS
 
-    return [{"key": s.key, "label": f"{s.label} ({s.unit})" if s.unit else s.label} for s in SETTINGS if s.shown]
+    return [{"key": s.key, "label": f"{s.label} ({s.unit})" if s.unit else s.label} for s in SETTINGS]
 
 
 def python_readers(key: str) -> list[Path]:
@@ -242,7 +242,7 @@ class ASettingLabelledWithAUnitIsReadInThatUnit(unittest.TestCase):
 
     def test_the_scan_found_its_subject(self) -> None:
         """The control. An empty schema or an empty unit set satisfies everything below."""
-        self.assertGreaterEqual(len(schema_rows()), 30, "implausibly few settings drawn")
+        self.assertGreaterEqual(len(schema_rows()), 15, "implausibly few settings drawn")
         self.assertGreaterEqual(
             len(self._united()), 8,
             "too few labels carry a unit, so this gate is judging almost nothing")

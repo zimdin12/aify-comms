@@ -171,8 +171,7 @@ async def _mirror_missing_dispatch_handoff(db, row) -> Optional[str]:
         )
         # Auto-mirrored handoff dispatches for managed claude must also
         # honor insert_messages_via_console=false (channel-route default).
-        settings_for_handoff = await _load_settings(db)
-        await _apply_channel_routing_to_claude_runs(db, delivery_runs, settings_for_handoff)
+        await _apply_channel_routing_to_claude_runs(db, delivery_runs)
         delivery_runs = await _finalize_dispatch_runs(
             db,
             delivery_runs,

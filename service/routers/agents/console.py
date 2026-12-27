@@ -27,7 +27,6 @@ logger = logging.getLogger("aify_comms.routers.agents.console")
 from service.models import AgentConsoleInputRequest
 
 from service.api_core.console_write import queue_console_input, require_console_caller
-from service.api_core.settings import _load_settings
 from service.api_core.ws import _get_ws
 from service.db import get_db
 import re
@@ -284,7 +283,6 @@ async def post_agent_console_input(agent_id: str, req: AgentConsoleInputRequest,
             raise HTTPException(404, f"Agent '{agent_id}' not found")
         caller = await require_console_caller(db, req.from_)
 
-        settings = await _load_settings(db)
         terminal = await _resolve_live_console_terminal(db, agent_id)
         if not terminal:
             # Best-effort lazy-autostart the SAME way dispatch does so the
@@ -294,7 +292,6 @@ async def post_agent_console_input(agent_id: str, req: AgentConsoleInputRequest,
                 db,
                 agent_id,
                 runtime=str(agent_row["runtime"] or ""),
-                settings=settings,
                 requested_by=caller,
             )
             await db.commit()

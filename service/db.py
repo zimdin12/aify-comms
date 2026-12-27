@@ -229,57 +229,6 @@ async def _migrate_agents_table(db: aiosqlite.Connection):
             await db.execute(statement)
 
 
-# Written once `worker_idle_close_enabled` has been folded away, because after that the DB cannot
-# tell an already-migrated host from one that is upgrading now: both have no toggle row. Not a
-# setting -- `_load_settings` ignores any key the spec does not declare, and PUT refuses one.
-_IDLE_CLOSE_MERGE_MARK = "migrated_worker_idle_close_v1"
-
-
-async def _migrate_settings_rows(db: aiosqlite.Connection):
-    # `worker_idle_close_enabled` merged into `worker_idle_close_minutes` (0 = off) on 2026-09-19. A
-    # host whose toggle row says 'false' had idle-closing off with minutes set, so its minutes fold to 0.
-    #
-    # ONLY AN EXPLICIT 'false' FOLDS. Every dashboard Save since the toggle arrived (2026-05-27) sent
-    # it with the rest of the form, so a host that set minutes from a panel has a toggle row. Minutes
-    # with NO toggle row means one of two histories the DB cannot tell apart: a v0.6.16-18 host whose
-    # old migration already consumed the row (every such host with minutes set), or a <=0.6.15 host
-    # whose minutes came from a raw partial PUT (rare). Folding that shape zeroed the first -- idle-
-    # close silently off, workers stay open, including hosts that had it ON. Leaving it alone is wrong
-    # only for the second, which then starts closing idle workers. The rare error was chosen.
-    done = await (await db.execute(
-        "SELECT 1 FROM settings WHERE key = ?", (_IDLE_CLOSE_MERGE_MARK,)
-    )).fetchone()
-    if done:
-        return
-    await db.execute(
-        "UPDATE settings SET value = '0' WHERE key = 'worker_idle_close_minutes'"
-        " AND EXISTS (SELECT 1 FROM settings WHERE key = 'worker_idle_close_enabled' AND value = 'false')"
-    )
-    await db.execute("DELETE FROM settings WHERE key = 'worker_idle_close_enabled'")
-    # THE MARK MAKES THIS RUN ONCE, written whether or not anything folded. A second run would find no
-    # toggle row anyway -- unless one came back, from a settings table copied off an older host.
-    await db.execute(
-        "INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)", (_IDLE_CLOSE_MERGE_MARK, '"done"')
-    )
-
-
-async def _clear_stuck_internal_settings(db: aiosqlite.Connection):
-    """Drop a stored value that no operator can reach to change back.
-
-    `managed_terminal_backing_enabled` is `shown=False`, so it is on no panel -- and under aify-env
-    every managed worker starts from its console row, so a host holding `false` starts NO managed
-    workers and has no control to fix it with (external review 2026-09-21, finding 12). Deleting the
-    row restores the code default, which is the only value that works under the current tier.
-
-    NOT MARKED, because it is idempotent and is meant to run every start: a suite that flips this at
-    runtime gets it back at the next restart, which is the intent rather than a side effect. A row
-    reading `true` is left exactly where it is -- this removes a value, it does not write one.
-    """
-    await db.execute(
-        "DELETE FROM settings WHERE key = 'managed_terminal_backing_enabled' AND value = 'false'"
-    )
-
-
 #: Tables nothing reads or writes any more. `agent_live_state` held the derived status until 2026-06-18, when it
 #: moved to the in-memory cache (reconcilers/status_cache.py). The other four fed the legacy derivation and the
 #: comms turn gate, both gone since the 0.9.8 switch made the word aify-env's (0.9.9 S3c).
@@ -612,8 +561,6 @@ async def init_db(db_path: Path = None):
         await _migrate_definition_requests_table(db)
         await _migrate_agent_lifecycle_requests_table(db)
         await _drop_status_shadow_comparison(db)
-        await _migrate_settings_rows(db)
-        await _clear_stuck_internal_settings(db)
         await _drop_retired_tables(db)
         await _backfill_native_managed_capability(db)
         await _reconcile_terminal_controls(db)

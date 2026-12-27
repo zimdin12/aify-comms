@@ -26,7 +26,6 @@ from service.api_core import switched_view
 from service.api_core.console_input_queue import _queue_console_dispatch_inputs
 from service.api_core.routing import domain_router
 from service.api_core.runtime import _normalize_runtime
-from service.api_core.settings import _load_settings
 from service.api_core.ws import _get_ws
 from service.db import get_db
 from service.ntfy import notify_operator
@@ -162,9 +161,8 @@ async def send_message(req: MessageSend, request: Request):
             )
             # A recipient that cannot be woken is STORED without a run, and the answer says the wake failed
             # (the owner, 2026-10-16). Nobody's inbox was refused above, before this.
-            settings = await _load_settings(db)
             channel_backing_failed = set()
-            await _launch_recipients_for_dispatch(channel_backing_failed, console_recipients, db, launchable_recipients, not_started, req, settings)
+            await _launch_recipients_for_dispatch(channel_backing_failed, console_recipients, db, launchable_recipients, not_started, req)
             launchable_recipients = [
                 (recipient_id, execution_mode)
                 for recipient_id, execution_mode in launchable_recipients
@@ -262,7 +260,7 @@ async def send_message(req: MessageSend, request: Request):
                 require_reply=require_reply,
             )
             dispatch_runs = await _finalize_dispatch_runs(db, dispatch_runs, launchable_recipients, not_started)
-            await _apply_channel_routing_to_claude_runs(db, dispatch_runs, settings)
+            await _apply_channel_routing_to_claude_runs(db, dispatch_runs)
             from service.api_core.lifecycle_claim_capabilities import mark_waiting_runs
             warnings.extend(await mark_waiting_runs(db, dispatch_runs))
             # A run queued with nothing that will start it is kept, and the answer says it is held and why (SW5

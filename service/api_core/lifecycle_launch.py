@@ -16,7 +16,6 @@ from service.api_core.workspace import _workspace_for_environment
 from service.api_core.records import _environment_record_to_dict, herdr_space_of
 from service.api_core.model_effort import as_its_spec_declares
 from service.api_core.launch_env import managed_launch_env, NEVER_INHERITED, launches_via_wrapper
-from service.api_core.settings import _load_settings
 from service.api_core.terminal_status import _terminal_status_transition
 from service.api_core.running_spawn import _hand_settled_spawn_to_dispatch
 from service.api_core.runtime_state import _runtime_state_replacing_handle
@@ -90,7 +89,6 @@ async def _forget_conversation(db, agent):
 
 async def prepare_launch(db, environment, request_id, body, now):
     request, binding, agent = await _admitted(db, environment, request_id, body)
-    settings = await _load_settings(db)
     env = _environment_record_to_dict(environment)
     if env['status'] != 'online' or not _environment_supports_terminal(env, binding.runtime):
         raise HTTPException(409, 'environment cannot run this terminal runtime')
@@ -132,7 +130,7 @@ async def prepare_launch(db, environment, request_id, body, now):
         'command': ' '.join(argv), 'argv': argv, 'cwd': workspace, 'cols': 0, 'rows': 0,
         'sessionHandle': handle,
         'env': managed_launch_env(terminal=terminal, agent=projection, workspace=workspace,
-            terminal_id=terminal_id, managed_via_wrapper=launches_via_wrapper(settings, binding.runtime),
+            terminal_id=terminal_id, managed_via_wrapper=launches_via_wrapper(binding.runtime),
             spawn_env=json.loads(spec['env_vars']), start_intent='start'),
         'unsetEnv': list(NEVER_INHERITED), 'herdrSpace': projection['herdrSpace'],
         'definition': {'storeId': binding.store_id, 'incarnation': binding.incarnation, 'revision': binding.revision},

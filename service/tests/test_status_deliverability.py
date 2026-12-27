@@ -27,7 +27,6 @@ class StatusDeliverabilityTests(FastApiTestCase):
     # hermes is NOT in managed_via_wrapper here — the standalone channel
     # sidecar path (Task 1.5b) is the one under test, gated purely on the
     # channelEnabled flag, exactly like claude.
-    LEGACY_SETTINGS = {"managed_via_wrapper": ["codex"]}
 
     # ------------------------------------------------------------------
     # helpers

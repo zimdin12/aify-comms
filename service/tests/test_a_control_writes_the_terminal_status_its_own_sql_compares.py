@@ -49,7 +49,6 @@ ENVIRONMENT = "linux:test-host:default"
 
 
 class ControlWritesComparableStatusTests(FastApiTestCase):
-    LEGACY_SETTINGS = {"managed_via_wrapper": ["codex", "hermes"]}
 
     AGENT = "ctl-status-agent"
     TERMINAL = "term_ctl_status_probe"

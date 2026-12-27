@@ -34,9 +34,7 @@ HOST = {"environment_id": "linux:test-host:default", "machine_id": "linux:test-h
 class ChannelClaimWrapperBackedTests(FastApiTestCase):
     """Wrapper-backed Codex/Hermes channel claims are reserved for child bridges."""
 
-    # Plan 4 defaults are on (managed_via_wrapper=[codex,hermes]).
     # Confirm via a no-op PUT so the test is explicit about expectation.
-    LEGACY_SETTINGS = {"managed_via_wrapper": ["codex", "hermes"]}
 
     def _heartbeat_environment(self, runtime: str) -> None:
         payload = {

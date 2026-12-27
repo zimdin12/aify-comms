@@ -70,7 +70,7 @@ def cold_start(test, agent_id: str, *, runtime: str = "claude-code", requested_b
     async def run():
         db = await get_db()
         try:
-            await _coldstart_spawn_request_for_dispatch(db, agent_id, runtime=runtime, settings=await _load_settings(db),
+            await _coldstart_spawn_request_for_dispatch(db, agent_id, runtime=runtime,
                                                         requested_by=requested_by, warnings=warnings)
             await db.commit()
         finally:

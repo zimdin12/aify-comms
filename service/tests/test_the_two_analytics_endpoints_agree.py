@@ -37,7 +37,6 @@ from service.tests._base import FastApiTestCase
 
 
 class TheTwoAnalyticsEndpointsAgree(FastApiTestCase):
-    LEGACY_SETTINGS = {"managed_via_wrapper": ["codex", "hermes"]}
 
     def setUp(self):
         super().setUp()

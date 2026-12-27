@@ -15,7 +15,6 @@ from service.api_core.managed_pty_for_dispatch import _ensure_managed_pty_for_di
 from service.api_core.capabilities import _managed_via_wrapper_for_runtime
 from service.api_core.channel_delivery import (
     _CHANNEL_MANAGED_RUNTIMES,
-    _insert_messages_via_console,
     live_managed_worker,
 )
 from service.api_core import operational_view, switched_view
@@ -29,11 +28,10 @@ from service.api_core.dispatch_text import COLDSTART_REFUSED_PREFIX, _coldstart_
 from service.api_core.execution_mode import _auto_return_resident_to_managed_if_possible
 from service.api_core.live_process_probes import _has_live_managed_wrapper_child
 from service.api_core.runtime import _NATIVE_MANAGED_RUNTIMES, _normalize_runtime
-from service.api_core.settings import _managed_terminal_backing_enabled
 from service.api_core.spawn_request_state import _has_claimable_spawn_request
 from service.api_core.terminal_ownership import _active_terminal_for_agent
 
-async def _launch_recipients_for_dispatch(channel_backing_failed, console_recipients, db, launchable_recipients, not_started, req, settings) -> None:
+async def _launch_recipients_for_dispatch(channel_backing_failed, console_recipients, db, launchable_recipients, not_started, req) -> None:
     """Make each launchable recipient EXIST, so a dispatch to it can be claimed instead of stranded.
 
     v0.5.4, extracted verbatim out of the 614-line `send_message` — 278 lines, the single largest thing in
@@ -60,7 +58,7 @@ async def _launch_recipients_for_dispatch(channel_backing_failed, console_recipi
     for recipient_id, _execution_mode in launchable_recipients:
         row = await (await db.execute("SELECT * FROM agents WHERE id = ?", (recipient_id,))).fetchone()
         if row:
-            row, _transition = await _auto_return_resident_to_managed_if_possible(db, row, settings=settings)
+            row, _transition = await _auto_return_resident_to_managed_if_possible(db, row)
         if not row:
             continue
         runtime = _normalize_runtime(row["runtime"] or "generic")
@@ -83,27 +81,20 @@ async def _launch_recipients_for_dispatch(channel_backing_failed, console_recipi
         if operational_view.send_time_hold(view, bool(req.queueIfBusy), occupied):
             deliver_to = {}
         execution_mode = str(_execution_mode or "").strip().lower()
-        # Native-managed runtimes (codex/pi/opencode/hermes) — only
-        # route through PTY-input when the operator opted into
-        # the legacy via-console delivery mode AND managed-
-        # terminal-backing is enabled. Default
-        # (insert_messages_via_console=false) falls through and
-        # the dispatch is claimed by the runtime's native RPC
-        # adapter (createCodexController, createPiController,
-        # opencode SDK) on its /dispatch/claim poll.
+        # Native-managed runtimes (codex/pi/opencode/hermes). A run the wrapper does not back is
+        # claimed by the runtime's native RPC adapter on its /dispatch/claim poll.
         if runtime in _NATIVE_MANAGED_RUNTIMES:
             # Wrapper-backed managed (operator-stated 2026-05-25): if
-            # the runtime is in managed_via_wrapper, the wrapper PTY
+            # the runtime is wrapper-backed, the wrapper PTY
             # MUST exist to claim — auto-spawn here so an available
             # agent gets its console started on first message arrival
             # (mirror of the operator's "send → console auto-starts
             # → status flips" model).
             if (
                 execution_mode == "channel"
-                and _managed_terminal_backing_enabled(settings)
-                and _managed_via_wrapper_for_runtime(settings, runtime)
+                and _managed_via_wrapper_for_runtime(runtime)
             ):
-                console_terminal = await _active_terminal_for_agent(db, recipient_id, settings=settings)
+                console_terminal = await _active_terminal_for_agent(db, recipient_id)
                 # FIX SET B2 (2026-06-03): for a wrapper-backed runtime a
                 # leftover RESIDENT-mode terminal_session must NOT short-
                 # circuit the managed coldstart. _active_terminal_for_agent /
@@ -123,7 +114,6 @@ async def _launch_recipients_for_dispatch(channel_backing_failed, console_recipi
                         db,
                         recipient_id,
                         runtime=runtime,
-                        settings=settings,
                         requested_by=req.from_agent,
                         refusal=role_send_refusal(req),
                     )
@@ -148,7 +138,6 @@ async def _launch_recipients_for_dispatch(channel_backing_failed, console_recipi
                         db,
                         recipient_id,
                         runtime=runtime,
-                        settings=settings,
                         requested_by=req.from_agent,
                         refusal=role_send_refusal(req),
                         warnings=_cs_reasons,
@@ -168,65 +157,9 @@ async def _launch_recipients_for_dispatch(channel_backing_failed, console_recipi
                 # Just let the dispatch sit queued; it'll get picked up
                 # within a polling cycle (3s) once the wrapper is up.
                 continue
-            if (
-                execution_mode == "managed"
-                and _managed_terminal_backing_enabled(settings)
-                and _insert_messages_via_console(settings)
-                and runtime not in {"pi", "opencode"}
-            ):
-                console_terminal = await _active_terminal_for_agent(db, recipient_id, settings=settings)
-                if not console_terminal:
-                    console_terminal = await _ensure_managed_pty_for_dispatch(
-                        db,
-                        recipient_id,
-                        runtime=runtime,
-                        settings=settings,
-                        requested_by=req.from_agent,
-                        refusal=role_send_refusal(req),
-                    )
-                if console_terminal:
-                    deliver_to[recipient_id] = console_terminal
-                    continue
-            continue
-        # Managed Claude PTY-input branch — only fires when the
-        # operator has opted into the legacy via-console delivery
-        # mode (insert_messages_via_console=true). Default-false
-        # routing flows through the channel branch below: the run
-        # is left launchable with execution_mode='channel' (see
-        # _apply_channel_routing_to_claude_runs after
-        # _create_dispatch_runs) so claude-channel.js inside the
-        # wrapper-hosted claude-aify claims it and emits the
-        # message as a channel wake-up event.
-        if (
-            runtime in _CHANNEL_MANAGED_RUNTIMES
-            and _execution_mode == "channel"
-            and _insert_messages_via_console(settings)
-        ):
-            console_terminal = await _active_terminal_for_agent(db, recipient_id, settings=settings)
-            if not console_terminal:
-                console_terminal = await _ensure_managed_pty_for_dispatch(
-                    db,
-                    recipient_id,
-                    runtime=runtime,
-                    settings=settings,
-                    requested_by=req.from_agent,
-                    refusal=role_send_refusal(req),
-                )
-            if console_terminal:
-                deliver_to[recipient_id] = console_terminal
-            else:
-                not_started.append(
-                    _dispatch_fix_hint(
-                        recipient_id,
-                        row,
-                        "Claude claude-aify backing PTY is unavailable; restart the environment bridge or recover the session.",
-                    )
-                )
-                channel_backing_failed.add(recipient_id)
             continue
         if runtime in _CHANNEL_MANAGED_RUNTIMES:
-            # Channel-mode managed Claude (insert_messages_via_console=false)
-            # needs a wrapper PTY running so claude-aify's
+            # Managed Claude needs a wrapper PTY running so claude-aify's
             # claude-channel.js child actually polls
             # /dispatch/claim for this agent and picks up the
             # channel-routed dispatch. Without it, the run sits
@@ -236,7 +169,7 @@ async def _launch_recipients_for_dispatch(channel_backing_failed, console_recipi
             # delivery channel. Existing terminal is reused
             # (slice-3 reuse semantics); only spawned if absent.
             await _back_managed_claude_with_a_console(
-                db, req, row, runtime, settings,
+                db, req, row, runtime,
                 recipient_id, not_started, channel_backing_failed, _execution_mode,
             )
             # Final safety (2026-07-04): a channel-managed claude dispatch must
@@ -256,20 +189,18 @@ async def _launch_recipients_for_dispatch(channel_backing_failed, console_recipi
                         db,
                         recipient_id,
                         runtime=runtime,
-                        settings=settings,
                         requested_by=req.from_agent,
                         refusal=role_send_refusal(req),
                     )
                 except Exception:
                     pass
             continue
-        console_terminal = await _active_terminal_for_agent(db, recipient_id, settings=settings)
+        console_terminal = await _active_terminal_for_agent(db, recipient_id)
         if not console_terminal:
             console_terminal = await _ensure_managed_pty_for_dispatch(
                 db,
                 recipient_id,
                 runtime=runtime,
-                settings=settings,
                 requested_by=req.from_agent,
                 refusal=role_send_refusal(req),
             )
@@ -278,15 +209,13 @@ async def _launch_recipients_for_dispatch(channel_backing_failed, console_recipi
 
 
 async def _back_managed_claude_with_a_console(
-    db, req, row, runtime, settings,
+    db, req, row, runtime,
     recipient_id, not_started, channel_backing_failed, _execution_mode,
 ):
-            """Give a managed-claude recipient a console to receive on, when the operator asked for one.
+            """Give a managed-claude recipient the console that hosts its channel, unless it has one.
 
-            Extracted from `_launch_recipients_for_dispatch` in v0.5.4. This is the legacy via-console
-            delivery path: it only fires when `insert_messages_via_console` is on AND managed-terminal
-            backing is enabled. The DEFAULT route is the channel branch below it, where the run is left
-            launchable with execution_mode='channel' for claude-channel.js to claim.
+            The console is not the delivery channel: the run stays launchable with execution_mode='channel'
+            for the claude-channel.js inside that console to claim.
 
             It records a coldstart REFUSAL rather than raising: a recipient that cannot be given a
             console is reported in `not_started`, so the caller can tell the sender which recipients
@@ -296,12 +225,8 @@ async def _back_managed_claude_with_a_console(
             argument: inline-back splices the body over the call WITHOUT substituting arguments, so a
             renamed parameter cannot be verified. It reads as a private name and is a caller local.
             """
-            if (
-                not _insert_messages_via_console(settings)
-                and _managed_terminal_backing_enabled(settings)
-                and _execution_mode == "channel"
-            ):
-                existing = await _active_terminal_for_agent(db, recipient_id, settings=settings)
+            if _execution_mode == "channel":
+                existing = await _active_terminal_for_agent(db, recipient_id)
                 # B2 parity (2026-06-12): a leftover non-managed terminal row must not
                 # suppress the cold start — only a LIVE managed-wrapper-child proves a
                 # worker actually backs this agent (same strand class as coder).
@@ -314,7 +239,6 @@ async def _back_managed_claude_with_a_console(
                             db,
                             recipient_id,
                             runtime=runtime,
-                            settings=settings,
                             requested_by=req.from_agent,
                             refusal=role_send_refusal(req),
                         )
@@ -337,7 +261,6 @@ async def _back_managed_claude_with_a_console(
                                 db,
                                 recipient_id,
                                 runtime=runtime,
-                                settings=settings,
                                 requested_by=req.from_agent,
                                 refusal=role_send_refusal(req),
                                 warnings=_cs_reasons_b,

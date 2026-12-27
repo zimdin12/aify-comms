@@ -89,7 +89,6 @@ async def _run_dispatch_reconcile_once() -> dict[str, int]:
     )
     from service.reconcilers.terminal_runs import _reconcile_stuck_terminal_and_session_rows
     from service.reconcilers.terminals import (
-        _close_idle_virtual_rpc_workers,
         _reconcile_stale_managed_terminals_for_resident_agents,
     )
     from service.reconcilers.dead_session_status import _reconcile_dead_session_status
@@ -185,11 +184,6 @@ async def _run_dispatch_reconcile_once() -> dict[str, int]:
         # defeated by a new rotation path.
         rebound_consoles = await _commit_step(await rebind_orphaned_live_consoles(db))
         stale_resident_terminals = await _commit_step(await _reconcile_stale_managed_terminals_for_resident_agents(db))
-        # Auto-close persistent workers idle longer than the configured
-        # window (default 0 = disabled). Returns the closed terminals
-        # so the periodic-reconcile log shows them.
-        closed_idle_workers = await _commit_step(await _close_idle_virtual_rpc_workers(db, limit=200,
-            idle_close_minutes=int(_reconcile_settings.get("worker_idle_close_minutes", 0) or 0)))
         # Hourly, and only when the operator has set a limit: it deletes messages for good.
         rotated = {}
         if _rotation.SWEEP_SCHEDULE.due():
@@ -330,7 +324,6 @@ async def _run_dispatch_reconcile_once() -> dict[str, int]:
             # indistinguishable from one that never ran — this repo's recurring lesson.
             "rebound_orphaned_consoles": rebound_consoles,
             "stale_resident_terminals_cleared": stale_resident_terminals,
-            "idle_workers_closed": len(closed_idle_workers),
             "messages_expired": rotated.get("expired_messages", 0),
             "messages_trimmed": rotated.get("trimmed_messages", 0),
             "orphaned_managed_runs_closed": len(closed_orphaned_managed),

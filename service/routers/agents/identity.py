@@ -34,7 +34,6 @@ from service.api_core.agent_sessions import _agent_tombstone
 from service.api_core.dispatch_state import _get_dispatch_state_map
 from service.api_core.records import _agent_record_to_dict
 from service.api_core.serialization import _json_loads_or
-from service.api_core.settings import _load_settings
 from service.api_core.status_refresh import _refresh_expired_agent_live_states
 from service.api_core.ws import _get_ws
 from service.db import get_db
@@ -67,7 +66,6 @@ async def list_agents(request: Request):
     refresh_soon()
     db = await get_db()
     try:
-        settings = await _load_settings(db)
         # The cache refresh/repair below is BEST-EFFORT: a SELECT never takes SQLite's write
         # lock (WAL), so when the single writer is briefly contended we serve slightly-stale
         # cached rows instead of 503ing the whole roster — a 503 here broke the dashboard load
@@ -76,7 +74,7 @@ async def list_agents(request: Request):
         try:
             repaired_active_runs = await _repair_unusable_active_runs(db)
             refreshed_live_states = await _refresh_expired_agent_live_states(
-                db, settings=settings, limit=LIST_AGENTS_REFRESH_LIMIT,
+                db, limit=LIST_AGENTS_REFRESH_LIMIT,
             )
             if repaired_active_runs or refreshed_live_states:
                 await db.commit()
@@ -113,10 +111,9 @@ async def list_agents(request: Request):
 async def get_agent(agent_id: str, request: Request):
     db = await get_db()
     try:
-        settings = await _load_settings(db)
         # Best-effort cache refresh — serve cached on a write-lock rather than 503 (see list_agents).
         try:
-            refreshed_live_states = await _refresh_expired_agent_live_states(db, settings=settings, agent_ids=[agent_id])
+            refreshed_live_states = await _refresh_expired_agent_live_states(db, agent_ids=[agent_id])
             if refreshed_live_states:
                 await db.commit()
         except sqlite3.OperationalError as exc:

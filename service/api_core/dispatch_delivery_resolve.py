@@ -14,7 +14,7 @@ from fastapi import HTTPException
 
 from service.api_core.managed_pty_for_dispatch import _ensure_managed_pty_for_dispatch
 from service.api_core.capabilities import _managed_via_wrapper_for_runtime
-from service.api_core.channel_delivery import _CHANNEL_MANAGED_RUNTIMES, _insert_messages_via_console
+from service.api_core.channel_delivery import _CHANNEL_MANAGED_RUNTIMES
 from service.api_core.dispatch_hint import _dispatch_fix_hint, _unregistered_recipient_hint
 from service.api_core.dispatch_start import role_send_refusal
 from service.api_core.execution_mode import (
@@ -24,10 +24,9 @@ from service.api_core.execution_mode import (
 from service.api_core.managed_env import _managed_environment_unavailable_reason
 from service.api_core.runtime import _NATIVE_MANAGED_RUNTIMES, _normalize_runtime
 from service.api_core.serialization import _json_loads_or
-from service.api_core.settings import _managed_terminal_backing_enabled
 from service.api_core.terminal_ownership import _active_terminal_for_agent
 
-async def _resolve_dispatch_recipient_delivery(console_recipients, db, launchable_recipients, not_started, recipient_rows, recipients, req, settings) -> None:
+async def _resolve_dispatch_recipient_delivery(console_recipients, db, launchable_recipients, not_started, recipient_rows, recipients, req) -> None:
     """Resolve how each recipient of a dispatch will be reached, and make it reachable.
 
     v0.5.4, extracted verbatim out of the 320-line `create_dispatch`. Sibling of
@@ -48,7 +47,7 @@ async def _resolve_dispatch_recipient_delivery(console_recipients, db, launchabl
         cursor = await db.execute("SELECT * FROM agents WHERE id = ?", (recipient_id,))
         row = await cursor.fetchone()
         if row:
-            row, _transition = await _auto_return_resident_to_managed_if_possible(db, row, settings=settings)
+            row, _transition = await _auto_return_resident_to_managed_if_possible(db, row)
         if row:
             recipient_rows[recipient_id] = row
             # Plan 2 (2026-05-25) pi flip: reject new dispatches to a pi
@@ -75,109 +74,43 @@ async def _resolve_dispatch_recipient_delivery(console_recipients, db, launchabl
             if req.requestedRuntime and _normalize_runtime(req.requestedRuntime) != runtime:
                 reason = f'requested runtime "{req.requestedRuntime}" does not match registered runtime "{runtime}"'
             elif runtime in _NATIVE_MANAGED_RUNTIMES:
-                # Plan 5 (2026-05-25): pass settings so
-                # _agent_execution_mode can detect wrapper-backed managed
-                # runtimes (managed_via_wrapper) and return
-                # execution_mode='channel'. Without settings the helper
-                # short-circuits to 'managed' (line 1065) and the
-                # wrapper-backed dispatch path never fires.
-                execution_mode, reason = _agent_execution_mode(row, req.requestedRuntime, settings=settings)
-                # Plan 5 follow-up (2026-05-26): the PTY-input
-                # (console_recipients) downgrade below MUST only fire
-                # for execution_mode='managed'. When the helper returns
-                # 'channel' for wrapper-backed codex/hermes, leave
-                # the run as channel-mode so the wrapper PTY's child
-                # bridge can pick it up. Falling through to
-                # console_recipients would route the message via raw PTY
-                # keystrokes — the scrambled-text failure mode the
-                # operator explicitly banned.
+                execution_mode, reason = _agent_execution_mode(row, req.requestedRuntime)
+                # A wrapper-backed run stays channel-mode, so the wrapper PTY's child bridge claims it;
+                # typing it into the PTY scrambled whatever was being typed there.
                 if (
                     not reason
                     and execution_mode == "channel"
-                    and _managed_terminal_backing_enabled(settings)
-                    and _managed_via_wrapper_for_runtime(settings, runtime)
+                    and _managed_via_wrapper_for_runtime(runtime)
                 ):
-                    console_terminal = await _active_terminal_for_agent(db, recipient_id, settings=settings)
+                    console_terminal = await _active_terminal_for_agent(db, recipient_id)
                     if not console_terminal:
                         console_terminal = await _ensure_managed_pty_for_dispatch(
                             db,
                             recipient_id,
                             runtime=runtime,
-                            settings=settings,
                             requested_by=req.from_agent,
                             refusal=role_send_refusal(req),
                         )
                     if not console_terminal:
                         reason = f"Managed {runtime} wrapper PTY is unavailable; recover or restart the environment-managed session."
-                if not reason and execution_mode == "managed":
-                    if (
-                        _managed_terminal_backing_enabled(settings)
-                        and _insert_messages_via_console(settings)
-                        and runtime not in {"pi", "opencode"}
-                    ):
-                        console_terminal = await _active_terminal_for_agent(db, recipient_id, settings=settings)
-                        if not console_terminal:
-                            console_terminal = await _ensure_managed_pty_for_dispatch(
-                                db,
-                                recipient_id,
-                                runtime=runtime,
-                                settings=settings,
-                                requested_by=req.from_agent,
-                                refusal=role_send_refusal(req),
-                            )
-                        if console_terminal:
-                            console_recipients[recipient_id] = console_terminal
-                            execution_mode = None
-                        else:
-                            reason = await _managed_environment_unavailable_reason(db, row)
             elif runtime in _CHANNEL_MANAGED_RUNTIMES:
-                # Plan 5 (2026-05-25): pass settings (parity with the
-                # NATIVE_MANAGED branch above). _agent_execution_mode
-                # uses settings to gate the wrapper-backed channel route.
-                execution_mode, reason = _agent_execution_mode(row, req.requestedRuntime, settings=settings)
+                execution_mode, reason = _agent_execution_mode(row, req.requestedRuntime)
                 if not reason and execution_mode == "channel":
                     reason = await _managed_environment_unavailable_reason(db, row)
-                if not reason and execution_mode == "channel" and _insert_messages_via_console(settings):
-                    # PTY-input path — only the opt-in via-console
-                    # delivery mode goes through here. Default-false
-                    # routing leaves the run launchable and the post-
-                    # create _apply_channel_routing_to_claude_runs
-                    # flips execution_mode='channel' so claude-channel.js
-                    # claims it.
-                    console_terminal = await _active_terminal_for_agent(db, recipient_id, settings=settings)
-                    if not console_terminal:
-                        console_terminal = await _ensure_managed_pty_for_dispatch(
-                            db,
-                            recipient_id,
-                            runtime=runtime,
-                            settings=settings,
-                            requested_by=req.from_agent,
-                            refusal=role_send_refusal(req),
-                        )
-                    if console_terminal:
-                        console_recipients[recipient_id] = console_terminal
-                        execution_mode = None
-                    else:
-                        reason = "Claude claude-aify backing PTY is unavailable; restart the environment bridge or recover the session."
-                elif reason:
-                    execution_mode = None
             else:
-                console_terminal = await _active_terminal_for_agent(db, recipient_id, settings=settings)
+                console_terminal = await _active_terminal_for_agent(db, recipient_id)
                 if not console_terminal:
                     console_terminal = await _ensure_managed_pty_for_dispatch(
                         db,
                         recipient_id,
                         runtime=runtime,
-                        settings=settings,
                         requested_by=req.from_agent,
                         refusal=role_send_refusal(req),
                     )
                 if console_terminal:
                     console_recipients[recipient_id] = console_terminal
                 else:
-                    # Plan 5 (2026-05-25): pass settings — see sibling
-                    # branches above for rationale.
-                    execution_mode, reason = _agent_execution_mode(row, req.requestedRuntime, settings=settings)
+                    execution_mode, reason = _agent_execution_mode(row, req.requestedRuntime)
                     if not reason and execution_mode:
                         reason = await _managed_environment_unavailable_reason(db, row)
         if reason or not execution_mode:

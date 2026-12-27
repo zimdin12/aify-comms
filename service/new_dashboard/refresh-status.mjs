@@ -126,13 +126,10 @@ export function rejectedSlices(settled, names = REFRESH_SLICES) {
  * ` for 4m`, once an outage has been observed TWICE. Empty for a single miss.
  *
  * THE THRESHOLD IS A CYCLE, NOT A NUMBER OF SECONDS. A first version waited 30 seconds and called
- * that "one poll interval". It is not one: `app.js` derives the cadence from
- * `dashboard_refresh_seconds`, floored at 5 and exposed up to 300 in Settings, so a fixed 30s is six
- * intervals at the floor and a tenth of one at the ceiling. A duration on the first failed poll
- * would still be noise -- every transient miss reading as an outage of zero seconds -- but the
- * function already knows whether agents ALSO failed last cycle, and that is exactly one observed
- * interval whatever the cadence. At 5s it says `for 5s`; at 300s it says `for 5m`. No setting to
- * thread and no invented seconds.
+ * that "one poll interval". It is not one: a refresh also runs when a change is pushed or a hidden tab
+ * is shown again. A duration on the first failed poll would still be noise -- every transient miss
+ * reading as an outage of zero seconds -- but the function already knows whether agents ALSO failed
+ * last cycle, and that is exactly one observed interval whatever the cadence.
  *
  * The clock still starts on the FIRST miss, so when the phrase does appear the age is the real one.
  */

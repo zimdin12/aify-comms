@@ -43,7 +43,6 @@ from service.api_core.live_process_probes import (
 )
 from service.api_core.runtime import _normalize_runtime, _normalize_session_mode
 from service.api_core.serialization import _json_loads_or
-from service.api_core.settings import DEFAULT_SETTINGS
 from service.api_core.virtual_rpc import VIRTUAL_RPC_COMMAND_SET
 
 
@@ -97,32 +96,11 @@ def _channel_managed_eligible(runtime: str, runtime_config: Any) -> bool:
     return delivery_profile(runtime_n).channel_enabled(runtime_config)
 
 
-def _insert_messages_via_console(settings: dict[str, Any]) -> bool:
-    """Universal delivery-mode toggle (operator's design).
-
-    Returns True when managed dispatches should write the message body
-    DIRECTLY into the wrapper PTY (legacy console-typed delivery) and
-    False (default, target architecture) when dispatches should flow
-    through each runtime's proper delivery channel: claude-channel.js
-    notifications for managed claude, native RPC adapters
-    (createPiController / createCodexController / opencode SDK) for
-    the native managed runtimes.
-
-    Earlier name was _claude_managed_channel_only with INVERTED polarity
-    (channel-mode was opt-in). Renamed + inverted so the proper-delivery
-    path is the default and the PTY-input fallback is the opt-in
-    escape hatch.
-    """
-    return bool(settings.get("insert_messages_via_console", DEFAULT_SETTINGS["insert_messages_via_console"]))
-
-
-async def _apply_channel_routing_to_claude_runs(db, runs, settings: dict[str, Any]) -> None:
-    """Post-create patch: when insert_messages_via_console=false (the
-    default + target architecture), force the execution_mode of
-    dispatch_runs targeting sidecar-channel managed agents from 'managed'
-    to 'channel' so the in-session sidecar claims them instead of the
-    generic managed worker. Idempotent; skips when via-console mode
-    is enabled (in which case PTY-input delivery handles managed claude).
+async def _apply_channel_routing_to_claude_runs(db, runs) -> None:
+    """Post-create patch: force the execution_mode of dispatch_runs targeting
+    sidecar-channel managed agents from 'managed' to 'channel' so the
+    in-session sidecar claims them instead of the generic managed worker.
+    Idempotent.
 
     Runtime-generic (Task 1.5, 2026-05-30): patches managed claude-code
     UNCONDITIONALLY and managed hermes ONLY when its channel-enabled flag
@@ -130,8 +108,6 @@ async def _apply_channel_routing_to_claude_runs(db, runs, settings: dict[str, An
     AIFY_CHANNELS_ENABLED=1) is present — mirroring _channel_managed_eligible.
     claude-channel.js / hermes-channel.js claim the resulting channel runs.
     The function name is kept for call-site stability."""
-    if _insert_messages_via_console(settings):
-        return
     run_ids = [str(run.get("runId") or "") for run in (runs or []) if run and run.get("runId")]
     if not run_ids:
         return
@@ -352,7 +328,7 @@ async def _worker_liveness_for(
 # here. It calls `_worker_liveness_for` in THIS module, and `channel_delivery` already imports `liveness`,
 # so the reverse direction is a cycle (caught at app startup, not by a test). This module's own subject
 # line already ends "...and whether a worker is live", so it was the right home anyway.
-async def _has_live_worker_for(db, agent_row, *, settings=None) -> bool:
+async def _has_live_worker_for(db, agent_row) -> bool:
     """True when the agent has a LIVE serving worker (managed: console+sidecar /
     channel-sidecar / wrapper-child; resident: live tracked session/terminal).
 

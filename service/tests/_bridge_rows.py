@@ -24,3 +24,19 @@ def registered_bridge(db_path, agent_id: str) -> str:
     finally:
         conn.close()
     return bridge_id
+
+
+def fresh_terminal(db_path, agent_id: str) -> None:
+    """Give `agent_id` a live terminal whose command resumes nothing. An id reported from it belongs to an empty
+    conversation, so the service parks that id instead of adopting it over the pinned one."""
+    conn = sqlite3.connect(str(db_path))
+    try:
+        conn.execute(
+            "INSERT INTO terminal_sessions (id, session_id, agent_id, environment_id, bridge_id, runtime, workspace,"
+            " command, output, status, requested_by, created_at, updated_at) VALUES"
+            " (?, '', ?, '', '', '', '', ?, '', 'running', 'test', '2026-09-28T00:00:00Z', '2026-09-28T00:00:00Z')",
+            (f"term-{agent_id}", agent_id, f"claude-aify --aify-agent {agent_id}"),
+        )
+        conn.commit()
+    finally:
+        conn.close()

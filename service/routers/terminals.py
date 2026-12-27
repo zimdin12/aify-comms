@@ -43,7 +43,6 @@ from service.api_core.lifecycle_launch import recorded_binding
 from service.api_core.model_effort import as_its_spec_declares
 from service.api_core.records import _terminal_session_to_dict, herdr_space_of
 from service.api_core.serialization import _json_loads_or
-from service.api_core.settings import _load_settings
 from service.api_core.virtual_rpc import VIRTUAL_RPC_COMMAND_SET
 from service.api_core.ws import _get_ws
 from service.clock import now as _now
@@ -276,7 +275,6 @@ async def get_terminal_launch(terminal_id: str):
             if agent:
                 agent = as_its_spec_declares(agent, spec_row["model"],
                                              _json_loads_or(spec_row["metadata"], {}).get("runtimeConfig"))
-        settings = await _load_settings(db)
         runtime = str(terminal.get("runtime") or agent.get("runtime") or "")
         return {
             "ok": True,
@@ -298,7 +296,7 @@ async def get_terminal_launch(terminal_id: str):
                     agent=agent,
                     workspace=terminal.get("workspace") or "",
                     terminal_id=terminal_id,
-                    managed_via_wrapper=launches_via_wrapper(settings, runtime),
+                    managed_via_wrapper=launches_via_wrapper(runtime),
                     spawn_env=_json_loads_or(spec_row["env_vars"] if spec_row else "", {}),
                     start_intent=row["start_intent"] if "start_intent" in row.keys() else "",
                 ),

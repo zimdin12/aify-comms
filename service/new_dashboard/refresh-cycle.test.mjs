@@ -31,7 +31,7 @@ const OK_BODIES = {
   },
   "/agent-lifecycle-requests/history/spawns": { requests: [{ id: "sr1", action: "spawn" }] },
   "/stats": { total: 7 },
-  "/settings": { dashboard_refresh_seconds: 15 },
+  "/settings": { dashboard_title: "AIFY Comms" },
 };
 
 function bodyFor(path) {
@@ -65,7 +65,7 @@ async function cycle({ reject = [], extraDeps = {}, filesPage = null, environmen
     state: { ...state },
   };
   const requested = [];
-  const calls = { renderAll: 0, evaluateFlowGates: 0, refreshOpenInspector: 0, armRefreshTimer: 0, loadContractsForState: 0 };
+  const calls = { renderAll: 0, evaluateFlowGates: 0, refreshOpenInspector: 0, loadContractsForState: 0 };
 
   globalThis.document = {
     getElementById: (id) => {
@@ -117,7 +117,6 @@ async function cycle({ reject = [], extraDeps = {}, filesPage = null, environmen
   let failed;
   try {
     failed = await runRefreshCycle({
-      armRefreshTimer: () => { calls.armRefreshTimer += 1; },
       chatController: { close() {}, render() {}, renderRail() {}, renderConversation() {} },
       evaluateFlowGates: () => { calls.evaluateFlowGates += 1; },
       loadContractsForState: async () => { calls.loadContractsForState += 1; },
@@ -180,7 +179,7 @@ test("a failed slice KEEPS ITS LAST-GOOD VALUE rather than being blanked", async
   state.runs = [{ id: "PRIOR" }];
   try {
     await runRefreshCycle({
-      armRefreshTimer: () => {}, chatController: { close() {}, render() {}, renderRail() {}, renderConversation() {} },
+      chatController: { close() {}, render() {}, renderRail() {}, renderConversation() {} },
       evaluateFlowGates: () => {}, loadContractsForState: async () => {}, refreshOpenInspector: () => {}, renderAll: () => {},
     });
   } finally {
@@ -230,14 +229,6 @@ test("session rows seed terminalOwners so a console can be traced back to its ag
   assert.equal(state.terminalOwners.get("t1"), "a1");
 });
 
-test("armRefreshTimer runs only when /settings actually returned", async () => {
-  // It honours dashboard_refresh_seconds. Arming off a rejected fetch would re-arm from stale settings.
-  const clean = await cycle();
-  assert.equal(clean.calls.armRefreshTimer, 1);
-  const degraded = await cycle({ reject: ["/settings"] });
-  assert.equal(degraded.calls.armRefreshTimer, 0, "no settings, no re-arm");
-});
-
 test("a non-default Work-loop State filter is re-applied after the open-scope base fetch", async () => {
   // The base fetch is open-scope, so a terminal selection (Answered/Failed/…) emptied ~15s after the
   // operator chose it, when the poll overwrote state.contracts.
@@ -251,7 +242,7 @@ test("a non-default Work-loop State filter is re-applied after the open-scope ba
   let reloaded = 0;
   try {
     await runRefreshCycle({
-      armRefreshTimer: () => {}, chatController: { close() {}, render() {}, renderRail() {}, renderConversation() {} },
+      chatController: { close() {}, render() {}, renderRail() {}, renderConversation() {} },
       evaluateFlowGates: () => {}, loadContractsForState: async () => { reloaded += 1; }, refreshOpenInspector: () => {}, renderAll: () => {},
     });
   } finally {

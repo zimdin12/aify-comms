@@ -24,7 +24,6 @@ from service.tests.defined_agents import define
 
 
 class HermesStaleBridgeClaimGuardTests(FastApiTestCase):
-    LEGACY_SETTINGS = {"managed_via_wrapper": ["codex", "hermes"]}
 
     def _heartbeat_environment(self) -> None:
         response = self.client.post(

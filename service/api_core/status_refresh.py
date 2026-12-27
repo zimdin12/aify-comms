@@ -27,7 +27,7 @@ from service.api_core import switched_view
 
 import logging
 from datetime import datetime, timedelta, timezone
-from typing import Any, Optional
+from typing import Optional
 
 from service.api_core.capabilities import _has_live_rpc_controller
 from service.api_core.dispatch_state import _get_dispatch_state_map
@@ -36,7 +36,6 @@ from service.api_core.manual_status import _MANUAL_STATUSES
 from service.api_core.message_store import _get_unread_count_map
 from service.api_core.records import _agent_record_to_dict
 from service.api_core.serialization import _row_get
-from service.api_core.settings import _load_settings
 from service.api_core.status_entry import status_entry
 from service.clock import now as _now
 from service.fixed_times import AGENT_LIVENESS_SECONDS
@@ -46,7 +45,7 @@ from service.reconcilers.status_cache import _live_state_fresh, _live_state_get,
 logger = logging.getLogger("aify_comms.api_v2")
 
 
-async def _refresh_agent_live_state(db, agent_id: str, *, settings: Optional[dict[str, Any]] = None,
+async def _refresh_agent_live_state(db, agent_id: str, *,
                                     now: Optional[str] = None, agent_row=None):
     """Build the agent's entry, put the view's word in, and cache it. `agent_row` is the row a caller already holds;
     it is checked against `agent_id`, because a row for another agent would file its word under the wrong key."""
@@ -58,7 +57,7 @@ async def _refresh_agent_live_state(db, agent_id: str, *, settings: Optional[dic
     if not row:
         status_cache._live_state_drop(agent_id)
         return None
-    cache = await status_entry(db, row, settings=settings, now=now)
+    cache = await status_entry(db, row, now=now)
     # THE WORD is the operational view's (0.9.8 switch, plan page 3, SW5): aify-env's record, unknown first, the D8
     # rows and row 5. A view that cannot be read serves `unknown`, never a word comms made up.
     try:
@@ -71,7 +70,7 @@ async def _refresh_agent_live_state(db, agent_id: str, *, settings: Optional[dic
     return cache
 
 
-async def _refresh_expired_agent_live_states(db, *, settings: Optional[dict[str, Any]] = None, agent_ids: Optional[list[str]] = None, limit: Optional[int] = None) -> int:
+async def _refresh_expired_agent_live_states(db, *, agent_ids: Optional[list[str]] = None, limit: Optional[int] = None) -> int:
     """Recompute expired/missing live-status entries INTO THE IN-MEMORY CACHE. Returns how many
     were refreshed. No DB writes happen here anymore — the status cache lives in _LIVE_STATE_CACHE
     (2026-06-18), so there is nothing to commit and a read can never take SQLite's write lock.
@@ -79,7 +78,6 @@ async def _refresh_expired_agent_live_states(db, *, settings: Optional[dict[str,
     `limit` bounds the per-call recompute count (CPU only) for the hot GET /agents path; the
     reconcile sweep calls it unbounded (limit=None). Missing entries are refreshed first, then
     the oldest, so the most-stale agents recompute soonest under the cap."""
-    settings = settings or await _load_settings(db)
     now = _now()
     rows_by_id: dict = {}
     if agent_ids:
@@ -105,7 +103,7 @@ async def _refresh_expired_agent_live_states(db, *, settings: Optional[dict[str,
         due = due[:limit]
     refreshed = 0
     for aid in due:
-        await _refresh_agent_live_state(db, aid, settings=settings, now=now, agent_row=rows_by_id.get(aid))
+        await _refresh_agent_live_state(db, aid, now=now, agent_row=rows_by_id.get(aid))
         refreshed += 1
     return refreshed
 
@@ -130,11 +128,10 @@ async def _compute_agent_status(row, db=None, *, agent_row=None):
         # serves the cached status directly instead of recomputing on EVERY call (claim
         # deliverability / write endpoints / send preflight all funnel through here).
         # Only recompute when the cache entry is missing or expired.
-        settings = await _load_settings(db)
         cached = _live_state_fresh(row["id"])
         if cached:
             return cached["status"]
-        cache = await _refresh_agent_live_state(db, row["id"], settings=settings, agent_row=agent_row)
+        cache = await _refresh_agent_live_state(db, row["id"], agent_row=agent_row)
         if cache:
             return cache["status"]
 
@@ -172,8 +169,7 @@ async def _get_recipient_info(db, recipient_id: str):
             "runtime": "dashboard",
             "machineId": "dashboard",
         }
-    settings = await _load_settings(db)
-    await _refresh_expired_agent_live_states(db, settings=settings, agent_ids=[recipient_id])
+    await _refresh_expired_agent_live_states(db, agent_ids=[recipient_id])
     c = await db.execute("SELECT * FROM agents WHERE id = ?", (recipient_id,))
     row = await c.fetchone()
     if not row:

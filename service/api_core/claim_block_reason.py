@@ -24,7 +24,6 @@ from service.api_core.capabilities import _managed_via_wrapper_for_runtime
 from service.api_core.channel_delivery import _CHANNEL_CLAIM_RUNTIMES
 from service.api_core.runtime import _normalize_runtime, _normalize_session_mode
 from service.api_core.serialization import _json_loads_or
-from service.api_core.settings import _load_settings
 from service.api_core.terminal_ownership import _active_terminal_for_agent
 from service.api_core.terminal_text import _terminal_text_compact
 # ALIASED ON IMPORT, exactly as the carrier did it. The public name is
@@ -33,8 +32,8 @@ from service.api_core.terminal_text import _terminal_text_compact
 from service.env_status import environment_effective_status as _environment_effective_status
 
 
-async def _active_wrapper_terminal_id(db, agent_id: str, *, settings: dict[str, Any]) -> str:
-    terminal = await _active_terminal_for_agent(db, agent_id, settings=settings)
+async def _active_wrapper_terminal_id(db, agent_id: str) -> str:
+    terminal = await _active_terminal_for_agent(db, agent_id)
     if not terminal:
         return ""
     try:
@@ -209,7 +208,6 @@ async def _bridge_claim_block_reason(
         }
 
     if session_mode == "managed":
-        settings = await _load_settings(db)
         # A standalone channel sidecar (claude-channel.js / hermes-channel.js)
         # is accepted directly: it owns no wrapper PTY, so the
         # managed-wrapper-child requirement and the PTY-terminal availability /
@@ -223,7 +221,7 @@ async def _bridge_claim_block_reason(
         wrapper_backed_channel_claim = (
             "channel" in supported_modes
             and runtime in {"codex", "hermes"}
-            and _managed_via_wrapper_for_runtime(settings, runtime)
+            and _managed_via_wrapper_for_runtime(runtime)
             and not is_channel_sidecar_claim
         )
         if (
@@ -241,7 +239,7 @@ async def _bridge_claim_block_reason(
                 ),
             }
         if wrapper_backed_channel_claim and is_wrapper_child_claim:
-            active_terminal_id = await _active_wrapper_terminal_id(db, agent_id, settings=settings)
+            active_terminal_id = await _active_wrapper_terminal_id(db, agent_id)
             if not active_terminal_id:
                 return {
                     "reason": "managed_wrapper_terminal_unavailable",

@@ -37,7 +37,6 @@ ENVIRONMENT = "linux:test-host:default"
 
 
 class TheHostReportsItsPtySizeTests(FastApiTestCase):
-    LEGACY_SETTINGS = {"managed_via_wrapper": ["codex", "hermes"]}
 
     AGENT = "size-probe-agent"
     TERMINAL = "term_size_probe"

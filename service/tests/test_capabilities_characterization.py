@@ -12,11 +12,9 @@ from service.api_core.capabilities import (
     ("claude-code", False), ("pi", False), ("opencode", False),
     ("codex", True), ("hermes", True), ("unknown-runtime", False),
 ])
-def test_managed_wrapper_setting_still_requires_eligible_runtime(runtime, eligible):
-    assert _managed_via_wrapper_for_runtime({"managed_via_wrapper": True}, runtime) is eligible
-    assert _managed_via_wrapper_for_runtime({"managed_via_wrapper": [runtime.upper()]}, runtime) is eligible
-    assert not _managed_via_wrapper_for_runtime({"managed_via_wrapper": []}, runtime)
-    assert not _managed_via_wrapper_for_runtime({"managed_via_wrapper": runtime}, runtime)
+def test_which_runtimes_a_wrapper_child_claims_for(runtime, eligible):
+    assert _managed_via_wrapper_for_runtime(runtime) is eligible
+    assert _managed_via_wrapper_for_runtime(runtime.upper()) is eligible
 
 
 @pytest.mark.parametrize("runtime, mode, config, stored, expected", [

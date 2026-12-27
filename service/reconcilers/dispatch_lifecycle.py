@@ -9,8 +9,7 @@ named here rather than buried among five so the diff has an obvious focal point;
 been its own slice, that is the call to make on this one.
 
 BORROWED, on measured caller count as in slices 4-7: `_append_dispatch_event`,
-`_mark_dispatch_run_answered`, `_mirror_missing_dispatch_handoff`,
-`_load_settings` — each
+`_mark_dispatch_run_answered`, `_mirror_missing_dispatch_handoff` — each
 read through exactly one owner so no second copy can drift.
 
 `engine_status` AND ITS WARNING LEFT WITH `_close_orphaned_managed_runs` in v0.5.4 — that reaper was
@@ -28,7 +27,6 @@ import logging
 from service.api_core import operational_view, switched_view
 from service.api_core.dispatch_run_state import _mark_dispatch_run_answered
 from service.api_core.authored_failures import NO_WORKER_LEFT_TO_REPLY, turn_interrupted
-from service.api_core.settings import _load_settings
 from service.api_core.events import _append_dispatch_event  # v0.5.1i: the leaf owner
 from service.clock import now as _now
 from service.reconcilers.status_cache import invalidate_agent_live_state as _invalidate_agent_live_state
@@ -68,7 +66,6 @@ async def _fail_stranded_delivered_reply_runs(db, *, limit: int = 200) -> list[d
     CURRENTLY working is skipped, and the UPDATE re-checks `status='delivered'` so a reply landing
     concurrently wins. Idempotent.
     """
-    settings = await _load_settings(db)
     grace = QUEUED_RUN_BACKSTOP_SECONDS
     cutoff = f"-{grace} seconds"
     rows = await (await db.execute(
@@ -146,7 +143,7 @@ async def _fail_stranded_delivered_reply_runs(db, *, limit: int = 200) -> list[d
             run_reason = turn_interrupted(interrupted[0], interrupted[1])
         else:
             agent = await (await db.execute("SELECT * FROM agents WHERE id = ?", (target,))).fetchone()
-            if agent is not None and await _agent_has_live_claimer(db, agent, settings=settings,
+            if agent is not None and await _agent_has_live_claimer(db, agent,
                                                                    left_within_seconds=grace):
                 continue  # something alive can still reply; the Work Loop asks it to
             run_reason = reason

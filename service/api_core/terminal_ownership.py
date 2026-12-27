@@ -23,12 +23,10 @@ from __future__ import annotations
 
 import json
 from datetime import datetime, timezone
-from typing import Any, Optional
 
 from service.api_core.delivery_policy import delivery_profile
 from service.api_core.events import _append_terminal_event
 from service.api_core.runtime import _normalize_runtime
-from service.api_core.settings import _load_settings
 from service.api_core.terminal_status import InferredEnd
 from service.clock import iso_to_epoch as _iso_to_epoch
 from service.clock import now as _now
@@ -81,7 +79,7 @@ async def _release_stale_terminal_owner(db, row, *, reason: str):
     )
 
 
-async def _active_terminal_for_agent(db, agent_id: str, *, settings: Optional[dict[str, Any]] = None):
+async def _active_terminal_for_agent(db, agent_id: str):
     row = await (await db.execute(
         """
         SELECT
@@ -122,7 +120,6 @@ async def _active_terminal_for_agent(db, agent_id: str, *, settings: Optional[di
             await _release_stale_terminal_owner(db, row, reason=reason)
             return None
 
-    settings = settings or await _load_settings(db)
     # The resident lease, not the shorter environment window: a codex worker waiting for its next dispatch can sit
     # quiet for longer than that window, and lost its live console between turns (2026-06-03).
     stale_after = RESIDENT_LEASE_SECONDS

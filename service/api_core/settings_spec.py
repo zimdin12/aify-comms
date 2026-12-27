@@ -7,18 +7,7 @@ floor 10 on the server, 30 in the panel), the route dropped bad values silently 
 (`GET /settings/schema`), the write route validates against it and refuses with the reason, and
 `DEFAULT_SETTINGS` is derived from it.
 
-WHAT CHANGED, after an end-to-end trace of every key against the v0.6 architecture:
-  * REMOVED `console_auto_confirm_claude_dev_channels` / `_compaction`: nothing read them.
-  * REMOVED `manual_session_mode`: the switch chips it named are no longer gated by it.
-  * MERGED `worker_idle_close_enabled` into `worker_idle_close_minutes` (0 = off; see the migration in
-    service/db.py).
-  * INTERNAL, never drawn on the panel: `managed_terminal_backing_enabled` and
-    `managed_pty_eager_spawn`. Under aify-env, workers start from terminal rows, so turning the first
-    off stops every managed worker; the legacy regression suites still switch both to exercise the
-    pre-console delivery paths.
-  * ADVANCED: `managed_via_wrapper`, now validated to the runtimes whose adapter supports it. It is
-    baked into each worker's environment at launch, so a change needs those workers restarted.
-Stored rows for removed keys are ignored, not deleted.
+A key that stopped being a setting joins `RETIRED`. Its stored row is ignored, not deleted.
 """
 
 from __future__ import annotations
@@ -34,9 +23,8 @@ THEMES = ("default", "forest", "violet", "ember", "ocean", "graphite", "crimson"
 EFFORTS = ("low", "medium", "high", "xhigh")
 _HEX = re.compile(r"\A#[0-9a-fA-F]{6}\Z")
 
-#: Groups in the order the panel shows them. `advanced` settings sit in a collapsed section.
-GROUPS = ("Replies & messages", "Agent liveness", "Managed workers", "Files & retention", "Appearance",
-          "Advanced")
+#: Groups in the order the panel shows them.
+GROUPS = ("Replies & messages", "Managed workers", "Files & retention", "Appearance", "Usage")
 
 
 class SettingError(ValueError):
@@ -48,10 +36,10 @@ class Setting:
 
     def __init__(self, key: str, default: Any, kind: str, group: str, label: str, help: str = "",
                  *, unit: str = "", min: Optional[float] = None, max: Optional[float] = None,
-                 choices: tuple = (), applies: str = "now", shown: bool = True) -> None:
+                 choices: tuple = (), applies: str = "now") -> None:
         self.key = key
         self.default = default
-        self.kind = kind  # bool | int | text | choice | model | color | runtimes
+        self.kind = kind  # bool | int | text | choice | model | color
         self.group = group
         self.label = label
         self.help = help
@@ -60,7 +48,6 @@ class Setting:
         self.max = max
         self.choices = choices
         self.applies = applies  # now | next worker start | next rotation
-        self.shown = shown  # False: accepted by the API, never drawn on the panel
 
     def validate(self, value: Any) -> Any:
         """The value to store, or SettingError saying why it cannot be stored."""
@@ -82,15 +69,6 @@ class Setting:
             if (self.min is not None and number < self.min) or (self.max is not None and number > self.max):
                 raise SettingError(f'"{self.key}" must be between {self.min:g} and {self.max:g}')
             return int(number)
-        if self.kind == "runtimes":
-            if isinstance(value, bool):
-                return list(self.choices) if value else []
-            items = value if isinstance(value, list) else str(value or "").split(",")
-            names = [str(item).strip().lower() for item in items if str(item).strip()]
-            unknown = [name for name in names if name not in self.choices]
-            if unknown:
-                raise SettingError(f'"{self.key}" accepts only: {", ".join(self.choices)} (not {", ".join(unknown)})')
-            return [name for name in self.choices if name in names]
         text = "" if value is None else str(value).strip()
         if self.kind == "choice":
             if text not in self.choices:
@@ -118,7 +96,7 @@ class Setting:
         }
 
 
-_R, _L, _W, _F, _A, _X = GROUPS
+_R, _W, _F, _A, _U = GROUPS
 
 SETTINGS: tuple[Setting, ...] = (
     # ── Replies & messages ──
@@ -139,10 +117,6 @@ SETTINGS: tuple[Setting, ...] = (
     Setting("away_briefing_hours", 4, "int", _R, "Brief agents returning after",
             "An agent back after this long is sent what arrived while it was gone. 0 = off.",
             unit="h", min=0, max=720),
-    # ── Agent liveness ──
-    Setting("auto_confirm_session_id", True, "bool", _L, "Adopt a new session id automatically",
-            "When an agent's runtime reports a new conversation id that no other agent holds, "
-            "adopt it instead of waiting for you to confirm."),
     # ── Managed workers ──
     Setting("managed_claude_model", "", "model", _W, "Claude model for new workers", "Empty = Claude's default.",
             applies="next worker start"),
@@ -156,9 +130,6 @@ SETTINGS: tuple[Setting, ...] = (
             applies="next worker start"),
     Setting("managed_hermes_effort", "", "choice", _W, "Hermes effort for new workers",
             "Empty = hermes' own configuration.", choices=("",) + EFFORTS, applies="next worker start"),
-    Setting("worker_idle_close_minutes", 0, "int", _W, "Close idle workers after",
-            "A managed worker with no work in flight is stopped after this long. 0 = never.",
-            unit="min", min=0, max=1440),
     # ── Files & retention ──
     Setting("max_shared_size_mb", 500, "int", _F, "Largest shared file", unit="MB", min=1, max=100000),
     Setting("message_retention_days", 0, "int", _F, "Delete messages older than", unit="days",
@@ -175,26 +146,10 @@ SETTINGS: tuple[Setting, ...] = (
     Setting("dashboard_secondary_color", "", "color", _A, "Secondary colour", "Selection, links."),
     Setting("dashboard_tertiary_color", "", "color", _A, "Tertiary colour", "Depth, charts."),
     Setting("dashboard_title", "AIFY Comms", "text", _A, "Dashboard title"),
-    # ── Advanced ──
-    Setting("usage_poll_minutes", 5, "int", _X, "Read the usage pools every",
+    # ── Usage ──
+    Setting("usage_poll_minutes", 5, "int", _U, "Read the usage pools every",
             "How often the service asks OpenAI and Anthropic for the subscription quota. One read serves every agent.",
             unit="min", min=1, max=1440),
-    Setting("insert_messages_via_console", False, "bool", _X, "Type messages into the console (legacy)",
-            "Delivers by typing into the agent's terminal instead of its message channel. Scrambles "
-            "anything typed at the same time; for diagnosing a broken channel only."),
-    Setting("dashboard_refresh_seconds", 15, "int", _X, "Dashboard poll while its live connection is down",
-            unit="s", min=5, max=300),
-    Setting("managed_via_wrapper", ["codex", "hermes"], "runtimes", _X, "Runtimes delivered through their console wrapper",
-            "Leave as codex, hermes. Baked into each worker at launch: restart those workers after a change.",
-            choices=("codex", "hermes"), applies="next worker start"),
-    Setting("managed_pty_eager_spawn", True, "bool", _X, "Start pi/opencode consoles at spawn",
-            shown=False),
-    Setting("managed_terminal_backing_enabled", True, "bool", _X, "Create consoles for managed workers",
-            "Must stay on under aify-env, which starts every worker from its console row.", shown=False),
-    Setting("managed_pi_model", "", "model", _X, "Pi model for new workers (pi is deprecated)",
-            applies="next worker start"),
-    Setting("managed_pi_effort", "", "choice", _X, "Pi effort for new workers (pi is deprecated)",
-            choices=("",) + EFFORTS, applies="next worker start"),
 )
 
 BY_KEY: dict[str, Setting] = {setting.key: setting for setting in SETTINGS}
@@ -209,10 +164,14 @@ RETIRED = frozenset({
     # settings page was saved hold 90 / 1000 in the table. Retired, not reused, so that scheduling it
     # (2026-09-19) cannot start deleting under a value nobody chose knowingly.
     "rotation_enabled", "retention_days", "max_messages_per_agent",
-    # Fixed since 2026-12-27, in service/fixed_times.py.
+    # Fixed since 2026-12-27, in service/fixed_times.py and new_dashboard/change-refresh.mjs.
     "agent_liveness_seconds", "environment_offline_seconds", "resident_lease_seconds",
     "active_run_stale_minutes", "active_managed_run_stale_minutes",
-    "active_managed_run_wall_ceiling_minutes", "queued_run_backstop_seconds",
+    "active_managed_run_wall_ceiling_minutes", "queued_run_backstop_seconds", "dashboard_refresh_seconds",
+    # Gone since 2026-12-27: what each did at its default is what the service does.
+    "managed_terminal_backing_enabled", "managed_pty_eager_spawn", "managed_via_wrapper",
+    "insert_messages_via_console", "auto_confirm_session_id", "worker_idle_close_minutes",
+    "managed_pi_model", "managed_pi_effort",
 })
 
 
