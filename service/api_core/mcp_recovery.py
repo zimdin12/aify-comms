@@ -18,9 +18,11 @@ async def request_reconnect(db, agent_id, terminal_id, lifetime, episode):
             return {'ok': same, 'duplicate': same}
         agent = await (await db.execute('SELECT runtime, session_mode, status FROM agents WHERE id=?', (agent_id,))).fetchone()
         terminal = await _resolve_live_console_terminal(db, agent_id)
-        if (not agent or agent['session_mode'] != 'managed' or agent['runtime'] != 'claude-code'
+        if (not agent or str(agent['session_mode'] or '').strip().lower() != 'managed'
+                or str(agent['runtime'] or '').strip().lower() != 'claude-code'
                 or agent['status'] == 'stopped' or not terminal or terminal['id'] != terminal_id
-                or terminal['runtime'] != 'claude-code' or await stop_owed(db, terminal_id)):
+                or str(terminal['runtime'] or '').strip().lower() != 'claude-code'
+                or await stop_owed(db, terminal_id)):
             await db.rollback()
             return {'ok': False}
         # The channel may be back before the host's first post-restart publication or guard declaration.

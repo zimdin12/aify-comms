@@ -340,7 +340,7 @@ async def _judge(db, request):
     agent_row = await (await db.execute("SELECT * FROM agents WHERE id = ?", (agent_id,))).fetchone()
     if not agent_row:
         return DROP, REMOVED, "the agent was removed before it went idle", None, None
-    if request["command"] == RECONNECT and agent_row["runtime"] != "claude-code":
+    if request["command"] == RECONNECT and str(agent_row["runtime"] or "").strip().lower() != "claude-code":
         return DROP, REPLACED, "the runtime changed", None, None
     terminal = await _resolve_live_console_terminal(db, agent_id)
     status = str(await _compute_agent_status(agent_row, db) or "")

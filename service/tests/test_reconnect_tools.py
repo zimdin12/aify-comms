@@ -37,7 +37,9 @@ class TestReconnect:
         host._report_life(host.life)
         assert host.reconnect()['ok']
         assert host._claim() == ['/mcp reconnect all\r']
-        assert host._ask(caller='dashboard').status_code == 409
+        refused = host._ask(caller='dashboard')
+        assert refused.status_code == 409
+        assert 'A guarded MCP reconnect is pending. Retry compaction after it finishes.' in refused.text
         assert not host._claim()
 
     def test_pending_compaction_is_not_a_reconnect(self, host):
