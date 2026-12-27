@@ -40,7 +40,7 @@ export function handleClaudeSessionHook({ stdin = "", env = process.env, dir, pp
     }
 
     if (agentId) {
-      writeClaudeSessionId({ sessionId, agentId, dir });
+      writeClaudeSessionId({ sessionId, agentId, lease: env?.AIFY_AGENT_LEASE, dir });
       return;
     }
 

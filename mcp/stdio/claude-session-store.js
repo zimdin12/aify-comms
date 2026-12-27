@@ -28,12 +28,14 @@ export function claudeSessionStorePath(agentId, dir = "") {
   return path.join(storeBaseDir(dir), `aify-claude-session-${sanitizeAgentId(agentId)}.json`);
 }
 
-export function writeClaudeSessionId({ sessionId, agentId, dir = "" } = {}) {
+/** `lease` is the launch that captured the id: AIFY_AGENT_LEASE, which every process of one launch shares. */
+export function writeClaudeSessionId({ sessionId, agentId, lease = "", dir = "" } = {}) {
   const id = String(agentId || "").trim();
   if (!id) return false; // no-op without an agent id to key by
   const payload = {
     sessionId: String(sessionId || "").trim(),
     agentId: id,
+    lease: String(lease || "").trim(),
     updatedAt: new Date().toISOString(),
   };
   try {
@@ -96,13 +98,17 @@ export function readCapturedClaudeSessionIdForPid({ pid, dir = "" } = {}) {
   }
 }
 
-export function readClaudeSessionId({ agentId, dir = "" } = {}) {
+/** The id captured for this agent. A caller that knows its launch gets only its own launch's: the file outlives a
+ *  launch, so after a Reset it still names the conversation that was left. */
+export function readClaudeSessionId({ agentId, lease = "", dir = "" } = {}) {
   const id = String(agentId || "").trim();
   if (!id) return null;
   try {
     const raw = fs.readFileSync(claudeSessionStorePath(id, dir), "utf-8").trim();
     if (!raw) return null;
     const parsed = JSON.parse(raw);
+    const launch = String(lease || "").trim();
+    if (launch && String(parsed?.lease || "") !== launch) return null;
     const sessionId = String(parsed?.sessionId || "").trim();
     return sessionId || null;
   } catch {

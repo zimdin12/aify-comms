@@ -6,12 +6,16 @@ import { setImmediate as flush } from 'node:timers/promises';
 import { ClaudeAdapter } from '../adapters/claude.js';
 import { computeInitialSessionHandle } from '../auto-registration.mjs';
 import { handleClaudeSessionHook } from '../claude-session-hook.js';
+import { claimCapturedClaudeSession } from '../registration-inputs.mjs';
+import { claudeSessionStorePath, writeCapturedClaudeSessionIdForPid } from '../claude-session-store.js';
 import { startSessionHandleHeartbeat } from '../session-handle-heartbeat.js';
 import { tmpDir } from './_tmpdir.js';
 
-function profile(t) {
+const MODES = ['resident', 'managed'];
+
+function profile(t, mode = 'resident') {
   const root = tmpDir('resume-');
-  const env = { TEMP: root, TMP: root, HOME: root, USERPROFILE: root, AIFY_SESSION_MODE: 'resident',
+  const env = { TEMP: root, TMP: root, HOME: root, USERPROFILE: root, AIFY_SESSION_MODE: mode, AIFY_AGENT_LEASE: '101',
     AIFY_AGENT_ID: 'reader', AIFY_AGENT_CWD: root, CLAUDE_CONFIG_DIR: path.join(root, 'profile') };
   const saved = { ...process.env };
   Object.assign(process.env, env);
@@ -37,15 +41,15 @@ function profile(t) {
   return { adapter, transcript, capture, initial, root };
 }
 
-test('a newer conversation in the same folder is not proof of ownership', async t => {
-  const p = profile(t);
+for (const mode of MODES) test(`${mode}: a newer conversation in the same folder is not proof of ownership`, async t => {
+  const p = profile(t, mode);
   process.env.CLAUDE_CONFIG_DIR = path.join(p.root, '.claude');
   p.transcript('sibling', path.join(p.root, '.claude'));
   assert.equal(await p.initial(), '');
 });
 
-test('registration checks the selected profile before reporting either captured or inherited ids', async t => {
-  const p = profile(t);
+for (const mode of MODES) test(`${mode}: registration checks the selected profile before reporting either captured or inherited ids`, async t => {
+  const p = profile(t, mode);
   process.env.CLAUDE_SESSION_ID = 'missing';
   assert.equal(await p.initial(), '');
   p.transcript('missing');
@@ -57,8 +61,8 @@ test('registration checks the selected profile before reporting either captured 
   assert.equal(await p.initial(), 'fresh');
 });
 
-test('heartbeat waits through startup and clear, then reports the first saved turn and resume', async t => {
-  const p = profile(t), posted = [];
+for (const mode of MODES) test(`${mode}: heartbeat waits through startup and clear, then reports the first saved turn and resume`, async t => {
+  const p = profile(t, mode), posted = [];
   let tick;
   t.mock.method(globalThis, 'setInterval', fn => { tick = fn; return {}; });
   process.env.CLAUDE_SESSION_ID = 'missing';
@@ -81,8 +85,8 @@ test('heartbeat waits through startup and clear, then reports the first saved tu
   assert.deepEqual(posted, ['first', 'next', 'first']);
 });
 
-test('a file with only bookkeeping, command echoes and sidechain records is not a conversation', async t => {
-  const p = profile(t);
+for (const mode of MODES) test(`${mode}: a file with only bookkeeping, command echoes and sidechain records is not a conversation`, async t => {
+  const p = profile(t, mode);
   p.capture('cleared');
   const user = content => ({ type: 'user', message: { role: 'user', content } });
   p.transcript('cleared', undefined, [
@@ -96,4 +100,69 @@ test('a file with only bookkeeping, command echoes and sidechain records is not 
   assert.equal(await p.initial(), '');
   p.transcript('cleared', undefined, [user([{ type: 'text', text: 'a real turn' }])]);
   assert.equal(await p.initial(), 'cleared');
+});
+
+for (const mode of MODES) test(`${mode}: a capture from an earlier launch is not this conversation`, async t => {
+  const p = profile(t, mode);
+  p.transcript('before-reset');
+  p.capture('before-reset');
+  assert.equal(await p.initial(), 'before-reset', 'CONTROL: the launch that wrote it reads it');
+  process.env.AIFY_AGENT_LEASE = '202';
+  assert.equal(await p.initial(), '');
+  p.transcript('after-reset');
+  p.capture('after-reset');
+  assert.equal(await p.initial(), 'after-reset');
+});
+
+test('a capture with no launch on it is not read by a launch that has one', async t => {
+  const p = profile(t, 'managed');
+  p.transcript('old-hook');
+  fs.writeFileSync(claudeSessionStorePath('reader'), JSON.stringify({ sessionId: 'old-hook', agentId: 'reader' }));
+  assert.equal(await p.initial(), '');
+  delete process.env.AIFY_AGENT_LEASE;
+  assert.equal(await p.initial(), 'old-hook', 'a bridge that knows no launch reads any capture, as before');
+});
+
+test('a session that registers late claims its own capture over the one an earlier launch left', async t => {
+  const p = profile(t);
+  p.capture('earlier');
+  process.env.AIFY_AGENT_LEASE = '202';
+  writeCapturedClaudeSessionIdForPid({ sessionId: 'mine', pid: process.ppid });
+  assert.equal(claimCapturedClaudeSession('reader'), true);
+  p.transcript('mine');
+  assert.equal(await p.initial(), 'mine');
+  assert.equal(claimCapturedClaudeSession('reader'), false, 'already keyed to this launch');
+});
+
+test('the capture keeps the fields aify-env reads', t => {
+  const p = profile(t);
+  p.capture('first');
+  const { sessionId, agentId } = JSON.parse(fs.readFileSync(claudeSessionStorePath('reader'), 'utf8'));
+  assert.deepEqual({ sessionId, agentId }, { sessionId: 'first', agentId: 'reader' });
+});
+
+test('the first turn is reported within seconds, not at the next heartbeat', async t => {
+  const p = profile(t, 'managed'), posted = [];
+  t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
+  const settle = async () => { for (let i = 0; i < 50; i++) await flush(); };
+  const stop = startSessionHandleHeartbeat({ adapter: p.adapter, agentId: 'reader', intervalMs: 60_000,
+    postFn: async (_, id) => { posted.push(id); } });
+  await settle();
+  p.capture('first');
+  t.mock.timers.tick(5_000);
+  await settle();
+  assert.deepEqual(posted, [], 'no turn yet');
+  p.transcript('first');
+  t.mock.timers.tick(5_000);
+  await settle();
+  assert.deepEqual(posted, ['first']);
+  p.capture('next');
+  p.transcript('next');
+  t.mock.timers.tick(5_000);
+  await settle();
+  assert.deepEqual(posted, ['first'], 'CONTROL: once one is reported the ordinary interval applies');
+  stop();
+  t.mock.timers.tick(120_000);
+  await settle();
+  assert.deepEqual(posted, ['first'], 'a stopped heartbeat reports nothing');
 });

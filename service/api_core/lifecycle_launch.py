@@ -19,6 +19,7 @@ from service.api_core.launch_env import managed_launch_env, NEVER_INHERITED, lau
 from service.api_core.settings import _load_settings
 from service.api_core.terminal_status import _terminal_status_transition
 from service.api_core.running_spawn import _hand_settled_spawn_to_dispatch
+from service.api_core.runtime_state import _runtime_state_replacing_handle
 from service.api_core.restart_continuations import reserve_before_replacement
 from service.api_core.native_fork import default_profile, fork_source
 
@@ -79,6 +80,14 @@ async def _native_resume_handle(db, request, runtime, agent):
     return str(agent.get('session_handle') or '') if agent.get('runtime') == runtime else ''
 
 
+async def _forget_conversation(db, agent):
+    """A Reset ends the saved conversation here, once its host has stopped the worker: the new session registers
+    without an id until its first turn, and an empty registration keeps the pin."""
+    state = _runtime_state_replacing_handle(agent['runtime'], agent['runtime_state'], '')
+    await db.execute("UPDATE agents SET session_handle='', pending_session_id='', runtime_state=? WHERE id=?",
+                     (json.dumps(state), agent['id']))
+
+
 async def prepare_launch(db, environment, request_id, body, now):
     request, binding, agent = await _admitted(db, environment, request_id, body)
     settings = await _load_settings(db)
@@ -130,6 +139,8 @@ async def prepare_launch(db, environment, request_id, body, now):
     }
     if fork:
         launch.update(argv=[], fork={'sourceHandle': fork['sourceHandle'], 'argv': argv})
+    if request['fresh_context'] and agent:
+        await _forget_conversation(db, agent)
     if request['action'] == 'restart':
         await reserve_before_replacement(db, request_id, environment['id'], binding.runtime, now)
     await _insert(db, 'spawn_specs', dict(id=spec_id, agent_id=request['agent_id'], environment_id=environment['id'], workspace=workspace, created_at=now, updated_at=now, **spec))

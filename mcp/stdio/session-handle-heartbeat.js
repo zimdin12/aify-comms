@@ -4,6 +4,10 @@
 // canonical "report-back" path that lets the dashboard Console launch with
 // --resume even after a fresh runtime spawn.
 
+// How soon to look again while a session has a conversation to report but no turn in it yet. A restart before the
+// report starts a new conversation, so the wait is kept well inside a turn; each look reads one short file.
+const UNREPORTED_RETRY_MS = 5_000;
+
 export function startSessionHandleHeartbeat({ adapter, agentId, intervalMs, postFn }) {
   const noop = () => {};
   if (!adapter || !agentId || typeof postFn !== "function" || !Number.isFinite(intervalMs) || intervalMs <= 0) {
@@ -11,6 +15,14 @@ export function startSessionHandleHeartbeat({ adapter, agentId, intervalMs, post
   }
   let lastHandle = null;
   let stopped = false;
+  let retry = null;
+
+  const lookAgainSoon = () => {
+    clearTimeout(retry);
+    if (stopped) return;
+    retry = setTimeout(tick, Math.min(intervalMs, UNREPORTED_RETRY_MS));
+    if (typeof retry.unref === "function") retry.unref();
+  };
 
   const tick = async () => {
     if (stopped) return;
@@ -30,8 +42,9 @@ export function startSessionHandleHeartbeat({ adapter, agentId, intervalMs, post
     if (!current) {
       try { current = adapter.getCurrentSessionId(); } catch { /* swallow */ }
     }
-    if (!current || current === lastHandle) return;
-    if (adapter.reportableSessionId && !await adapter.reportableSessionId(current)) return;
+    if (current && current === lastHandle) return;
+    if (adapter.reportableSessionId && !(current && await adapter.reportableSessionId(current))) return lookAgainSoon();
+    if (!current) return;
     if (stopped) return;
     try {
       const answer = await postFn(agentId, current);
@@ -57,6 +70,7 @@ export function startSessionHandleHeartbeat({ adapter, agentId, intervalMs, post
   return () => {
     stopped = true;
     clearInterval(timer);
+    clearTimeout(retry);
   };
 }
 

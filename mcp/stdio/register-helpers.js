@@ -29,12 +29,11 @@ export async function fillSessionHandleFromAdapter(args, adapter, opts = {}) {
   // tested against, so here discovery may only ADD a handle where there was none. Making the two
   // consistent would be changing live registration for three runtimes to fix one — a test pins this.
   //
-  // Scope discovery to the registration, not the bridge's working directory or mode.
+  // Scope discovery to the registration, not the bridge's working directory.
   if (typeof adapter.discoverSessionId !== "function") return args;
   try {
     const discovered = await adapter.discoverSessionId({
       agentId: args?.agentId,
-      sessionMode: args?.sessionMode || "resident",
       cwd: args?.cwd,
       ...opts,
     });

@@ -41,15 +41,15 @@ export function continueCliInfo(agent, session, { sessionRuntime = () => '', ses
   const machine = String(agent?.machineId || '').trim();
   const mode = String(agent?.sessionMode || '').trim().toLowerCase();
 
-  // A drawer can also receive a historical session. Only the agent holds the resident's pin.
-  const residentClaude = runtime === 'claude-code' && mode === 'resident';
-  const handle = String(agent?.sessionHandle || (!residentClaude && session?.sessionHandle) || '').trim();
+  // A drawer can also receive a historical session. Claude's pin is on the agent, and stays empty from a Reset
+  // to the first turn; the session's id is then the conversation the Reset left.
+  const handle = String(agent?.sessionHandle || (runtime !== 'claude-code' && session?.sessionHandle) || '').trim();
   if (!handle) {
     return {
       command: '',
       machine,
       reason: 'No pinned session handle yet, so there is nothing to resume. This agent gets one once '
-        + 'it has run a session — send it a message, or start it, and the command appears here.',
+        + 'it has had a conversation: send it a message, and the command appears here.',
     };
   }
   if (!CLI_RESUME_RUNTIMES.has(runtime)) {

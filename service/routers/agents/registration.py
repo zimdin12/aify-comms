@@ -73,7 +73,7 @@ from service.api_core.runtime import (
 from service.api_core.runtime_state import _runtime_state_with_handle
 from service.api_core.same_mode_bridge_gate import _enforce_same_mode_bridge_gate
 from service.api_core.serialization import _json_loads_or
-from service.api_core.session_handle_change import resident_pin_requires_transcript
+from service.api_core.session_handle_change import pin_requires_transcript, resident_pin_requires_transcript
 from service.api_core.session_mode_switch import follow_definition_mode
 from service.api_core.validation import validate_name
 from service.api_core.ws import _get_ws
@@ -236,9 +236,9 @@ async def _register_agent(req: AgentRegister, request: Request):
         # literal never gets stored as the resume handle — see
         # _sanitize_session_handle.
         session_handle = _sanitize_session_handle(req.sessionHandle or "")
-        transcript_pin = resident_pin_requires_transcript(normalized_runtime, normalized_session_mode)
         # SessionStart can precede the transcript. Only after the ownership gates may we keep the prior pin.
-        if (transcript_pin and not session_handle and row
+        # A Reset has emptied it before its launch registers (lifecycle_launch.py).
+        if (pin_requires_transcript(normalized_runtime) and not session_handle and row
                 and _normalize_runtime(row["runtime"]) == normalized_runtime
                 and _normalize_session_mode(row["session_mode"]) == normalized_session_mode):
             session_handle = _sanitize_session_handle(row["session_handle"] or "")
@@ -332,7 +332,7 @@ async def _register_agent(req: AgentRegister, request: Request):
             existing_state, bridge_id, now,
         )
         # The resident upsert below targets the owning process. A history row can be newer.
-        if not transcript_pin:
+        if not resident_pin_requires_transcript(normalized_runtime, normalized_session_mode):
             await _record_registered_session_handle(db, req, normalized_runtime, runtime_config, session_handle, now)
         if bridge_id:
             await _record_bridge_registration(

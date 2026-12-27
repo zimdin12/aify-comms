@@ -43,10 +43,11 @@ export function claimCapturedClaudeSession(agentId) {
   const id = String(agentId || "").trim();
   if (!id) return false;
   try {
-    if (readClaudeSessionId({ agentId: id })) return false; // already keyed to us
+    const lease = process.env.AIFY_AGENT_LEASE;
+    if (readClaudeSessionId({ agentId: id, lease })) return false; // already keyed to us
     const sid = readCapturedClaudeSessionIdForPid({ pid: process.ppid || process.pid });
     if (!sid) return false;
-    writeClaudeSessionId({ sessionId: sid, agentId: id });
+    writeClaudeSessionId({ sessionId: sid, agentId: id, lease });
     return true;
   } catch {
     return false;

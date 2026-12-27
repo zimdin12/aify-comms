@@ -40,13 +40,15 @@ from service.api_core.ws import _get_ws
 from service.api_core.session_capabilities import _session_capabilities_replacing_handle
 
 
-def resident_pin_requires_transcript(runtime: str, mode: str) -> bool:
-    if mode != "resident":
-        return False
+def pin_requires_transcript(runtime: str) -> bool:
     try:
-        return adapter_for(runtime).resident_pin_requires_transcript
+        return adapter_for(runtime).pin_requires_transcript
     except ValueError:
         return False  # Generic registrations have no native adapter.
+
+
+def resident_pin_requires_transcript(runtime: str, mode: str) -> bool:
+    return mode == "resident" and pin_requires_transcript(runtime)
 
 
 async def _detect_fresh_start_terminal(

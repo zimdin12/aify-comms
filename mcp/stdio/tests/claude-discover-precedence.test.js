@@ -89,54 +89,18 @@ test("env CLAUDE_SESSION_ID wins over cwd-scoped when no captured id", async () 
   }
 });
 
-test("cross-repo isolation: fresher transcript in a DIFFERENT project dir is NOT returned", async () => {
-  const homeDir = makeHome();
-  const dir = makeStoreDir();
-  const myCwd = "C:/Users/dev/project_s";
-  const otherCwd = "C:/Users/dev/other_repo";
-  try {
-    // my own dir: older transcript
-    writeTranscript(homeDir, myCwd, UUID_B, Date.now() - 60000);
-    // a DIFFERENT project: much fresher transcript (the contamination source)
-    writeTranscript(homeDir, otherCwd, UUID_OTHER, Date.now());
-    const a = new ClaudeAdapter();
-    const got = await a.discoverSessionId({
-      env: { AIFY_SESSION_MODE: "managed" }, homeDir, cwd: myCwd, agentId: "no-captured-agent", dir,
-    });
-    assert.strictEqual(got, UUID_B, "must return own-dir id, never the fresher foreign one");
-  } finally {
-    fs.rmSync(homeDir, { recursive: true, force: true });
-    fs.rmSync(dir, { recursive: true, force: true });
-  }
-});
-
-test("managed cwd-scoped fallback returns the newest .jsonl within its own project dir", async () => {
+test("a managed agent without a captured or launch id gets none, however new its folder's transcripts are", async () => {
   const homeDir = makeHome();
   const dir = makeStoreDir();
   const cwd = "C:/Users/dev/project_s";
   try {
-    writeTranscript(homeDir, cwd, UUID_A, Date.now() - 60000);
     writeTranscript(homeDir, cwd, UUID_B, Date.now());
+    writeTranscript(homeDir, "C:/Users/dev/other_repo", UUID_OTHER, Date.now());
     const a = new ClaudeAdapter();
-    const got = await a.discoverSessionId({ env: { AIFY_SESSION_MODE: "managed" }, homeDir, cwd, agentId: "no-captured-agent", dir });
-    assert.strictEqual(got, UUID_B);
-  } finally {
-    fs.rmSync(homeDir, { recursive: true, force: true });
-    fs.rmSync(dir, { recursive: true, force: true });
-  }
-});
-
-test("falls back to AIFY_AGENT_CWD when cwd not passed", async () => {
-  const homeDir = makeHome();
-  const dir = makeStoreDir();
-  const cwd = "C:/Users/dev/project_s";
-  try {
-    writeTranscript(homeDir, cwd, UUID_A, Date.now());
-    const a = new ClaudeAdapter();
-    const got = await a.discoverSessionId({
-      env: { AIFY_SESSION_MODE: "managed", AIFY_AGENT_CWD: cwd }, homeDir, agentId: "no-captured-agent", dir,
-    });
-    assert.strictEqual(got, UUID_A);
+    const env = { AIFY_SESSION_MODE: "managed", AIFY_AGENT_CWD: cwd };
+    assert.strictEqual(await a.discoverSessionId({ env, homeDir, cwd, agentId: "no-captured-agent", dir }), null);
+    env.CLAUDE_SESSION_ID = UUID_A;
+    assert.strictEqual(await a.discoverSessionId({ env, homeDir, cwd, agentId: "no-captured-agent", dir }), UUID_A);
   } finally {
     fs.rmSync(homeDir, { recursive: true, force: true });
     fs.rmSync(dir, { recursive: true, force: true });

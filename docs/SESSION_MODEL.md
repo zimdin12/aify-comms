@@ -87,6 +87,8 @@ Native runtime handles also must not be silently invented during ordinary recove
 - the operator explicitly repairs a known native ID with the agent's **Edit…** → *Native session handle* field
 - the operator explicitly chooses **Reset**
 
+Claude names a session before it holds a conversation. Its ID is saved with the first turn; until then the agent keeps the saved one, or none after a **Reset**, which clears the saved ID when its host prepares the new launch.
+
 When a managed session is taken over in CLI, the CLI should re-register with the same `agentId` and its real runtime handle. The backend records that handle on the latest session. Later **Adopt env** and **Restart** should carry that stored handle forward when the runtime is unchanged. If the handle is missing or locked, the system should surface the problem instead of quietly creating a contextless replacement. Editing the native session handle is an operator repair for a known native ID; it updates saved state but must not start a fresh context by itself.
 
 ## Capability Flags

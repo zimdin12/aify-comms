@@ -27,7 +27,8 @@ class RuntimeAdapter:
     # Subclasses own command and delivery policy. Env owns platform mode support.
     name: str
     supports_native_fork = False
-    resident_pin_requires_transcript = False
+    #: Whether the runtime names a session before it holds a conversation, so an empty id is not "no conversation".
+    pin_requires_transcript = False
 
     @property
     def supports_resident(self) -> bool:
