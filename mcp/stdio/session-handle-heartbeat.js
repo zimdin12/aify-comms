@@ -19,7 +19,8 @@ export function startSessionHandleHeartbeat({ adapter, agentId, intervalMs, post
   let unwatch = null;
 
   const lookSoon = () => {
-    if (stopped || look) return;
+    if (stopped) return;
+    clearTimeout(look); // The newest capture is the one whose turn is still to be written.
     look = setTimeout(() => { look = null; tick(); }, LOOK_AFTER_CAPTURE_MS);
     if (typeof look.unref === "function") look.unref();
   };

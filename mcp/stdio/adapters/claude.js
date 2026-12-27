@@ -11,7 +11,9 @@ function promptText(value) {
 }
 
 function hasTurn(record) {
-  if (!record || record.isMeta || record.isSidechain) return false;
+  if (!record || record.isSidechain) return false;
+  // Claude marks a prompt from a channel isMeta, like the context a hook adds, yet it starts a turn.
+  if (record.isMeta && record.origin?.kind !== "channel") return false;
   const message = record.message;
   if (record.type === "assistant" && message?.role === "assistant") return true;
   if (record.type !== "user" || message?.role !== "user") return false;

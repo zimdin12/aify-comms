@@ -168,6 +168,17 @@ for (const mode of MODES) test(`${mode}: the first turn is reported 5 s after it
   assert.deepEqual(beat.posted, ['first']);
 });
 
+test('a first prompt from the channel, captured while a look is pending, is reported before the model answers', async t => {
+  const p = profile(t, 'managed'), beat = mockedHeartbeat(t, p);
+  await beat.pass(3_000);
+  p.capture('first');
+  await beat.pass(2_000);
+  p.transcript('first', undefined, [{ type: 'user', isMeta: true, origin: { kind: 'channel', server: 'plugin:a:b' },
+    message: { role: 'user', content: '<channel source="plugin:a:b">\nhello\n</channel>' } }]);
+  await beat.pass(3_000);
+  assert.deepEqual(beat.posted, ['first']);
+});
+
 test('an agent nobody speaks to is not looked at between heartbeats, nor one whose conversation is reported', async t => {
   const p = profile(t, 'managed'), beat = mockedHeartbeat(t, p);
   p.capture('first');
