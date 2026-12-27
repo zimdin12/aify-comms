@@ -15,6 +15,7 @@ from urllib.parse import quote, urlencode
 from service.sse.sdk import Context
 from pydantic import Field
 
+from service.api_core.compaction import DEFAULT_RECENT_MESSAGES
 from service.api_core.runtime import _normalize_runtime
 from service.sse.api_client import call
 from service.sse.caller import caller_id
@@ -48,7 +49,11 @@ def _bad(name: str, label: str):
 
 
 async def _native(me: str, target: str, handoff: dict):
-    misplaced = [name for name, value in handoff.items() if value is not None]
+    misplaced = [
+        name for name, value in handoff.items()
+        if value is not None and name != "priority"
+        and not (name == "recentMessages" and value == DEFAULT_RECENT_MESSAGES)
+    ]
     if misplaced:
         verb = "ies" if len(misplaced) == 1 else "y"
         return tool_error(f'{", ".join(misplaced)} appl{verb} to mode "handoff" only; native compaction types the runtime\'s own command and takes none of them.')
@@ -116,7 +121,7 @@ async def comms_compact(
     runtime: str | None = Field(default=None, description="handoff: default the source session's."),
     workspace: str | None = Field(default=None, description="handoff: default the source session's."),
     instructions: str | None = Field(default=None, description="handoff: a phase brief for the fresh session."),
-    recentMessages: int | None = Field(default=None, ge=0, description="handoff: messages it is told to read. Default 10."),
+    recentMessages: int | None = Field(default=None, ge=0, description=f"handoff: messages it is told to read. Default {DEFAULT_RECENT_MESSAGES}."),
     priority: Priority | None = Field(default=None, description="handoff: priority of its brief."),
 ):
     """DESTRUCTIVE TO CONTEXT — the target continues from a summary: whatever it knew but never wrote down is gone. Use when a managed agent is degraded by a long noisy session, not as routine hygiene. Have it record open decisions somewhere durable FIRST."""

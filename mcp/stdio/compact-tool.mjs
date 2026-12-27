@@ -28,6 +28,8 @@ import { lifecycleAnswer } from "./lifecycle-answer.mjs";
 import { normalizeRuntime } from "./runtimes.js";
 import { validateName } from "./safe-name.mjs";
 
+const DEFAULT_RECENT_MESSAGES = 10;
+
 function pickCompactSession(sessions = []) {
   const scores = {
     running: 100,
@@ -51,8 +53,10 @@ function pickCompactSession(sessions = []) {
 const errorText = (text) => ({ content: [{ type: "text", text }], isError: true });
 
 async function compactNatively({ from, targetAgentId, handoff }, { call = httpCall } = {}) {
-  // What a handoff reads, passed with mode=native, is refused rather than silently ignored.
-  const misplaced = Object.keys(handoff).filter((name) => handoff[name] !== undefined);
+  const misplaced = Object.keys(handoff).filter((name) =>
+    handoff[name] !== undefined && name !== "priority" &&
+    !(name === "recentMessages" && handoff[name] === DEFAULT_RECENT_MESSAGES)
+  );
   if (misplaced.length) {
     return errorText(`${misplaced.join(", ")} appl${misplaced.length === 1 ? "ies" : "y"} to mode "handoff" only; native compaction types the runtime's own command and takes none of them.`);
   }
@@ -186,7 +190,7 @@ export function registerCompactTool(server, z) {
       runtime: z.string().optional().describe("handoff: default the source session's."),
       workspace: z.string().optional().describe("handoff: default the source session's."),
       instructions: z.string().optional().describe("handoff: a phase brief for the fresh session."),
-      recentMessages: z.number().int().min(0).optional().describe("handoff: messages it is told to read. Default 10."),
+      recentMessages: z.number().int().min(0).optional().describe(`handoff: messages it is told to read. Default ${DEFAULT_RECENT_MESSAGES}.`),
       priority: z.enum(["normal", "high", "urgent"]).optional().describe("handoff: priority of its brief."),
     },
     (args) => commsCompactHandler(args)

@@ -702,7 +702,15 @@
     "args": {
       "from": "agent-a",
       "targetAgentId": "agent-b",
-      "mode": "native"
+      "mode": "native",
+      "priority": "normal",
+      "recentMessages": 0,
+      "newAgentId": "",
+      "role": "",
+      "environmentId": "",
+      "runtime": "",
+      "workspace": "",
+      "instructions": ""
     },
     "routes": {
       "POST /agents/agent-b/compact/native": {
@@ -735,7 +743,8 @@
     "args": {
       "from": "agent-a",
       "targetAgentId": "agent-b",
-      "mode": "native"
+      "mode": "native",
+      "priority": "high"
     },
     "routes": {
       "POST /agents/agent-b/compact/native": {
@@ -766,7 +775,9 @@
     "args": {
       "from": "agent-a",
       "targetAgentId": "agent-a",
-      "mode": "native"
+      "mode": "native",
+      "priority": "normal",
+      "recentMessages": 10
     },
     "routes": {
       "POST /agents/agent-a/compact/native": {
@@ -1015,6 +1026,25 @@
     "routes": {},
     "requests": [],
     "text": "role, recentMessages apply to mode \"handoff\" only; native compaction types the runtime's own command and takes none of them.",
+    "isError": true
+  },
+  {
+    "name": "native refuses a successor even with the default priority and count",
+    "tool": "comms_compact",
+    "callerArgs": [
+      "from"
+    ],
+    "args": {
+      "from": "agent-a",
+      "targetAgentId": "agent-a",
+      "mode": "native",
+      "priority": "normal",
+      "recentMessages": 10,
+      "newAgentId": "agent-b"
+    },
+    "routes": {},
+    "requests": [],
+    "text": "newAgentId applies to mode \"handoff\" only; native compaction types the runtime's own command and takes none of them.",
     "isError": true
   },
   {
