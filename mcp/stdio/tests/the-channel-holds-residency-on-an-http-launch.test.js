@@ -36,6 +36,11 @@ async function service(bindingPath, outage) {
         req.socket.destroy();
         return;
       }
+      if (outage === "/api/v1/dispatch/claim" && req.url === "/mcp/http" &&
+          requests.filter(r => r.url === "/mcp/http").length === 1) {
+        req.socket.destroy();
+        return;
+      }
       const answer = req.url === "/mcp/http" ? { jsonrpc: "2.0", id: 1, result: { tools: [{ name: "comms_send" }] } }
         : req.url.endsWith("/mcp/reconnect") ? { ok: true }
         : req.url === "/api/v1/dispatch/controls/claim" ? { controls: [] }
@@ -193,7 +198,7 @@ for (const outage of ["/api/v1/agents", "/api/v1/dispatch/claim"]) {
   test(`HTTP managed channel recovers once after losing ${outage}`, async () => {
     const { requests, boundWhileRunning } = await launch("http", outage, true);
     assert.ok(boundWhileRunning, "registration did not recover");
-    const check = requests.findIndex((r) => r.url === "/mcp/http" && r.body.method === "tools/list");
+    const check = requests.findLastIndex((r) => r.url === "/mcp/http" && r.body.method === "tools/list");
     assert.ok(check >= 0, "the channel never established that MCP was back");
     const asks = requests.filter((r) => r.url === `/api/v1/agents/${AGENT}/mcp/reconnect`);
     assert.equal(asks.length, 1);
@@ -241,4 +246,44 @@ test("only transport loss arms recovery; a REST response without MCP tools is no
   await tick();
   assert.equal(attempts.length, 2);
   assert.deepEqual(attempts[0], attempts[1]);
+});
+
+function probe(t, managed, replies) {
+  const events = [];
+  t.mock.method(globalThis, "fetch", async url => {
+    events.push(url.endsWith("/mcp/http") ? "probe" : "ask");
+    const next = replies.shift();
+    if (typeof next === "number") return new Response(null, { status: next });
+    return Response.json(next);
+  });
+  const recovery = new ChannelRecovery({ url: "http://127.0.0.1:1", keyFor: () => "", agentId: AGENT,
+    terminalId: "terminal", lifetime: "life", managed, notify: () => events.push("hint"), timeoutMs: 1000 });
+  recovery.lost(new DOMException("slow poll", "TimeoutError"));
+  return async () => {
+    for (let i = 0; i < 5; i++) await recovery.tick(AGENT, { ended: null });
+    return events;
+  };
+}
+
+const available = { result: { tools: [{ name: "comms_send" }] } };
+for (const managed of [false, true]) {
+  test(`one lost poll with healthy tools stays silent, managed=${managed}`, async t => {
+    const run = probe(t, managed, [available, { ok: true }]);
+    assert.deepEqual(await run(), ["probe"]);
+  });
+}
+
+test("a refused tools probe stops recovery", async t => {
+  const run = probe(t, true, [401, available, { ok: true }]);
+  assert.deepEqual(await run(), ["probe"]);
+});
+
+test("a service without the reconnect route is not asked again", async t => {
+  const run = probe(t, true, [503, available, 404]);
+  assert.deepEqual(await run(), ["probe", "probe", "ask"]);
+});
+
+test("a busy queue retries admission without fetching the catalog again", async t => {
+  const run = probe(t, true, [503, available, { retry: true }, { ok: true }]);
+  assert.deepEqual(await run(), ["probe", "probe", "ask", "ask"]);
 });
