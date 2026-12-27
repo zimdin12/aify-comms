@@ -232,7 +232,7 @@ class RestartRestoresTheMirrorAsUnknown(FastApiTestCase):
         self.assertEqual(result.restored, (KEY,), 'control: the load ran once the lock was free')
 
     def test_the_lifespan_restores_before_any_task_starts_or_route_is_served(self):
-        from service import main
+        from service import change_feed, main, usage_pools
         calls = []
 
         async def restore(connect):
@@ -244,6 +244,7 @@ class RestartRestoresTheMirrorAsUnknown(FastApiTestCase):
         config = SimpleNamespace(name='aify', version='test', data_dir=str(Path(self._db_path).parent))
         with patch.object(main, 'get_config', return_value=config), patch.object(main, '_setup_logging'), \
                 patch.object(main, 'init_db', AsyncMock()), patch.object(main, 'CONNECTION_POOL', Mock()), \
+                patch.object(main, 'CHANGE_FEED', change_feed.ChangeFeed()), patch.dict(usage_pools.BACKGROUND_REFRESH), \
                 patch.object(self.restore_module, 'restore_mirror', restore), \
                 patch.object(main, '_run_dispatch_reconcile_once', first_task_step), \
                 patch.object(main.asyncio, 'create_task', side_effect=AssertionError('a task started first')):
@@ -253,3 +254,5 @@ class RestartRestoresTheMirrorAsUnknown(FastApiTestCase):
             with self.assertRaises(_Stop):
                 asyncio.run(enter())
         self.assertEqual(calls, ['restore', 'reconcile'])
+        self.assertIsNone(main.CHANGE_FEED._manager, 'aborted startup left the shared feed attached')
+        self.assertFalse(usage_pools.BACKGROUND_REFRESH['enabled'], 'aborted startup left quota refresh enabled')
