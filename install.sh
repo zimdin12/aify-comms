@@ -442,6 +442,12 @@ copy_hermes_assets() {
 # Tests can select a template copy without changing the installed package.
 WRAPPER_TEMPLATE_DIR="${AIFY_WRAPPER_TEMPLATE_DIR:-$SCRIPT_DIR/mcp/stdio/node_modules/aify-wrapper/wrappers}"
 
+# The pinned aify-wrapper owns the Windows .cmd beside each launcher: check, install or remove (aify-wrapper#74).
+launcher_cmd() {
+  is_git_bash_windows || return 0
+  node "$(path_for_node "$SCRIPT_DIR/mcp/stdio/node_modules/aify-wrapper/lib/launcher-cmd.mjs")" "$1" "$(cygpath -aw "$2")"
+}
+
 render_wrapper_template() {
   local template="$WRAPPER_TEMPLATE_DIR/$1"
   local target="$2"
@@ -477,11 +483,13 @@ render_wrapper_template() {
   pairs+=("BRIDGE_DIR=$AIFY_BRIDGE_DIR" "WRAPPER_DIR=$AIFY_BRIDGE_DIR/node_modules/aify-wrapper")
   # The pinned renderer rejects leftover tokens and keeps literal ampersands intact on Bash 5.2+.
   # Put caller extras after fixed pairs so they cannot shadow them. Record real installs for connect, not emit.
+  local cmd_missing; cmd_missing="$(launcher_cmd check "$target")" || exit 78
   local stage; stage="$(mktemp -d)" && mkdir "$stage/wrappers" && cp "$template" "$stage/wrappers/$1" \
     && cp "$SCRIPT_DIR/mcp/stdio/node_modules/aify-wrapper/render.sh" "$stage/render.sh" || { rm -rf "${stage:-}"; exit 1; }
   local status=0 records=""; [ -n "$EMIT_WRAPPERS_DIR" ] || records="$(dirname "$AIFY_SERVICE_REGISTRY")/launchers"
   RENDER_RECORD_DIR="$records" bash "$stage/render.sh" "$1" "$target" "${pairs[@]}" "${@:3}" || status=$?
   rm -rf "$stage"; [ "$status" -eq 0 ] || exit "$status"
+  [ -z "$cmd_missing" ] || launcher_cmd install "$target" || exit 78
 }
 
 install_claude_wrapper() {
@@ -495,14 +503,12 @@ install_claude_wrapper() {
   # see — isProcessAlive would auto-delete the marker on first read and
   # every claude-aify session on Windows fell back to claude-needs-channel.
   render_wrapper_template "claude-aify.sh.in" "$wrapper_path"
-  install_windows_cmd_shim "claude-aify" "$wrapper_dir"
 }
 
 remove_claude_wrapper() {
   local wrapper_path="$HOME/.local/bin/claude-aify"
-  local shim_path="$HOME/.local/bin/claude-aify.cmd"
+  launcher_cmd remove "$wrapper_path" || exit 78
   rm -f "$wrapper_path"
-  rm -f "$shim_path"
 }
 
 install_codex_wrapper() {
@@ -510,11 +516,6 @@ install_codex_wrapper() {
   local wrapper_path="$wrapper_dir/codex-aify"
   mkdir -p "$wrapper_dir"
   render_wrapper_template "codex-aify.sh.in" "$wrapper_path"
-  # In emit mode stop after the wrapper text: no Windows shim, no MCP config, no launch.
-  if [ -n "$EMIT_WRAPPERS_DIR" ]; then
-    return 0
-  fi
-  install_windows_cmd_shim "codex-aify" "$wrapper_dir"
 }
 
 install_pi_wrapper() {
@@ -524,7 +525,6 @@ install_pi_wrapper() {
   # Its other names (omp-aify) come from the pinned package's wrappers/aliases, which names each alias once.
   for name in pi-aify $(tr -d '\r' < "$aliases" | awk '!/^#/ && $1 == "pi-aify" { $1 = ""; print }'); do
     render_wrapper_template "pi-aify.sh.in" "$wrapper_dir/$name"
-    install_windows_cmd_shim "$name" "$wrapper_dir"
   done
 }
 
@@ -776,7 +776,6 @@ install_hermes_wrapper() {
     "HERMES_PLUGIN_PATH=$hermes_plugin_path" \
     "HERMES_STDIO_DIR=$hermes_stdio_dir" \
     "HERMES_TUI_DIR=$hermes_tui_dir"
-  install_windows_cmd_shim "hermes-aify" "$wrapper_dir"
   # ONE LAUNCHER, as for claude and codex: the .cmd runs this file through Git Bash. A handwritten
   # PowerShell copy ran here instead until 0.8 and had drifted from it (no definition, model or effort,
   # no agent lease); a native program started through the .cmd keeps its console
@@ -1014,6 +1013,7 @@ hook_command_for_node_script() {
   printf 'sh -lc %s _ %s' "$(shell_quote 'cd "$HOME" 2>/dev/null || cd /; exec '"$node_word"' "$1"')" "$(shell_quote "$node_script")"
 }
 
+# For this repository's own commands, aify-comms and aify-doctor. The launchers' come from launcher_cmd.
 install_windows_cmd_shim() {
   local wrapper_name="$1"
   local wrapper_dir="$2"
@@ -2027,8 +2027,8 @@ DOCTOR_PATH="$DOCTOR_BIN_DIR/aify-doctor"
 } > "$DOCTOR_PATH"
 chmod +x "$DOCTOR_PATH" 2>/dev/null || true
 install_windows_cmd_shim "aify-doctor" "$DOCTOR_BIN_DIR"
-# In the guided chain aify-wrapper rendered the launcher, without the .cmd that cmd and PowerShell need (aify-wrapper#74).
-if [ "$MODE" = assets-only ] && [ -f "$DOCTOR_BIN_DIR/$CLIENT-aify" ]; then install_windows_cmd_shim "$CLIENT-aify" "$DOCTOR_BIN_DIR"; fi
+# An older aify-env that this host kept renders the launcher without its .cmd. A current one has written it already.
+if [ "$MODE" = assets-only ] && [ -f "$DOCTOR_BIN_DIR/$CLIENT-aify" ]; then launcher_cmd install "$DOCTOR_BIN_DIR/$CLIENT-aify" || exit 78; fi
 if [ "$MODE" = assets-only ] && [ "$CLIENT" = claude ]; then
   node "$(path_for_node "$AIFY_BRIDGE_DIR/node_modules/aify-wrapper/lib/channel-install.mjs")" install --bridge-dir "$(path_for_node "$AIFY_BRIDGE_DIR")" --registry "$(path_for_node "$AIFY_SERVICE_REGISTRY")" --service aify-comms
 fi

@@ -15,7 +15,7 @@ from service.tests._launchers import bash
 REPO = Path(__file__).resolve().parents[2]
 
 
-def run_tail(tmp_path, *, windows=False, mode="assets-only", client="claude", status=0, fail_earlier=False):
+def run_tail(tmp_path, *, windows=False, mode="assets-only", client="claude", status=0, fail_earlier=False, rendered=False):
     source = (REPO / "install.sh").read_text(encoding="utf-8")
     tail = source[source.index('echo "[2/4] Installing agent guidance..."'):]
     scripts = tmp_path / "source" / "scripts"
@@ -25,6 +25,9 @@ def run_tail(tmp_path, *, windows=False, mode="assets-only", client="claude", st
     (scripts / "components.sh").write_text('echo components >> "$TRACE"\n', encoding="utf-8")
     home = tmp_path / "home"
     home.mkdir(exist_ok=True)
+    if rendered:
+        (home / ".local" / "bin").mkdir(parents=True)
+        (home / ".local" / "bin" / f"{client}-aify").write_text("the launcher the chain rendered", encoding="utf-8")
     bridge = tmp_path / "bridge with a space"
     bridge.mkdir(exist_ok=True)
     (bridge / "usage-preflight.js").write_text("// recording port only\n", encoding="utf-8")
@@ -41,6 +44,7 @@ def run_tail(tmp_path, *, windows=False, mode="assets-only", client="claude", st
         'set -euo pipefail\n' + stubs + '\n'
         'install_claude_turn_start_hook() { echo install_claude_turn_start_hook >> "$TRACE"; return "$EARLIER_STATUS"; }\n'
         'install_windows_cmd_shim() { echo doctor-shim >> "$TRACE"; }\n'
+        'launcher_cmd() { echo "launcher-cmd $1 ${2##*/}" >> "$TRACE"; }\n'
         'is_git_bash_windows() { [ "$WINDOWS" = 1 ]; }\n'
         'path_for_node() { printf "native:%s" "$1"; }\n'
         'node() {\n'
@@ -98,3 +102,11 @@ def test_other_client_or_standalone_path_does_not_install_the_channel(tmp_path, 
     assert result.returncode == 0, result.stderr
     assert "channel" not in calls and args == []
     assert "Installation complete" in result.stdout
+
+
+def test_the_guided_install_leaves_the_launchers_command_to_aify_wrapper(tmp_path):
+    """Only aify-doctor's .cmd is this installer's own here; an older aify-env's launcher gets its .cmd from the helper."""
+    result, calls, _, _, _ = run_tail(tmp_path, windows=True, rendered=True)
+    assert result.returncode == 0, result.stderr
+    assert calls.count("doctor-shim") == 1, calls
+    assert [call for call in calls if call.startswith("launcher-cmd")] == ["launcher-cmd install claude-aify"]
