@@ -62,7 +62,7 @@ Primary upstream references:
 - MCP server registration in `~/.hermes/config.yaml`.
 - No post-tool notification hook (see Hooks below).
 
-Managed Hermes is wrapper-backed by default (`managed_via_wrapper=["codex","hermes"]`): the bridge owns a `hermes-aify` PTY whose visible TUI attaches to the per-agent gateway host. Delivery is owned by the per-agent `hermes-managed-host.js run <agent>` loop (a `channel-sidecar` bridge), **not** by the wrapper PTY's in-process bridge — the server excludes Hermes from wrapper-child channel/resident claims (`wrapperChildExecutionModes`) so the wrapper child cannot race the loop and fabricate a reply. The browser Console renders the real wrapper TUI.
+Managed Hermes is always wrapper-backed: the bridge owns a `hermes-aify` PTY whose visible TUI attaches to the per-agent gateway host. Delivery is owned by the per-agent `hermes-managed-host.js run <agent>` loop (a `channel-sidecar` bridge), **not** by the wrapper PTY's in-process bridge — the server excludes Hermes from wrapper-child channel/resident claims (`wrapperChildExecutionModes`) so the wrapper child cannot race the loop and fabricate a reply. The browser Console renders the real wrapper TUI.
 
 A native `HermesManagedController` (ACP JSON-RPC child; its gateway-backed opt-in went in 0.9.10) still exists for the non-channel managed path and as a debug/fallback surface. It is not the preferred operator-visible harness console.
 

@@ -42,17 +42,8 @@ async def _close_orphaned_managed_runs(db, *, limit: int = 200) -> list[dict[str
     logic now catches most of these, but a service-side safety net is
     still worth having for cases where the bridge crashed entirely.
 
-    Only called from the periodic reconciler — NOT from preflight —
-    because preflight's stale-repair call uses a different (terminal-
-    only) discriminator that older steer-preflight tests pin against.
-    This function catches orphaned runs regardless of dispatch_mode:
-    a terminal-mode run with empty claim_bridge_id means the wrapper
-    PTY backing was supposed to drive it but the bridge that spawned
-    the PTY is gone — same orphan condition as managed-mode runs,
-    deserves the same fast cleanup. Operator-reported 2026-05-22:
-    hermes-test queued run sat blocked behind a terminal-mode running
-    run with empty bridge_id for 45+ min waiting for the 30-min
-    generic stale reaper.
+    Only called from the periodic reconciler — NOT from preflight.
+    This function catches orphaned runs regardless of dispatch_mode.
     """
     cutoff_param = f"-{MANAGED_RUN_STALE_SECONDS} seconds"
     # Absolute wall-clock ceiling (FIX 5, 2026-06-01): applied regardless of

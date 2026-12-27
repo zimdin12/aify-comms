@@ -12,7 +12,7 @@ This guide is for coding agents working on `aify-comms`.
 - A dashboard-spawned agent must be auditable: environment, workspace, runtime, spawn spec, session handle/process handle when available, lifecycle status, and owner.
 - Manual `comms_register` remains useful for human-open resident CLI sessions, but it is not the normal dashboard spawn path.
 - Prefer runtime adapters over hardcoded CLI assumptions. Codex, Claude Code, Hermes, OpenCode, and Oh My Pi flags can change.
-- Routine messages use the runtime's semantic delivery channel. Explicit console input is an audited, recovery-only control after the operator has inspected the live console; it is intentionally independent of the legacy `insert_messages_via_console` delivery toggle and must never duplicate `comms_send` traffic.
+- Routine messages use the runtime's semantic delivery channel. Explicit console input is an audited, recovery-only control after the operator has inspected the live console; it must never duplicate `comms_send` traffic.
 - Reply contracts follow message intent: requests, reviews, and errors owe replies by default; info, responses, approvals, finals, and acknowledgements do not unless `requireReply=true`. Do not answer a non-actionable acknowledgement with another acknowledgement.
 - Communication and execution are separate evidence chains. Stored/queued/claimed/delivered does not prove a consumer turn started, an action executed, or post-action state converged.
 - A message containing `STOP`, a run interrupt, and a managed-console interrupt are distinct operations. Target the exact live owner and verify turn end; never send a blind duplicate interrupt.

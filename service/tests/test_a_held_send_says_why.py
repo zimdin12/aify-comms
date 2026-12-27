@@ -24,8 +24,6 @@ ENV_ID = f"{MACHINE}:default"
 
 
 class AHeldSendSaysWhy(FastApiTestCase):
-    # The reviewer's route: console insertion off and codex NOT wrapper-backed, so the backing loop reaches the native
-    # managed branch, which leaves the run for the native adapter's claim and attempts no cold start.
     def setUp(self):
         super().setUp()
         heartbeat = self.client.post("/api/v1/environments/heartbeat", json={
@@ -35,9 +33,9 @@ class AHeldSendSaysWhy(FastApiTestCase):
         self.assertEqual(heartbeat.status_code, 200, heartbeat.text)
         self._register("lead")
 
-    def _register(self, agent_id: str) -> None:
+    def _register(self, agent_id: str, runtime: str = "codex") -> None:
         answer = self.client.post("/api/v1/agents", json={
-            "agentId": agent_id, "role": "coder", "runtime": "codex", "sessionMode": "managed", "machineId": MACHINE,
+            "agentId": agent_id, "role": "coder", "runtime": runtime, "sessionMode": "managed", "machineId": MACHINE,
             "bridgeId": "bridge-current", "capabilities": ["managed-run", "resume", "interrupt"]})
         self.assertEqual(answer.status_code, 200, answer.text)
 
@@ -55,7 +53,7 @@ class AHeldSendSaysWhy(FastApiTestCase):
             conn.close()
 
     def test_an_undefined_recordless_recipient_is_queued_and_the_answer_says_it_is_held_and_why(self):
-        self._register("undefined-fixtureworker")
+        self._register("undefined-fixtureworker", runtime="opencode")  # a native route: no wrapper to cold-start
         sent = self._send("undefined-fixtureworker")
         [(run_id, status)] = self._runs("undefined-fixtureworker")
         self.assertEqual(status, "queued", "the message's run is kept")

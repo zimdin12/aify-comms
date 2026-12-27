@@ -10,8 +10,7 @@ from `$AIFY_API_KEY` (drop the header on a service running without `API_KEY`).
 **Who may claim.** Managed claude: its `claude-channel.js` sidecar. Managed hermes: its
 `hermes-managed-host.js run <agent>` loop (`bridge_kind='channel-sidecar'`). Wrapper-backed codex:
 its `managed-wrapper-child` bridge. `_CHANNEL_CLAIM_RUNTIMES` in `service/api_core/channel_delivery.py`
-lists the channel-claimable runtimes; `managed_via_wrapper` (default codex, hermes) picks which
-runtimes deliver through their wrapper.
+lists the channel-claimable runtimes; managed codex and hermes always deliver through their wrapper.
 
 **Verify (read-only).**
 
@@ -100,8 +99,6 @@ resident registers, and a fresh wrapper child in the same terminal. Find the sec
   `_apply_channel_routing_to_claude_runs` routes new claude runs to `channel`, and
   `_reroute_orphaned_managed_channel_runs` moves a queued `managed` run to `channel` once the
   target has a live channel sidecar. Cancel and re-send one created before either ran.
-- Dashboard text typed into a PTY instead of a run: only `insert_messages_via_console=true` (off
-  by default) types messages into the console.
 - Leave `managed-run` out of a claude agent's capabilities; claude delivers by channel, and adding
   it by hand hides the real claimer problem.
 

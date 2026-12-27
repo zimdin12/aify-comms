@@ -47,9 +47,6 @@ RULINGS = {
         "was requested. This is the exact name and shape that broke the suite when a v0.5.4 "
         "extraction hoisted it to an unguarded call site."
     ),
-    ("service/routers/dispatch_messages/messages.py", "send_message", "settings"): (
-        "Bound on the trigger path and read on the dispatch-run path, which is reached only from it."
-    ),
     ("service/routers/channel_send.py", "send_channel_message", "prefer_steer"): (
         "Bound inside `if should_trigger and recipients:` and read inside `if should_trigger and "
         "dispatch_recipients:`. Safe because `dispatch_recipients` is DERIVED from `recipients`, so "

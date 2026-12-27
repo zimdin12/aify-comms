@@ -1,5 +1,5 @@
 import { normalizeRuntime } from "./runtimes.js";
-import { WRAPPER_SET_UNKNOWN } from "./managed-wrapper-settings.js";
+import { adapterFor } from "./adapters/index.js";
 // MUST stay in sync with service-side _NATIVE_MANAGED_RUNTIMES in
 // service/api_core/runtime.py (it was in service/routers/api_v2.py until the v0.5 domain
 // extraction; that file is now 53 lines of include_router calls). When a runtime is added here, the bridge's
@@ -12,27 +12,25 @@ import { WRAPPER_SET_UNKNOWN } from "./managed-wrapper-settings.js";
 // dispatches sit queued forever after the routing fix landed."
 export const NATIVE_MANAGED_RUNTIMES = new Set(["codex", "opencode", "pi", "hermes"]);
 
-export function supportedExecutionModes(info = {}, options = {}) {
+// The adapter's own fact, twin of the service's `_managed_via_wrapper_for_runtime`: a managed run of such a runtime is
+// claimed by a bridge inside its *-aify wrapper, never by the main bridge, which would race it for the same run.
+export function isWrapperBacked(runtime) {
+  try {
+    return adapterFor(normalizeRuntime(runtime || "generic")).preferredDeliveryMode === "managed-via-wrapper";
+  } catch {
+    return false; // no adapter: no wrapper either
+  }
+}
+
+export function supportedExecutionModes(info = {}) {
   const sessionMode = String(info.sessionMode || "").trim().toLowerCase();
   const runtime = normalizeRuntime(info.runtime || "generic");
   const capabilities = Array.isArray(info.capabilities) ? info.capabilities : [];
-  // Unified-backing refactor 2026-05-24: when the runtime is wrapper-backed
-  // (operator flipped managed_via_wrapper for this runtime), the main bridge
-  // must NOT claim managed dispatches — the wrapper's child bridge claims
-  // instead. Without this gate, both bridges race to claim the same run.
-  const managedViaWrapperRuntimes = (options && options.managedViaWrapperRuntimes) || null;
-  const wrapperEligible = runtime === "codex" || runtime === "hermes";
-  // Unknown claims nothing that could be the wrapper child's (managed-wrapper-settings.js).
-  const isWrapperBacked = wrapperEligible && (managedViaWrapperRuntimes === WRAPPER_SET_UNKNOWN || (managedViaWrapperRuntimes && (
-    typeof managedViaWrapperRuntimes.has === "function"
-      ? managedViaWrapperRuntimes.has(runtime)
-      : Array.isArray(managedViaWrapperRuntimes) && managedViaWrapperRuntimes.includes(runtime)
-  )));
   const modes = [];
   if (
     sessionMode === "managed" &&
     (capabilities.includes("native-managed-run") || NATIVE_MANAGED_RUNTIMES.has(runtime)) &&
-    !isWrapperBacked
+    !isWrapperBacked(runtime)
   ) {
     modes.push("managed");
   }

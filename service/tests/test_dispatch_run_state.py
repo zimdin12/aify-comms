@@ -77,16 +77,15 @@ class DispatchRunStateTestCase(FastApiTestCase):
         return asyncio.run(run())
 
     def _seed_run(self, run_id: str, *, status: str = "queued", message_id: str = "msg-1",
-                  dispatch_mode: str = "", finished_at=None,
-                  target: str = AGENT) -> None:
+                  finished_at=None, target: str = AGENT) -> None:
         # NULL, not "". `finished_at` has no column default, and a real run is created without it —
         # my first version seeded an empty string, which `COALESCE(finished_at, ?)` treats as an
         # existing value, and the stamp test failed against correct code. The fixture was wrong.
         self._write(
-            "INSERT INTO dispatch_runs (id, message_id, from_agent, target_agent, dispatch_mode,"
+            "INSERT INTO dispatch_runs (id, message_id, from_agent, target_agent,"
             " subject, body, status, requested_at, finished_at)"
-            " VALUES (?,?,?,?,?,?,?,?,?,?)",
-            (run_id, message_id, SENDER, target, dispatch_mode, "s", "b", status,
+            " VALUES (?,?,?,?,?,?,?,?,?)",
+            (run_id, message_id, SENDER, target, "s", "b", status,
              "2026-08-17T00:00:00Z", finished_at),
         )
 
@@ -200,23 +199,18 @@ class MarkAnsweredCompletionTests(DispatchRunStateTestCase):
         self.assertEqual(row["status"], "completed")
         self.assertEqual(row["finished_at"], "")
 
-    def test_a_CHANNEL_RESIDENT_or_TERMINAL_run_completes_even_while_CLAIMED_or_RUNNING(self):
+    def test_a_CHANNEL_or_RESIDENT_run_completes_even_while_CLAIMED_or_RUNNING(self):
         """Channel and resident deliveries have no separate completion signal -- the reply IS the
         end of the turn. Leaving these open is the "agent still shows working after it answered"
         shape this gate was widened for.
 
         The mode is matched case-insensitively, and a claimed run is not completed by the first
-        clause, so the messy-mode case closes here or not at all.
-
-        A TERMINAL dispatch is keyed on the RUN's own dispatch_mode rather than the passed execution
-        mode -- it is recognised from the row, not from what the caller happened to know."""
-        cases = (("claimed", "channel", ""), ("running", "channel", ""),
-                 ("claimed", "resident", ""), ("claimed", "  CHANNEL  ", ""),
-                 ("running", "", "terminal"))
-        for index, (status, mode, dispatch_mode) in enumerate(cases):
-            with self.subTest(status=status, mode=mode, dispatch_mode=dispatch_mode):
+        clause, so the messy-mode case closes here or not at all."""
+        cases = (("claimed", "channel"), ("running", "channel"), ("claimed", "resident"), ("claimed", "  CHANNEL  "))
+        for index, (status, mode) in enumerate(cases):
+            with self.subTest(status=status, mode=mode):
                 run_id = f"run-{index}"
-                self._seed_run(run_id, status=status, dispatch_mode=dispatch_mode)
+                self._seed_run(run_id, status=status)
                 self._answer(run_id, status=status, mode=mode)
                 self.assertEqual(self._run_row(run_id)["status"], "completed")
 

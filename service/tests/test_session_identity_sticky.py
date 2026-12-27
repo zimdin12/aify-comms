@@ -249,12 +249,12 @@ class SessionIdentityStickyTests(FastApiTestCase):
         self.assertEqual(str(self._row("claude-B")["session_handle"] or ""), "sess-SHARED")
 
     def test_an_owner_that_goes_live_after_the_park_is_still_refused(self):
-        """The window between the banner being drawn and Confirm being pressed: the id was free when parked as a plain
-        drift, and another agent took it live since. Confirm answers for now, not for when the banner was drawn."""
+        """The window between the banner being drawn and Confirm being pressed: the id was free when parked, and another
+        agent took it live since. Confirm answers for now, not for when the banner was drawn."""
         self._register()
-        self._set_auto_confirm(False)
         self._heartbeat_handle("claude-1", "sess-AAA")
-        self._heartbeat_handle("claude-1", "sess-LATE")  # parks a plain drift: nobody holds sess-LATE yet
+        fresh_terminal(self._db_path, "claude-1")
+        self._heartbeat_handle("claude-1", "sess-LATE")  # parked as a fresh start: nobody holds sess-LATE yet
         self.assertEqual(str(self._row("claude-1")["pending_session_id"] or ""), "sess-LATE")
         self._register("claude-late")
         self._heartbeat_handle("claude-late", "sess-LATE")  # someone else goes live on it

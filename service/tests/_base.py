@@ -160,4 +160,3 @@ class FastApiTestCase(unittest.TestCase):
 
     def tearDown(self):
         self._tmpdir.cleanup()
-

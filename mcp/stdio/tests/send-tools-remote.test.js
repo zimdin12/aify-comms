@@ -43,7 +43,7 @@ test("the fixture really is remote and reaches the fake service", async () => {
 
 test("a present but unusable message id is incomplete, never 'Stored ()' or 'Stored ([object Object])'", async () => {
   for (const messageId of [[], {}, "   ", 7]) {
-    const out = await send({ ok: true, messageId, recipients: ["peer"], dispatchRuns: [], consoleDeliveries: [], notStarted: [] });
+    const out = await send({ ok: true, messageId, recipients: ["peer"], dispatchRuns: [], notStarted: [] });
     assert.match(out, /^The service's answer was incomplete \(no usable message id\)/, `${JSON.stringify(messageId)}: ${out}`);
     assert.doesNotMatch(out, /Stored \(/);
   }

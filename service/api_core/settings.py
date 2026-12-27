@@ -86,4 +86,3 @@ async def read_settings() -> dict[str, Any]:
 def _invalidate_settings_cache() -> None:
     _SETTINGS_CACHE["value"] = None
     _SETTINGS_CACHE["at"] = 0.0
-

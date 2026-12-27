@@ -18,10 +18,8 @@ import { httpCall, logTransientOrError } from "./aify-service-endpoint.mjs";
 import { reregisterAgentFromState } from "./auto-registration.mjs";
 import { ACTIVE_RUNS, CONSECUTIVE_FAILURES, REMOTE_AGENT_STATE, forgetRemoteAgent } from "./bridge-agent-state.mjs";
 import { BRIDGE_INSTANCE_ID } from "./bridge-instance.mjs";
-import { supportedExecutionModes, wrapperChildExecutionModes } from "./dispatch-execution.js";
+import { isWrapperBacked, supportedExecutionModes, wrapperChildExecutionModes } from "./dispatch-execution.js";
 import { reconcileLocalActiveRun } from "./local-active-run.mjs";
-import { readManagedViaWrapperRuntimes } from "./managed-wrapper-cache.mjs";
-import { WRAPPER_SET_UNKNOWN } from "./managed-wrapper-settings.js";
 import { ensureRequiredReplyHandoff } from "./required-reply-handoff.mjs";
 import { residentRuntimeBindingLost } from "./resident-binding-health.mjs";
 import { buildRunCallbacks } from "./run-callbacks.mjs";
@@ -133,8 +131,7 @@ export async function runDispatchPass({
       if (error?.status === 404 || error?.status === 410) state.agentRevision = undefined;
     });
 
-    const managedViaWrapperRuntimes = await readManagedViaWrapperRuntimes().catch(() => WRAPPER_SET_UNKNOWN);
-    let executionModes = supportedExecutionModes(state.info, { managedViaWrapperRuntimes });
+    let executionModes = supportedExecutionModes(state.info);
     // When this bridge IS the wrapper child for a managed agent (env
     // AIFY_MANAGED_VIA_WRAPPER=1 set by server.js when it spawned the
     // wrapper PTY), claim channel + resident regardless of the agent's
@@ -252,9 +249,8 @@ export async function runDispatchPass({
     // it IS the wrapper — it should NOT short-circuit. The wrapper child
     // needs to actually deliver via the runtime's local backing (gateway /
     // app-server). Only the main bridge should short-circuit.
-    const _runRuntime = normalizeRuntime(state.info?.runtime || "");
     const _isWrapperChild = String(process.env.AIFY_MANAGED_VIA_WRAPPER || "").trim() === "1";
-    const _isManagedViaWrapper = !_isWrapperChild && Boolean(_runRuntime && managedViaWrapperRuntimes && managedViaWrapperRuntimes.has?.(_runRuntime));
+    const _isManagedViaWrapper = !_isWrapperChild && isWrapperBacked(state.info?.runtime);
     const controller = launchRuntimeRun({
       agentId,
       agentInfo: state.info,

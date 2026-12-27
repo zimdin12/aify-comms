@@ -456,8 +456,6 @@ function terminateResidentHost(reason = "Resident session stopped from dashboard
 // owner's detached loop keeps heartbeating, so a status-based signal skips exactly the orphans the
 // sweep exists to kill.
 
-// readManagedViaWrapperRuntimes moved to ./managed-wrapper-cache.mjs in v0.5.4.
-
 // _replyCaptureFallbackCache moved to ./required-reply-handoff.mjs in v0.5.4.
 // readReplyCaptureFallback moved to ./required-reply-handoff.mjs in v0.5.4.
 

@@ -7,7 +7,7 @@ followed, and nothing was checking that the destinations existed.
 
 FOUND BY THE THING IT NOW PREVENTS. `api_core/reply_expectation.py` named a module that was never
 created, calling it "the extraction this unblocked". The claim was plausible and adjacent to true —
-the extraction is `api_core/console_input_queue.py` — and nothing in three suites could tell. The
+the extraction had another name — and nothing in three suites could tell. The
 dead name is not written here, because this gate would then flag its own docstring; that is not an
 argument for exempting the gate from its own scan (an earlier gate did that and quietly exonerated
 the very modules it tracked), it is the rule working. It is the same class as

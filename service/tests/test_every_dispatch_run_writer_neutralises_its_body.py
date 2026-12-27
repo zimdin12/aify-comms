@@ -6,14 +6,14 @@ closed the receipt-forgery chain and pinned the fix with two `assertIn` calls ag
 that actually matters belongs to the COLUMN -- "no stored dispatch body carries a structural marker
 unless the service wrote it" -- and a column is only as safe as its worst writer.
 
-Measured 2026-08-28: `dispatch_runs.body` has FOUR writers, and ONE neutralised.
+Measured 2026-08-28: `dispatch_runs.body` had FOUR writers, and ONE neutralised.
 
     service/api_core/dispatch_runs.py        fresh dispatch     neutralised  (the one pinned)
     service/api_core/dispatch_runs.py        steer contract     RAW
-    service/api_core/console_input_queue.py  terminal coalesce  RAW
+    a console-typing writer, since removed   terminal coalesce  RAW
     service/api_core/session_mode_audit.py   audit anchor       service-authored, no foreign text
 
-The two raw writers were in the same function and the neighbouring module. The pin could not see
+The two raw writers were in the same function and a neighbouring module. The pin could not see
 them because it was looking at a line, not at a question.
 
 WHY THE RAW ONES WERE REACHABLE, checked against the live database rather than argued:
@@ -160,7 +160,7 @@ class EveryWriterOfTheColumnHoldsTheInvariant(unittest.TestCase):
             "A statement built by string concatenation, or a params list this gate cannot read, is "
             "invisible to the walk and would pass unjudged.",
         )
-        self.assertGreaterEqual(len(_writers()), 4, "fewer INSERT sites than the four measured")
+        self.assertGreaterEqual(len(_writers()), 3, "fewer INSERT sites than the three that remain")
 
     def test_every_writer_neutralises_the_body_it_binds(self):
         offenders = []

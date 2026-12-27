@@ -444,13 +444,14 @@ theme reset the model of every managed agent, including those spawned with a mod
 Existing agents change only through `POST /settings/apply-managed-defaults`, which is the button
 under Workers.
 
-Retired keys (listed in `RETIRED`) are ignored on PUT, and old rows are left out on read. They are
-the auto-confirm switches, `manual_session_mode`, `idle_minutes`, `offline_minutes`,
-`stale_agent_hours`, `status_engine` and `worker_idle_close_enabled`. The last one is folded into
-`worker_idle_close_minutes`, where 0 means off, by a one-time migration in `service/db.py`. Only a
-toggle row reading `false` folds the minutes to 0. Minutes with no toggle row are left alone, because
-that is what a v0.6.16-18 host looks like after its own migration deleted the row; the first 0.6.19
-version zeroed those, and hosts that already booted it keep the zero.
+Retired keys (`RETIRED` in `service/api_core/settings_spec.py`) are ignored on PUT, and old rows are left out on read,
+so an open dashboard tab or a stored row does no harm.
+
+**A value nobody should change is not a setting** (2026-12-27, #128). The times that decide when something is gone or
+stuck are constants in `service/fixed_times.py`, at the values they had as defaults. Switches with one safe position
+went with the code behind the other one: typing messages into a console, managed codex and hermes without a wrapper,
+closing idle workers, and asking before a changed session id is saved. A model or effort for pi went too. Rows stored
+for any of them are ignored.
 
 Message rotation runs hourly from the sweep (`service/reconcilers/message_rotation.py`), and
 `POST /rotate` runs it on request. Two settings control it: `message_retention_days` and
@@ -786,7 +787,7 @@ column is a registration record, not a liveness signal.
 
 **Decision:** the reconcile sweeps in `service/reconcilers/terminal_controls.py` decide reachability with
 `_environment_actionable_sql()` — `status IN ('online','degraded')` **AND** `last_seen` fresh within
-`environment_offline_seconds` — which mirrors `environment_effective_status(...) in
+`ENVIRONMENT_OFFLINE_SECONDS` (`service/fixed_times.py`) — which mirrors `environment_effective_status(...) in
 {"online","degraded"}` (`service/env_status.py`). There is no second derivation.
 
 **Why (N7, reviewer finding).** The sweeps asked `environments.status = 'online'` while the stop-
@@ -802,10 +803,6 @@ stamps are not datable, so they do not age — exactly what `environment_effecti
 `fromisoformat` raises (R3a's rule: do not invent a failure). Comparison is on the canonical 19-char
 prefix so `...:00Z` and a legacy `...:00.123456Z` compare correctly (C2: never compare mixed-width
 timestamps lexically).
-
-**The setting is read, not hardcoded.** `_environment_offline_cutoff` loads
-`environment_offline_seconds` from `settings` with the same `max(30, …)` floor as the other call
-sites. A threshold honoured in one place and ignored in another is its own defect class.
 
 **INVARIANT — the rule now has FOUR uses and they share one fragment:**
 - the stop re-target's `SET bridge_id = (SELECT …)` subquery,
@@ -967,7 +964,7 @@ Every agent registration resolves to one of these wake modes. `comms_agent_info`
 
 ## Sends to a managed agent always queue (2026-06-02)
 
-**Sends to a managed agent ALWAYS queue — no deaf fail-fast (operator-reversed).** The original WS6 design hard-rejected ("failed fast", no run written) a send to a managed sidecar-delivery agent whose claimer lease was released/stale. That was **reversed**: in live use it lost messages to an agent merely mid-restart (lease released then re-acquired moments later). A send to a managed agent now **always queues a dispatch run**; the **queued-run backstop reaper** (`queued_run_backstop_seconds`, 180s) is the **sole safety net**, failing a queued run only after it has been genuinely undeliverable for the backstop window (then mirroring the failure to the sender). Lazy-autostart-on-send and all live-agent delivery are preserved, and an agent that never recorded a lease is still treated as cold-startable. The lease helpers and deaf-detection are retained for status/deliverability reporting only — they no longer gate a send. *Why:* the operator judged "queue + a backstop that fails only after a real undeliverable window" strictly safer than "reject immediately and risk dropping a message to a worker that is about to be back," and the backstop still prevents unbounded `buffer_full` pileups on a genuinely dead target.
+**Sends to a managed agent ALWAYS queue — no deaf fail-fast (operator-reversed).** The original WS6 design hard-rejected ("failed fast", no run written) a send to a managed sidecar-delivery agent whose claimer lease was released/stale. That was **reversed**: in live use it lost messages to an agent merely mid-restart (lease released then re-acquired moments later). A send to a managed agent now **always queues a dispatch run**; the **queued-run backstop reaper** (`QUEUED_RUN_BACKSTOP_SECONDS`, 180s) is the **sole safety net**, failing a queued run only after it has been genuinely undeliverable for the backstop window (then mirroring the failure to the sender). Lazy-autostart-on-send and all live-agent delivery are preserved, and an agent that never recorded a lease is still treated as cold-startable. The lease helpers and deaf-detection are retained for status/deliverability reporting only — they no longer gate a send. *Why:* the operator judged "queue + a backstop that fails only after a real undeliverable window" strictly safer than "reject immediately and risk dropping a message to a worker that is about to be back," and the backstop still prevents unbounded `buffer_full` pileups on a genuinely dead target.
 
 ## Dispatch never switches an agent between resident and managed (2026-07-06)
 
@@ -1057,20 +1054,12 @@ The structural insight that eliminates the old heuristics: the bridge-side gate 
 
 ## Managed claude is delivered through its channel, not typed into its console
 
-- **`insert_messages_via_console`, default `false`, chooses the delivery.** False: runs to managed
-  claude are routed `execution_mode='channel'`, claimed by `claude-channel.js` inside the wrapper PTY
-  and delivered as channel notifications. True is the legacy escape hatch that types the message into
-  the PTY as a bracketed paste, scrambling anything typed at the same moment; it stays as a working
-  baseline for a host whose channel delivery is misconfigured. It replaced
-  `claude_managed_channel_only`, with the polarity inverted so proper delivery is the default. Channel
+- **Runs to managed claude are always routed `execution_mode='channel'`.** `claude-channel.js` inside the wrapper PTY
+  claims them and delivers them as channel notifications. A setting could type them into the PTY as a bracketed paste
+  instead, which scrambled anything typed at the same moment; it and its code were removed in #128. Channel
   delivery depends on `--dangerously-load-development-channels` and its first-launch
   acknowledgement, which the service answers (see "The service answers one console dialog, and never
   a resume menu").
-- **A typed message settles by the channel's rule** (2026-12-22, #31). Its run is `running` until the host reports the
-  input control. Keys written, it becomes `delivered` when it owes a reply and `completed` when it does not; keys not
-  written, it becomes `failed` and the message stays unread (`service/api_core/typed_message_runs.py`). Every typed
-  message has its own run. No screen text and no quiet time settles a run: this replaced two closers that waited for
-  an idle prompt and 20 quiet seconds.
 - **Every run-creating path routes managed claude to the channel.** `send_message`, the spawn
   request's running transition and the auto-mirrored handoff all call
   `_apply_channel_routing_to_claude_runs` after `_create_dispatch_runs`; a managed claude run left at
@@ -1084,17 +1073,19 @@ The structural insight that eliminates the old heuristics: the bridge-side gate 
   the notification landed, not that claude did the work; the work is tracked by the reply (see
   "Dispatch tracks handoff").
 
-## Wrapper-PTY pre-spawn at spawn-request running (managed_pty_eager_spawn)
+## A managed worker's console starts with its spawn
 
-**Both settings are internal, default ON, and must stay on.** `managed_pty_eager_spawn` and `managed_terminal_backing_enabled` are declared in `service/api_core/settings_spec.py` with `shown=False`, so the dashboard never draws them. Under aify-env every managed worker starts from its terminal row, so turning `managed_terminal_backing_enabled` off stops every managed worker. They remain settings only because the legacy regression suites switch them to exercise the pre-console delivery paths. `validate_update` still accepts both on `PUT /settings`, so the switch exists; do not use it on a live host.
+The spawn request's running transition launches the console for the newly registered managed agent
+(`_ensure_pty_for_settled_spawn` in `service/api_core/running_spawn.py`), so the console exists before the first
+dispatch; later dispatches and a manual Start Console reuse that terminal. A launch failure here does not fail the
+transition; the dispatch path's lazy start is the safety net. Under aify-env every managed worker starts from its
+terminal row, so this is not optional (it was two hidden settings until #128).
 
-**What the eager spawn does.** With both on, the spawn request's running transition launches the console for the newly registered managed agent (`managed_pty_eager_spawn` in `service/api_core/running_spawn.py`), so the console exists before the first dispatch; later dispatches and a manual Start Console reuse that terminal. A launch failure here does not fail the spawn request's running transition; the dispatch path's lazy start is the safety net.
+## The orphan-managed-run reaper covers every dispatch mode
 
-## Orphan-managed-run reaper covers terminal-mode runs too
+**Decision.** `_close_orphaned_managed_runs` catches a run of any `dispatch_mode` whose `claim_bridge_id` is empty after `MANAGED_RUN_STALE_SECONDS` (5 minutes, `service/fixed_times.py`), and only with positive evidence of no progress (`NOT EXISTS dispatch_events since cutoff`), so a slow-claim client is not reaped by mistake.
 
-**Decision.** `_close_orphaned_managed_runs` (the 5-min fast reaper) drops its `dispatch_mode != 'terminal'` exclusion and ALSO catches terminal-mode runs whose `claim_bridge_id` is empty. Same 5-min `active_managed_run_stale_minutes` window. Plus: the reaper now requires positive evidence of no progress (`NOT EXISTS dispatch_events since cutoff`) to avoid false-positive reaping of slow-claim clients.
-
-**Consequence.** Stuck wrapper-PTY-backed dispatches now clear in 5 min instead of 30, unblocking queued messages. Same `active_managed_run_stale_minutes` setting tunes it. Legitimate in-flight runs that DO emit dispatch_events (the normal case) are untouched.
+**Consequence.** Stuck wrapper-backed dispatches clear in 5 minutes instead of 30, unblocking queued messages. Legitimate in-flight runs that DO emit dispatch_events (the normal case) are untouched.
 
 ## Startup reconcile closes runs nothing will ever close
 

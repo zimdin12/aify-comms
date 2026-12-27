@@ -3500,46 +3500,6 @@ class ApiV2RegressionTests(FastApiTestCase):
         self.assertEqual(session["owner_mode"], "console")
         self.assertEqual(session["terminal_id"], terminal_id)
 
-    def test_managed_dispatch_native_runtime_can_fall_back_to_native_when_terminal_backing_disabled(self):
-        # codex only since D8: pi and opencode are no harness a definition can name, so no managed worker of
-        # either can be started (test_spawn_request_refusals.py).
-        for runtime, handle in (("codex", "codex-thread-1"),):
-            with self.subTest(runtime=runtime):
-                agent_id = f"{runtime}-native-agent"
-                session_id = self._create_running_session(
-                    agent_id=agent_id,
-                    terminal=True,
-                    runtime=runtime,
-                    terminal_runtimes=[runtime],
-                    session_handle=handle,
-                )
-                started = self.client.post(f"/api/v1/sessions/{session_id}/console/start", json={"requestedBy": "dashboard"})
-                self.assertEqual(started.status_code, 200, started.text)
-                terminal_id = started.json()["terminal"]["id"]
-
-                dispatched = self._dispatch(
-                    from_agent="dashboard",
-                    to=agent_id,
-                    type="request",
-                    subject="work",
-                    body=f"native dispatch for {runtime}",
-                    mode="start_if_possible",
-                    createMessage=True,
-                )
-                self.assertEqual(dispatched.get("consoleDeliveries", []), [])
-                self.assertEqual(dispatched["notStarted"], [])
-                self.assertTrue(dispatched["runs"], dispatched)
-                contract = self._fetchone(
-                    "SELECT status, dispatch_mode FROM dispatch_runs WHERE target_agent = ?",
-                    (agent_id,),
-                )
-                self.assertIsNotNone(contract)
-                self.assertNotEqual(contract["dispatch_mode"], "terminal")
-                injected = self._fetchone(
-                    "SELECT id FROM terminal_controls WHERE terminal_id = ? AND action = 'input'",
-                    (terminal_id,),
-                )
-                self.assertIsNone(injected)
     def test_message_send_to_managed_claude_replaces_legacy_raw_channel_terminal(self):
         session_id = self._create_running_session(
             terminal=True,
@@ -5359,11 +5319,6 @@ class ApiV2RegressionTests(FastApiTestCase):
             createMessage=True,
         )
         self.assertTrue(dispatched["runs"], f"expected a launchable dispatch_run, got {dispatched}")
-        self.assertEqual(
-            dispatched.get("consoleDeliveries", []),
-            [],
-            f"channel-only must skip PTY routing; got console deliveries {dispatched.get('consoleDeliveries')}",
-        )
         run_id = dispatched["runs"][0]["runId"]
         run = self._fetchone("SELECT execution_mode, dispatch_mode FROM dispatch_runs WHERE id=?", (run_id,))
         self.assertEqual(

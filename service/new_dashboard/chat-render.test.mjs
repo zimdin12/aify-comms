@@ -126,7 +126,6 @@ test("deliveryToastFor maps the send response to the truthful ladder", () => {
   const waitingReason = 'the start waits for aify-env with automatic-start-v1';
   assert.deepEqual(deliveryToastFor({ dispatchRuns: [{ status: 'queued', waitingReason }] }, 'x'),
     { tone: 'warn', text: waitingReason });
-  assert.equal(deliveryToastFor({ consoleDeliveries: [{}], runs: [] }, "x").text, "Delivered to x's console");
   assert.equal(deliveryToastFor({ runs: [{ status: "running" }] }, "x").text, "Woke x");
   assert.equal(deliveryToastFor({ runs: [], notStarted: [{}] }, "x").tone, "warn");
   assert.equal(deliveryToastFor({ ok: false, error: "offline" }, "x").tone, "error");

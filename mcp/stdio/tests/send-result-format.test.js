@@ -31,12 +31,6 @@ test("a request's ack carries the don't-predict-the-reply note, stored-unwoken i
   assert.doesNotMatch(text(formatTriggeredSendResult({ ok: true, messageId: "m1", recipients: ["peer"], dispatchRuns: [run], notStarted: [] }, { ...ctx, type: "info" })), note, "info owes nothing");
 });
 
-test("console-only delivery is queued input, never proof the agent read it", () => {
-  const out = text(formatTriggeredSendResult({ ok: true, messageId: "m1", recipients: ["peer"], dispatchRuns: [], notStarted: [], consoleDeliveries: [{ targetAgentId: "peer", terminalId: "t1" }] }, ctx));
-  assert.match(out, /Typed into the console of peer \(queued input, not proof the agent read it\)/);
-  assert.doesNotMatch(out, /started/);
-});
-
 test("NEW SERVICE stored-only: saved, not woken, with the service's own notice and no 'started'", () => {
   const notice = "Wake failed for peer (agent status is \"offline\"). The message is in peer's inbox; peer can read it when it is online.";
   const out = text(formatTriggeredSendResult({ ok: true, stored: true, messageId: "m1", recipients: ["peer"], dispatchRuns: [], notStarted: [{ targetAgentId: "peer", reason: 'agent status is "offline"' }], notice }, ctx));

@@ -1,20 +1,7 @@
-"""Plan 5 follow-up (2026-05-26) — /api/v1/dispatch must NOT downgrade
-wrapper-backed managed codex/hermes dispatches to PTY-input
-(console_recipients).
+"""POST /dispatch gives a managed codex or hermes run to the bridge inside its wrapper, as execution_mode 'channel'.
 
-Bug (feature-surrounding review): for the /dispatch endpoint,
-api_v2.py:10927-10948 received execution_mode='channel' from
-_agent_execution_mode (correctly), then unconditionally fell through into
-a branch that set execution_mode=None and routed the message via PTY keystrokes
-(console_recipients). The operator banned scrambled-text PTY input:
-"I do not want pseudo terminal input because i might write while other
-agent sends message in and it gets scrambled. It is bad solution."
-
-That branch is gone, so wrapper-backed managed runtimes (where _agent_execution_mode
-returns 'channel') flow through to the channel-claim path.
-
-Mirrors test_dispatch_channel_claim.py for the /messages/send path. Pi stays
-native managed RPC because OMP is single-client.
+It once typed the message into the agent's console instead, where it mixed with whatever a person was typing. Pi stays
+native managed RPC because OMP is single-client. test_dispatch_channel_claim.py has the /messages/send path.
 """
 
 import asyncio
@@ -177,7 +164,7 @@ class DispatchEndpointWrapperBackedTests(FastApiTestCase):
             row["execution_mode"],
             "channel",
             f"Plan 5: /dispatch run for wrapper-backed managed {runtime} must persist "
-            f"execution_mode='channel' (NOT fall through to PTY-input console_recipients). "
+            f"execution_mode='channel'. "
             f"Persisted: {dict(row)}",
         )
 
@@ -194,11 +181,6 @@ class DispatchEndpointWrapperBackedTests(FastApiTestCase):
         )
         self.assertEqual(response.status_code, 200, response.text)
         body = response.json()
-        self.assertEqual(
-            body.get("consoleDeliveries") or [],
-            [],
-            f"Default /dispatch must not route native managed {runtime} via PTY input; body: {body}",
-        )
         runs = body.get("runs") or body.get("dispatchRuns") or []
         self.assertTrue(runs, f"Expected a native managed dispatch run for {runtime}; got body: {body}")
         run_id = runs[0].get("runId") or runs[0].get("id")

@@ -27,7 +27,7 @@
 
 import assert from "node:assert/strict";
 
-import { NATIVE_MANAGED_RUNTIMES, supportedExecutionModes } from "../dispatch-execution.js";
+import { NATIVE_MANAGED_RUNTIMES, isWrapperBacked, supportedExecutionModes } from "../dispatch-execution.js";
 
 /** The shape supportedExecutionModes reads, with only what this test varies. */
 function managedAgent(runtime, capabilities) {
@@ -38,7 +38,7 @@ function managedAgent(runtime, capabilities) {
 {
   // An agent WITH the capability claims managed runs. If this ever stops being true the assertions
   // below prove nothing, because everything would be failing rather than falling back.
-  const modes = supportedExecutionModes(managedAgent("hermes", ["managed-run", "native-managed-run"]));
+  const modes = supportedExecutionModes(managedAgent("opencode", ["managed-run", "native-managed-run"]));
   assert.ok(
     modes.includes("managed"),
     "an agent carrying native-managed-run no longer claims managed runs; this test is now vacuous",
@@ -47,7 +47,9 @@ function managedAgent(runtime, capabilities) {
 
 // ── the fallback, for every runtime the backfill covers ────────────────────────────────────────
 {
-  for (const runtime of NATIVE_MANAGED_RUNTIMES) {
+  const native = [...NATIVE_MANAGED_RUNTIMES].filter((runtime) => !isWrapperBacked(runtime));
+  assert.ok(native.length, "no runtime is claimed natively any more; this test is now vacuous");
+  for (const runtime of native) {
     const withCap = supportedExecutionModes(managedAgent(runtime, ["managed-run", "native-managed-run"]));
     const without = supportedExecutionModes(managedAgent(runtime, ["managed-run"]));
     assert.deepEqual(

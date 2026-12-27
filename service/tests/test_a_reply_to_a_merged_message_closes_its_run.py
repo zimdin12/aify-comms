@@ -20,7 +20,7 @@ class AReplyToAMergedMessageClosesItsRun(FastApiTestCase):
         super().setUp()
         for agent_id, role in (("lead", "manager"), ("worker", "coder"), ("bystander", "coder")):
             registered = self.client.post("/api/v1/agents", json={
-                "agentId": agent_id, "role": role, "runtime": "codex", "sessionMode": "managed"})
+                "agentId": agent_id, "role": role, "runtime": "opencode", "sessionMode": "managed"})
             self.assertEqual(registered.status_code, 200, registered.text)
         first = self.post("/api/v1/dispatch", from_agent="lead", to="worker", type="request", subject="first",
                           body="one", mode="start_if_possible", createMessage=True, requireReply=True)

@@ -270,10 +270,7 @@ async def post_agent_console_input(agent_id: str, req: AgentConsoleInputRequest,
     recorded against that caller in both the terminal control's requested_by
     and an `agent_console_input` audit event. Callers can only target the
     agent's own resolved console terminal — never an arbitrary terminal id.
-    Managed agents only (v1). This explicit recovery/control path is intentionally
-    independent of `insert_messages_via_console`, which gates only legacy automatic
-    message delivery through a PTY. Disabling that legacy path must never disable
-    deliberate console control.
+    Managed agents only (v1).
     """
     refuse_an_unproven_operator_claim(req.from_, request, action="typing into an agent's console as the operator")
     db = await get_db()

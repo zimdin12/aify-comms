@@ -58,8 +58,8 @@ _RENAME = re.compile(r"\bas\s+[`'\"]([A-Za-z_]\w*)[`'\"]")
 _IDENT = re.compile(r"^[A-Za-z_]\w*$")
 
 #: Below this, assume the extractor broke rather than that the comments vanished. It was 100 until
-#: v0.7.0 deleted the control-plane module, which carried 139 of the 178 markers; 39 remained.
-MIN_EXPECTED_CLAIMS = 30
+#: v0.7.0 deleted the control-plane module, which carried 139 of the 178 markers; 29 remained after #128.
+MIN_EXPECTED_CLAIMS = 25
 
 
 def _source_files():
