@@ -24,6 +24,7 @@ export class ChannelRecovery {
     if (key) headers['X-API-Key'] = key;
     const reply = await fetch(this.url + path, { method: 'POST', headers, redirect: 'manual',
       signal: AbortSignal.timeout(this.timeoutMs), body: JSON.stringify(body) });
+    if (reply.status === 410) return { ok: false };
     return reply.ok ? reply.json() : null;
   }
 

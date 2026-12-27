@@ -1,6 +1,9 @@
 """Admit a fixed reconnect command into the existing deferred guarded-input queue."""
 
+from fastapi import HTTPException
+
 from service.api_core import deferred_compaction as queue
+from service.api_core.agent_sessions import _agent_tombstone
 from service.api_core.agent_terminal_ops import _resolve_live_console_terminal
 from service.api_core.guarded_input import bound_lifetime, host_guards, stop_owed
 from service.clock import now
@@ -11,14 +14,18 @@ async def request_reconnect(db, agent_id, terminal_id, lifetime, episode):
     request_id = f"mcp:{agent_id}:{episode}"
     await db.execute("BEGIN IMMEDIATE")
     try:
+        agent = await (await db.execute('SELECT runtime, session_mode, status FROM agents WHERE id=?', (agent_id,))).fetchone()
+        if not agent:
+            if await _agent_tombstone(db, agent_id):
+                raise HTTPException(410, f"Agent '{agent_id}' was intentionally removed")
+            raise HTTPException(404, f"Agent '{agent_id}' not found")
         previous = await queue.read(db, request_id)
         if previous:
             same = (previous['agentId'], previous['terminalId'], previous['lifetime']) == (agent_id, terminal_id, lifetime)
             await db.rollback()
             return {'ok': same, 'duplicate': same}
-        agent = await (await db.execute('SELECT runtime, session_mode, status FROM agents WHERE id=?', (agent_id,))).fetchone()
         terminal = await _resolve_live_console_terminal(db, agent_id)
-        if (not agent or str(agent['session_mode'] or '').strip().lower() != 'managed'
+        if (str(agent['session_mode'] or '').strip().lower() != 'managed'
                 or str(agent['runtime'] or '').strip().lower() != 'claude-code'
                 or agent['status'] == 'stopped' or not terminal or terminal['id'] != terminal_id
                 or str(terminal['runtime'] or '').strip().lower() != 'claude-code'
