@@ -122,15 +122,7 @@ esac
 [ "$TAKE_OVER" = false ] || [ -z "$MODE" ] || { echo 'install.sh: --take-over-commands is only for a plain install.' >&2; exit 64; }
 [ "$MODE" != assets-only ] || unset CLAUDE_MCP_API_KEY AIFY_API_KEY  # Withhold Comms' aliases even when the registry no longer names them.
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
-# Default the server URL when none was passed positionally. Without this, a
-# documented invocation like `install.sh --client claude` (no URL) left
-# SERVER_URL empty, which made the claude gating below run remove_claude_wrapper
-# and DELETE ~/.local/bin/claude-aify even though the install otherwise printed
-# "Installation complete" — the live incident: claude-aify missing post-install
-# while codex-aify/hermes-aify were present. The hermes wrapper already defaulted
-# via DEFAULT_AIFY_SERVER_URL (render_wrapper_template's @@ENDPOINT@@), so
-# claude was the inconsistent path. Apply the same default here so every client
-# gets a usable URL and the claude wrapper is installed (not removed).
+# Default the server URL when none was passed positionally, so that every client gets a usable one.
 # INTERACTIVE PROMPT (2026-07-31). No host/network identity is baked into this repo any more —
 # it is asked for, not hardcoded. When an operator runs this by hand and gives no URL, ask, with the
 # best-known default pre-filled (an already-installed wrapper's URL, else loopback).
@@ -442,7 +434,7 @@ copy_hermes_assets() {
 # Tests can select a template copy without changing the installed package.
 WRAPPER_TEMPLATE_DIR="${AIFY_WRAPPER_TEMPLATE_DIR:-$SCRIPT_DIR/mcp/stdio/node_modules/aify-wrapper/wrappers}"
 
-# The pinned aify-wrapper owns the Windows .cmd beside each launcher: check, install or remove (aify-wrapper#74).
+# The pinned aify-wrapper owns the Windows .cmd beside each launcher (aify-wrapper#74).
 launcher_cmd() {
   is_git_bash_windows || return 0
   node "$(path_for_node "$SCRIPT_DIR/mcp/stdio/node_modules/aify-wrapper/lib/launcher-cmd.mjs")" "$1" "$(cygpath -aw "$2")"
@@ -503,12 +495,6 @@ install_claude_wrapper() {
   # see — isProcessAlive would auto-delete the marker on first read and
   # every claude-aify session on Windows fell back to claude-needs-channel.
   render_wrapper_template "claude-aify.sh.in" "$wrapper_path"
-}
-
-remove_claude_wrapper() {
-  local wrapper_path="$HOME/.local/bin/claude-aify"
-  launcher_cmd remove "$wrapper_path" || exit 78
-  rm -f "$wrapper_path"
 }
 
 install_codex_wrapper() {
@@ -1944,19 +1930,15 @@ else
 fi
 
 if [ "$CLIENT" = "claude" ]; then
-  if [ -n "$SERVER_URL" ]; then
-    [ "$MODE" = assets-only ] || install_claude_wrapper
-    # Always install the Stop + UserPromptSubmit hooks (not gated on
-    # --with-hook). Stop is the architectural turn-end signal; UserPromptSubmit
-    # is its symmetric counterpart so direct CLI typing (not just channel-
-    # route dispatches) flips the dashboard to "working". Both hooks are
-    # no-ops for regular `claude` sessions without AIFY_AGENT_ID set, so
-    # safe to install user-scoped.
-    install_claude_turn_end_hook
-    install_claude_turn_start_hook
-  else
-    remove_claude_wrapper
-  fi
+  [ "$MODE" = assets-only ] || install_claude_wrapper
+  # Always install the Stop + UserPromptSubmit hooks (not gated on
+  # --with-hook). Stop is the architectural turn-end signal; UserPromptSubmit
+  # is its symmetric counterpart so direct CLI typing (not just channel-
+  # route dispatches) flips the dashboard to "working". Both hooks are
+  # no-ops for regular `claude` sessions without AIFY_AGENT_ID set, so
+  # safe to install user-scoped.
+  install_claude_turn_end_hook
+  install_claude_turn_start_hook
 elif [ "$CLIENT" = "codex" ]; then
   [ "$MODE" = assets-only ] || install_codex_wrapper
   # Codex uses the same hook schema as Claude; events unknown to its CLI are inert.
