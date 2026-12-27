@@ -30,7 +30,7 @@ function claudeAdapter(env, discovered) {
   const project = path.join(profile, "projects", "workspace");
   fs.mkdirSync(project, { recursive: true });
   for (const id of [discovered, env.CLAUDE_CODE_SESSION_ID].filter(Boolean)) {
-    fs.writeFileSync(path.join(project, `${id}.jsonl`), "{}\n");
+    fs.writeFileSync(path.join(project, `${id}.jsonl`), '{"type":"user","message":{"role":"user","content":"question"}}\n');
   }
   const reportable = adapter.reportableSessionId.bind(adapter);
   adapter.reportableSessionId = id => reportable(id, { CLAUDE_CONFIG_DIR: profile });

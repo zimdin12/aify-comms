@@ -11,6 +11,22 @@ function encodeClaudeCwd(cwd) {
   return String(cwd || "").replace(/[^a-zA-Z0-9]/g, "-");
 }
 
+function promptText(value) {
+  return typeof value === "string" && value.trim() !== "" &&
+    !/^<(?:command-name|local-command-(?:caveat|stdout|stderr))>/.test(value.trimStart());
+}
+
+function hasTurn(record) {
+  if (!record || record.isMeta || record.isSidechain) return false;
+  const message = record.message;
+  if (record.type === "assistant" && message?.role === "assistant") return true;
+  if (record.type !== "user" || message?.role !== "user") return false;
+  const content = message.content;
+  return Array.isArray(content)
+    ? content.some(part => part?.type === "text" && promptText(part.text))
+    : promptText(content);
+}
+
 export class ClaudeAdapter extends RuntimeAdapter {
   get name() { return "claude-code"; }
   get displayName() { return "Claude Code"; }
@@ -54,11 +70,25 @@ export class ClaudeAdapter extends RuntimeAdapter {
     return new ClaudeController(opts);
   }
 
-  // ASYMMETRY(claude): SessionStart can precede the file the launcher needs to resume.
-  reportableSessionId(id, env = process.env, mode = env.AIFY_SESSION_MODE) {
+  // ASYMMETRY(claude): /clear creates a resumable file before there is a conversation.
+  async reportableSessionId(id, env = process.env, mode = env.AIFY_SESSION_MODE) {
     if (!id || String(mode || "").trim().toLowerCase() === "managed") return id;
     const transcripts = new ClaudeTranscripts({ env, home: os.homedir() });
-    return transcripts.find(id) ? id : "";
+    const file = transcripts.find(id);
+    if (!file) return "";
+    try {
+      const handle = await fs.open(file, "r");
+      try {
+        for await (const line of handle.readLines()) {
+          let record;
+          try { record = JSON.parse(line); } catch { continue; }
+          if (hasTurn(record)) return id;
+        }
+      } finally {
+        await handle.close();
+      }
+    } catch { /* Missing or unreadable: offer nothing until the next beat. */ }
+    return "";
   }
 
   async discoverSessionId(opts = {}) {

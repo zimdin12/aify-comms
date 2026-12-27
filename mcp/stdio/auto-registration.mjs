@@ -263,7 +263,7 @@ export async function reregisterAgentFromState(agentId, state) {
     bridgeId: BRIDGE_INSTANCE_ID,
     launchMode: info.launchMode || "detached",
     sessionMode: info.sessionMode || "resident",
-    sessionHandle: __runtimeAdapter?.reportableSessionId?.(info.sessionHandle || "", process.env, info.sessionMode)
+    sessionHandle: await __runtimeAdapter?.reportableSessionId?.(info.sessionHandle || "", process.env, info.sessionMode)
       ?? (info.sessionHandle || ""),
     managedBy: info.managedBy || "",
     capabilities: info.capabilities || [],

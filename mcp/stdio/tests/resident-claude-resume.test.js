@@ -26,10 +26,11 @@ function profile(t) {
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const adapter = new ClaudeAdapter();
   const project = root.replace(/[^a-zA-Z0-9]/g, '-');
-  function transcript(id, config = env.CLAUDE_CONFIG_DIR) {
+  const prompt = { type: 'user', message: { role: 'user', content: 'first question' } };
+  function transcript(id, config = env.CLAUDE_CONFIG_DIR, records = [prompt]) {
     const dir = path.join(config, 'projects', project);
     fs.mkdirSync(dir, { recursive: true });
-    fs.writeFileSync(path.join(dir, `${id}.jsonl`), '{}\n');
+    fs.appendFileSync(path.join(dir, `${id}.jsonl`), records.map(r => JSON.stringify(r)).join('\n') + '\n');
   }
   const capture = id => handleClaudeSessionHook({ stdin: JSON.stringify({ session_id: id }) });
   const initial = () => computeInitialSessionHandle({ adapter, envHandle: process.env.CLAUDE_SESSION_ID });
@@ -70,6 +71,7 @@ test('heartbeat waits through startup and clear, then reports the first saved tu
   p.transcript('first');
   await tick();
   p.capture('next');
+  p.transcript('next', undefined, [{ type: 'system', subtype: 'local_command' }]);
   await tick();
   assert.deepEqual(posted, ['first']);
   p.transcript('next');
@@ -77,4 +79,21 @@ test('heartbeat waits through startup and clear, then reports the first saved tu
   p.capture('first');
   await tick();
   assert.deepEqual(posted, ['first', 'next', 'first']);
+});
+
+test('a file with only bookkeeping, command echoes and sidechain records is not a conversation', async t => {
+  const p = profile(t);
+  p.capture('cleared');
+  const user = content => ({ type: 'user', message: { role: 'user', content } });
+  p.transcript('cleared', undefined, [
+    { type: 'system', subtype: 'local_command' },
+    { ...user('hook context'), isMeta: true },
+    { ...user('other turn'), isSidechain: true },
+    user('<command-name>/clear</command-name>'),
+    user('<local-command-stdout>cleared</local-command-stdout>'),
+    user([{ type: 'tool_result', content: 'not a prompt' }]),
+  ]);
+  assert.equal(await p.initial(), '');
+  p.transcript('cleared', undefined, [user([{ type: 'text', text: 'a real turn' }])]);
+  assert.equal(await p.initial(), 'cleared');
 });

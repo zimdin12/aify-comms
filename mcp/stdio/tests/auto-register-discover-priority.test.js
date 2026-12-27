@@ -73,7 +73,7 @@ const NESTED = "22222222-nested-session";
 const profile = tmpDir("nested-profile-");
 const project = path.join(profile, "projects", "workspace");
 fs.mkdirSync(project, { recursive: true });
-for (const id of [PARENT, NESTED]) fs.writeFileSync(path.join(project, `${id}.jsonl`), "{}\n");
+for (const id of [PARENT, NESTED]) fs.writeFileSync(path.join(project, `${id}.jsonl`), '{"type":"user","message":{"role":"user","content":"question"}}\n');
 
 function claudeDiscovering(handle) {
   const adapter = new ClaudeAdapter();
