@@ -484,7 +484,9 @@ CREATE TABLE IF NOT EXISTS native_compact_requests (
     -- The highest readyEdge the host reported for that console and lifetime while the request was active, and the
     -- edge its not-idle refusal named (NULL: not refused). It is offered again only once the first passes the second.
     ready_edge INTEGER NOT NULL DEFAULT 0,
-    refused_edge INTEGER
+    refused_edge INTEGER,
+    -- JSON ids of everyone who asked for it, first asker first; each is told if it is not carried out.
+    askers TEXT NOT NULL DEFAULT '[]'
 );
 CREATE UNIQUE INDEX IF NOT EXISTS idx_native_compact_one_deferred ON native_compact_requests(agent_id)
     WHERE state = 'deferred';

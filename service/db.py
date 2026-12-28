@@ -400,6 +400,19 @@ LIFECYCLE_REQUEST_MIGRATIONS = {
 }
 
 
+NATIVE_COMPACT_REQUEST_MIGRATIONS = {
+    "askers": "ALTER TABLE native_compact_requests ADD COLUMN askers TEXT NOT NULL DEFAULT '[]'",
+}
+
+
+async def _migrate_native_compact_requests_table(db: aiosqlite.Connection):
+    cursor = await db.execute("PRAGMA table_info(native_compact_requests)")
+    existing = {row[1] for row in await cursor.fetchall()}
+    for column, statement in NATIVE_COMPACT_REQUEST_MIGRATIONS.items():
+        if column not in existing:
+            await db.execute(statement)
+
+
 async def _migrate_agent_lifecycle_requests_table(db: aiosqlite.Connection):
     cursor = await db.execute("PRAGMA table_info(agent_lifecycle_requests)")
     existing = {row[1] for row in await cursor.fetchall()}
@@ -559,6 +572,7 @@ async def init_db(db_path: Path = None):
         await _migrate_definition_stores_table(db)
         await _migrate_definition_requests_table(db)
         await _migrate_agent_lifecycle_requests_table(db)
+        await _migrate_native_compact_requests_table(db)
         await _drop_status_shadow_comparison(db)
         await _drop_retired_tables(db)
         await _backfill_native_managed_capability(db)

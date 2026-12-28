@@ -7,7 +7,8 @@
     ],
     "args": {
       "from": "agent-a",
-      "targetAgentId": "agent-b"
+      "targetAgentId": "agent-b",
+      "mode": "handoff"
     },
     "routes": {
       "GET /agents": {
@@ -212,7 +213,8 @@
     ],
     "args": {
       "from": "agent-a",
-      "targetAgentId": "agent-b"
+      "targetAgentId": "agent-b",
+      "mode": "handoff"
     },
     "routes": {
       "GET /agents": {
@@ -319,7 +321,8 @@
     ],
     "args": {
       "from": "agent-a",
-      "targetAgentId": "agent-b"
+      "targetAgentId": "agent-b",
+      "mode": "handoff"
     },
     "routes": {
       "GET /agents": {
@@ -426,7 +429,8 @@
     ],
     "args": {
       "from": "agent-a",
-      "targetAgentId": "agent-a"
+      "targetAgentId": "agent-a",
+      "mode": "handoff"
     },
     "routes": {
       "GET /agents": {
@@ -533,7 +537,8 @@
     ],
     "args": {
       "from": "agent-a",
-      "targetAgentId": "agent-b"
+      "targetAgentId": "agent-b",
+      "mode": "handoff"
     },
     "routes": {
       "GET /agents": {
@@ -636,7 +641,8 @@
     ],
     "args": {
       "from": "agent-a",
-      "targetAgentId": "agent-b"
+      "targetAgentId": "agent-b",
+      "mode": "handoff"
     },
     "routes": {
       "GET /agents": {
@@ -674,7 +680,8 @@
     "args": {
       "from": "agent-a",
       "targetAgentId": "agent-b",
-      "newAgentId": "b/2"
+      "newAgentId": "b/2",
+      "mode": "handoff"
     },
     "routes": {
       "GET /agents": {
@@ -694,7 +701,7 @@
     "isError": true
   },
   {
-    "name": "native",
+    "name": "only the agent is named, with every other field filled in empty or as its default: native",
     "tool": "comms_compact",
     "callerArgs": [
       "from"
@@ -702,7 +709,6 @@
     "args": {
       "from": "agent-a",
       "targetAgentId": "agent-b",
-      "mode": "native",
       "priority": "normal",
       "recentMessages": 0,
       "newAgentId": "",
@@ -805,7 +811,46 @@
         }
       }
     ],
-    "text": "DEFERRED /compact for agent-a: typed once into this console when the turn ends at its idle prompt, and dropped if the console is stopped or replaced first. Nothing is queued yet; finish the reply.",
+    "text": "DEFERRED /compact for agent-a: typed once into its console when its turn ends at the idle prompt, and dropped if that console is stopped or replaced first. Nothing is queued yet; finish the reply.",
+    "isError": false
+  },
+  {
+    "name": "native for another agent in its turn waits for that turn",
+    "tool": "comms_compact",
+    "callerArgs": [
+      "from"
+    ],
+    "args": {
+      "from": "agent-a",
+      "targetAgentId": "agent-b"
+    },
+    "routes": {
+      "POST /agents/agent-b/compact/native": {
+        "body": {
+          "ok": true,
+          "deferred": true,
+          "duplicate": false,
+          "command": "/compact",
+          "terminalId": "t1",
+          "controlId": "",
+          "message": "",
+          "request": {
+            "requestId": "ncr_1",
+            "state": "deferred"
+          }
+        }
+      }
+    },
+    "requests": [
+      {
+        "method": "POST",
+        "path": "/agents/agent-b/compact/native",
+        "body": {
+          "from": "agent-a"
+        }
+      }
+    ],
+    "text": "DEFERRED /compact for agent-b: typed once into its console when its turn ends at the idle prompt, and dropped if that console is stopped or replaced first. Nothing is queued yet; you get a message if it is dropped.",
     "isError": false
   },
   {
@@ -846,6 +891,45 @@
       }
     ],
     "text": "QUEUED /compact for agent-a as guarded input (control c1): its host types it only while this process is idle at its prompt. Written is not compacted; finish the reply.",
+    "isError": false
+  },
+  {
+    "name": "native for another agent whose turn ended meanwhile is queued as guarded input",
+    "tool": "comms_compact",
+    "callerArgs": [
+      "from"
+    ],
+    "args": {
+      "from": "agent-a",
+      "targetAgentId": "agent-b"
+    },
+    "routes": {
+      "POST /agents/agent-b/compact/native": {
+        "body": {
+          "ok": true,
+          "deferred": false,
+          "duplicate": false,
+          "command": "/compact",
+          "terminalId": "t1",
+          "controlId": "c1",
+          "message": "",
+          "request": {
+            "requestId": "ncr_1",
+            "state": "queued"
+          }
+        }
+      }
+    },
+    "requests": [
+      {
+        "method": "POST",
+        "path": "/agents/agent-b/compact/native",
+        "body": {
+          "from": "agent-a"
+        }
+      }
+    ],
+    "text": "QUEUED /compact for agent-b as guarded input (control c1): its host types it only while this process is idle at its prompt. Written is not compacted; whether it compacted shows on its console (comms_console_tail).",
     "isError": false
   },
   {
@@ -967,7 +1051,7 @@
         }
       }
     ],
-    "text": "DEFERRED /compress for agent-a (already requested): typed once into this console when the turn ends at its idle prompt, and dropped if the console is stopped or replaced first. Nothing is queued yet; finish the reply.",
+    "text": "DEFERRED /compress for agent-a (already requested): typed once into its console when its turn ends at the idle prompt, and dropped if that console is stopped or replaced first. Nothing is queued yet; finish the reply.",
     "isError": false
   },
   {
@@ -990,7 +1074,7 @@
           "command": "/compact",
           "terminalId": "t1",
           "controlId": "",
-          "message": "another console or session replaced the one that asked",
+          "message": "another console or session replaced the one it was asked for",
           "request": {
             "requestId": "ncr_1",
             "state": "dropped"
@@ -1007,7 +1091,7 @@
         }
       }
     ],
-    "text": "another console or session replaced the one that asked",
+    "text": "another console or session replaced the one it was asked for",
     "isError": true
   },
   {
@@ -1025,7 +1109,7 @@
     },
     "routes": {},
     "requests": [],
-    "text": "role, recentMessages apply to mode \"handoff\" only; native compaction types the runtime's own command and takes none of them.",
+    "text": "role, recentMessages apply to mode \"handoff\" only, which starts a fresh session; native, the default, types the runtime's own command and takes none of them.",
     "isError": true
   },
   {
@@ -1044,7 +1128,7 @@
     },
     "routes": {},
     "requests": [],
-    "text": "newAgentId applies to mode \"handoff\" only; native compaction types the runtime's own command and takes none of them.",
+    "text": "newAgentId applies to mode \"handoff\" only, which starts a fresh session; native, the default, types the runtime's own command and takes none of them.",
     "isError": true
   },
   {
@@ -1061,7 +1145,23 @@
     },
     "routes": {},
     "requests": [],
-    "text": "workspace applies to mode \"handoff\" only; native compaction types the runtime's own command and takes none of them.",
+    "text": "workspace applies to mode \"handoff\" only, which starts a fresh session; native, the default, types the runtime's own command and takes none of them.",
+    "isError": true
+  },
+  {
+    "name": "a handoff option without a mode is refused, never a fresh session",
+    "tool": "comms_compact",
+    "callerArgs": [
+      "from"
+    ],
+    "args": {
+      "from": "agent-a",
+      "targetAgentId": "agent-b",
+      "instructions": "finish the parser"
+    },
+    "routes": {},
+    "requests": [],
+    "text": "instructions applies to mode \"handoff\" only, which starts a fresh session; native, the default, types the runtime's own command and takes none of them.",
     "isError": true
   },
   {
@@ -1087,7 +1187,8 @@
     ],
     "args": {
       "from": "agent-a",
-      "targetAgentId": "agent-b"
+      "targetAgentId": "agent-b",
+      "mode": "handoff"
     },
     "routes": {
       "GET /agents": {

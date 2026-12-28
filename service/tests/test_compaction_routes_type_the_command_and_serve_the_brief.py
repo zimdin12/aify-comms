@@ -124,10 +124,12 @@ class CompactionRouteTests(FastApiTestCase):
         self.assertEqual([r["body"] for r in self._controls()], ["/compress\r"])
 
     def test_a_refusal_queues_nothing(self):
-        """Mid-turn, a prompt on screen, and a resident: each answered with why, and no keystroke."""
+        """Mid-turn on a host that cannot guard the write, a prompt on screen, and a resident: each answered with why,
+        and no keystroke. A busy agent on a host that can waits instead: see
+        `test_an_agent_compacts_itself_when_its_turn_ends.py`."""
         self._seed("worker")
         self._register("manager")
-        for status, code in (("working", "mid-turn"), ("blocked", "prompt-on-screen")):
+        for status, code in (("working", "host-cannot-guard"), ("blocked", "prompt-on-screen")):
             with self.subTest(status=status):
                 data = self._native("worker", status=status).json()
                 self.assertFalse(data["ok"], data)

@@ -303,7 +303,7 @@ The packet should be human-readable and editable before launch. It is not just a
 ## Compaction Flow
 
 1. User clicks **Compact**.
-2. User chooses **Handoff** or **Internal**. Handoff is the current reliable path; internal/native compaction is available only when a runtime adapter explicitly supports it.
+2. User chooses **Handoff** or **Native**. Native types the runtime's own command into the live console, keeps the session and ends here; for a busy Claude Code agent it waits for the turn to end. The steps below are a handoff.
 3. Dashboard asks the source session/agent to produce a compaction packet, or generates one from transcript/logs if the source is offline.
 4. User chooses target runtime, bridge/environment, workspace, and whether to keep the same agent identity. Managed model/effort comes from global runtime settings.
 5. Dashboard shows the generated compaction packet for review/edit.

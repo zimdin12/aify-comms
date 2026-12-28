@@ -69,12 +69,21 @@ assert.match(compact.description, /record open decisions somewhere durable FIRST
 
 sessionsPayload = { sessions: [{ id: "s1", agentId: "target", runtime: "claude-code", environmentId: "env-1", status: "running" }] };
 
-// ── handoff is the DEFAULT, and its first message is the service's brief ─────
+// ── only the agent named: its session is kept, and nothing is spawned (#152) ──
 {
   const res = await compact.handler({ targetAgentId: "target", from: "agent-a" });
-  assert.ok(!res.isError, `default-mode compact failed: ${text(res)}`);
+  assert.ok(!res.isError, text(res));
+  assert.equal(posts("/compact/native").length, 1, "omitting mode must be native on the WIRE");
+  assert.equal(posts("/spawn-requests").length, 0, "a fresh session was started without being asked for");
+  requests.length = 0;
+}
+
+// ── a handoff is named, and its first message is the service's brief ─────────
+{
+  const res = await compact.handler({ targetAgentId: "target", from: "agent-a", mode: "handoff" });
+  assert.ok(!res.isError, `handoff failed: ${text(res)}`);
   const spawn = lastSpawn();
-  assert.equal(spawn.body.metadata.compactMode, "handoff", "omitting mode must default to handoff on the WIRE");
+  assert.equal(spawn.body.metadata.compactMode, "handoff");
   assert.equal(spawn.body.metadata.compactedFromAgentId, "target", "start_intent reads this to replace the live worker");
   assert.equal(spawn.body.agentId, "target", "the successor keeps the same agent ID by default");
   assert.equal(spawn.body.initialMessage, "BRIEF read 10", "the brief is the first message, and the service's default count stands");
@@ -87,7 +96,7 @@ sessionsPayload = { sessions: [{ id: "s1", agentId: "target", runtime: "claude-c
 
 // ── the caller's count and instructions reach the fresh session ──────────────
 {
-  const res = await compact.handler({ targetAgentId: "target", from: "agent-a", recentMessages: 3, instructions: "finish the parser" });
+  const res = await compact.handler({ targetAgentId: "target", from: "agent-a", mode: "handoff", recentMessages: 3, instructions: "finish the parser" });
   assert.ok(!res.isError, text(res));
   assert.equal(lastSpawn().body.initialMessage, "BRIEF read 3\n\nInstructions:\nfinish the parser");
   assert.match(text(res), /read its last 3 message/);
@@ -97,14 +106,14 @@ sessionsPayload = { sessions: [{ id: "s1", agentId: "target", runtime: "claude-c
 {
   spawnReply = { ok: true, spawnRequest: null, definitionRequest: null,
                  lifecycleRequest: { id: "legacy-1", action: "restart", status: "pending" } };
-  const res = await compact.handler({ targetAgentId: "target", from: "agent-a" });
+  const res = await compact.handler({ targetAgentId: "target", from: "agent-a", mode: "handoff" });
   spawnReply = { ok: true, spawnRequest: { id: "sr_1", status: "queued" } };
   assert.ok(!res.isError, text(res));
   assert.match(text(res), /restarts it into a fresh conversation\. Restart request: legacy-1 \[pending\]/);
 }
 
 {
-  const res = await compact.handler({ targetAgentId: "target", from: "agent-a", newAgentId: "target-v2" });
+  const res = await compact.handler({ targetAgentId: "target", from: "agent-a", mode: "handoff", newAgentId: "target-v2" });
   assert.ok(!res.isError, text(res));
   assert.equal(lastSpawn().body.agentId, "target-v2", "an explicit newAgentId must be honoured");
 }
@@ -144,7 +153,7 @@ sessionsPayload = { sessions: [{ id: "s1", agentId: "target", runtime: "claude-c
 // ── no eligible session is reported, not silently treated as success ─────────
 {
   sessionsPayload = { sessions: [] };
-  const res = await compact.handler({ targetAgentId: "target", from: "agent-a" });
+  const res = await compact.handler({ targetAgentId: "target", from: "agent-a", mode: "handoff" });
   assert.equal(res.isError, true, "with no compactable session this must be an error");
   assert.ok(!/undefined|\[object Object\]/.test(text(res)), `leaked a placeholder: ${text(res)}`);
 }

@@ -73,6 +73,10 @@ def native_compact_command(runtime) -> str:
         return ""
 
 
+#: What the other mode costs, said wherever it is named: a caller refused here must not take it for the same thing.
+_FRESH_SESSION = 'Mode "handoff" starts a fresh session instead, which does not know what this one knows.'
+
+
 def _refuse(code: str, message: str) -> NativeCompactDecision:
     return NativeCompactDecision(refused=code, message=message)
 
@@ -89,7 +93,7 @@ def decide_native_compact(target: NativeCompactTarget) -> NativeCompactDecision:
             RESIDENT,
             f"{agent} is {mode or 'not managed'}: its console is the operator's own terminal, and typing "
             "into it is not aify-comms' to do. Ask the operator to run the runtime's compact command "
-            'there, or use mode "handoff".',
+            f"there. {_FRESH_SESSION}",
         )
     runtime = str(target.runtime or "").strip() or "unknown"
     command = native_compact_command(runtime)
@@ -97,20 +101,20 @@ def decide_native_compact(target: NativeCompactTarget) -> NativeCompactDecision:
         return _refuse(
             UNSUPPORTED_RUNTIME,
             f'Runtime "{runtime}" has no verified native compaction command, so nothing is typed. '
-            'Use mode "handoff".',
+            f"{_FRESH_SESSION}",
         )
     terminal_id = str(target.terminal_id or "").strip()
     if not terminal_id:
         return _refuse(
             NO_CONSOLE,
             f"{agent} has no live console to type {command} into. Native compaction acts on a running "
-            'session; with none running, use mode "handoff".',
+            f"session, and none is running. {_FRESH_SESSION}",
         )
     if terminal_id.startswith("vterm_") or str(target.terminal_command or "") in VIRTUAL_RPC_COMMAND_SET:
         return _refuse(
             NO_TUI,
             f"{agent}'s console is synthesized by the bridge, not a {runtime} TUI, so {command} would "
-            'arrive as a prompt rather than run. Use mode "handoff".',
+            f"arrive as a prompt rather than run. {_FRESH_SESSION}",
         )
     # THE SESSION THAT WAS PICKED, not whichever one is live now (review of 7f638a65): the dashboard
     # form belongs to one session row, and a historical or replaced row must not compact the current one.
@@ -128,7 +132,7 @@ def decide_native_compact(target: NativeCompactTarget) -> NativeCompactDecision:
         return _refuse(
             MID_TURN,
             f"{agent} is mid-turn: {command} typed now would be queued behind the turn or taken as input "
-            "to it. Retry when it is online.",
+            "to it.",
         )
     if status == "blocked":
         return _refuse(
@@ -144,10 +148,11 @@ def decide_native_compact(target: NativeCompactTarget) -> NativeCompactDecision:
 
 
 def goes_through_guard(decision: NativeCompactDecision, *, caller: str, agent_id: str) -> bool:
-    """An agent asking to compact itself is mid-turn when it asks, whatever its published status says: that status
-    can lag the turn it is in. So its ask, allowed or refused only as mid-turn, becomes a request its host types behind
-    the idle guard, and is never typed as plain input. Another caller, and every other refusal, is answered as before."""
-    return (decision.allowed or decision.refused == MID_TURN) and str(caller or "").strip() == str(agent_id or "").strip()
+    """A compaction refused only as mid-turn waits for the turn to end, whoever asked. An agent asking for itself is
+    mid-turn when it asks, whatever its published status says: that status can lag the turn it is in, so its ask is
+    never typed as plain input. Another caller's ask of an agent at rest, and every other refusal, is answered at once."""
+    itself = str(caller or "").strip() == str(agent_id or "").strip()
+    return decision.refused == MID_TURN or (decision.allowed and itself)
 
 
 #: What a state change does to a deferred request.
@@ -157,7 +162,7 @@ STOPPED = "stopped"
 REPLACED = "replaced"
 #: The console's host never declared guarded input, so nothing can check the agent is idle as the bytes are written.
 HOST_CANNOT_GUARD = "host-cannot-guard"
-#: No single running lifetime could be read beside the console when the agent asked.
+#: No single running lifetime could be read beside the console when it was asked for.
 NO_LIFETIME = "no-lifetime"
 #: The host found the agent not idle; it is not tried again until the host reports it ready since.
 AWAITING_READY = "awaiting-ready"
@@ -183,20 +188,20 @@ class DeferredCompactState:
 def settle_deferred_compact(state: DeferredCompactState, decision: NativeCompactDecision) -> tuple[str, str, str]:
     """(QUEUE | WAIT | DROP, reason code, message). `decision` is today's check on the same live facts.
 
-    Only the exact console, session and lifetime that were live when the agent asked may be typed into. A newer turn,
+    Only the exact console, session and lifetime that were live when it was asked for may be typed into. A newer turn,
     or a prompt on screen, waits for the next state change. A stopped or replaced agent drops the request: its new
-    session did not ask. A stop asked for that console wins before the status says so.
+    session is not the one it was asked for. A stop asked for that console wins before the status says so.
     """
     if not state.live_terminal_id:
         return DROP, STOPPED, "the agent's console ended before it went idle"
     if (state.live_terminal_id, state.live_session_id) != (state.recorded_terminal_id, state.recorded_session_id):
-        return DROP, REPLACED, "another console or session replaced the one that asked"
+        return DROP, REPLACED, "another console or session replaced the one it was asked for"
     if state.stop_owed:
         return DROP, STOPPED, "a stop was asked for its console before it went idle"
     if not state.host_guards:
         return DROP, HOST_CANNOT_GUARD, "its host no longer declares guarded input, so nothing can check it is idle"
     if state.lifetime_known and state.live_lifetime != state.recorded_lifetime:
-        return DROP, STOPPED, "the process that asked ended before it went idle"
+        return DROP, STOPPED, "the process it was asked for ended before it went idle"
     if state.awaiting_ready:
         return WAIT, AWAITING_READY, "its host found it not idle; waiting for it to report the prompt ready again"
     if decision.allowed:
@@ -218,7 +223,7 @@ WRITTEN, UNKNOWN = "written", "unknown"
 NOT_IDLE = "not-idle"
 GUARD_REFUSALS = {
     NOT_IDLE: (WAIT, NOT_IDLE, "its host found it not idle when it came to type"),
-    "lifetime-ended": (DROP, STOPPED, "its host no longer runs the process that asked"),
+    "lifetime-ended": (DROP, STOPPED, "its host no longer runs the process it was asked for"),
     "guard-invalid": (DROP, "guard-invalid", "its host could not read the guard it was sent"),
     "write-refused": (DROP, "write-refused", "its host refused to write to the console"),
 }

@@ -128,7 +128,7 @@ async def _claim_terminal_controls_once(req: TerminalControlClaim, request=None)
                 if proof.refusal:
                     raise HTTPException(403, proof.refusal)
                 await record_guard_claim(db, locked_env, req.bridgeId, runtimes)
-            # #74: a compaction an agent asked for itself is handed out only while it is still at that console's idle
+            # #74: a compaction that waited for the turn to end is handed out only while it is still at that console's idle
             # prompt; one that is not is withdrawn here, under this lock, and waits for its next state change.
             await resolve_unguarded(db, req.environmentId, req.bridgeId, runtimes)
             withheld = await withhold_unready(db, [row["id"] for row in controls])

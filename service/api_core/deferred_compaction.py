@@ -1,18 +1,18 @@
-"""A managed agent's request to compact itself, kept until its turn ends (#74).
+"""A request to compact a managed agent, kept until that agent's turn ends (#74, and for another caller #152).
 
-The agent is always mid-turn when it asks, so the route admits the request against the console and session live then.
+The agent is mid-turn when it is asked for, so the route admits the request against the console and session live then.
 It is settled on the state changes aify-env publishes (`agent_state_ingest`) and checked once more as aify-env claims
 the console control (`terminal_controls_io`). Nothing here runs on a timer or on a read.
 
   deferred   admitted, waiting for the agent's idle prompt
   queued     the command and Enter are queued on the admitted console (`controlId`) as guarded input
   written    the host wrote it while it saw that lifetime idle: the bytes reached the PTY, not that the runtime compacted
-  dropped    proven never typed; `reason` and `message` say why, and the agent's inbox holds the same notice
+  dropped    proven never typed; `reason` and `message` say why, and so does a message to each asker
   unknown    the host could not say whether it was typed (a lost, failed or unrecognised report); never typed again
 
 AN ACTIVE REQUEST is a deferred or a queued one, its control pending or held by the host. Asking again for the same
 console is the same request, so a command already handed out is never typed twice; asking from a console that replaced
-it retires it first, when its control can still be withdrawn.
+it retires it first, when its control can still be withdrawn. `askers` holds everyone who asked for the one request.
 A queued control is released to the host only while its agent is still at the same console's idle prompt. A newer
 turn or a dialog withdraws it and the request waits again; a stopped or replaced console, or a stop asked for it,
 drops it. The host checks idle once more as it writes (`guarded_input`); a refusal it proves re-defers or drops it.
@@ -46,6 +46,7 @@ from service.api_core.compaction import (  # noqa: F401 - REPLACED and STOPPED a
     settle_deferred_compact,
     settle_guard_report,
 )
+from service.api_core.console_write import DASHBOARD_CALLER
 from service.api_core.events import _append_terminal_event
 from service.api_core.guarded_input import (
     GUARDED_INPUT,
@@ -78,8 +79,13 @@ def _request_dict(row, control_status: str = "") -> dict:
         "terminalId": row["terminal_id"], "sessionId": row["session_id"], "lifetime": row["lifetime"],
         "requestedAt": row["requested_at"],
         "settledAt": row["settled_at"], "controlId": row["control_id"], "controlStatus": control_status,
-        "reason": row["reason"], "message": row["message"],
+        "reason": row["reason"], "message": row["message"], "askers": _askers(row),
     }
+
+
+def _askers(row) -> list:
+    """Everyone who asked for this request, first asker first. A row from before they were kept is the agent's own."""
+    return json.loads(row["askers"]) or [row["agent_id"]]
 
 
 async def active_for_compaction(db, agent_id, terminal):
@@ -89,12 +95,12 @@ async def active_for_compaction(db, agent_id, terminal):
     return active
 
 
-async def admit_compaction(db, *, agent_id: str, terminal, command: str) -> tuple[str, bool, str]:
-    """Admit the request for `terminal` in one write transaction: (request id, created, ""), or ("", False, refusal)
+async def admit_compaction(db, *, agent_id: str, caller: str, terminal, command: str) -> tuple[str, bool, str]:
+    """Admit `caller`'s request for `terminal` in one write transaction: (request id, created, ""), or ("", False, refusal)
     with nothing recorded. Refused when `terminal` is no longer the agent's live console (a delayed ask from a replaced
     session retires nothing), when its host cannot guard the write, or when no single lifetime is published beside it:
     the lifetime read here is the one the guard names, never a later one. The same console's active request is
-    returned as it is; one for a console that replaced it is retired first, with its notice."""
+    returned, with this caller among its askers; one for a console that replaced it is retired first, with its notice."""
     await db.execute("BEGIN IMMEDIATE")
     try:
         target = (str(terminal["id"]), str(terminal["session_id"] or ""))
@@ -108,19 +114,28 @@ async def admit_compaction(db, *, agent_id: str, terminal, command: str) -> tupl
             return "", False, refusal
         active = await active_for_compaction(db, agent_id, terminal)
         if active and (active["terminal_id"], active["session_id"]) == target:
+            await join(db, active, caller)
             await db.commit()
             return active["id"], False, ""
         if active:
-            await _retire_compaction(db, active, REPLACED, "another console or session replaced the one that asked")
+            await _retire_compaction(db, active, REPLACED, "another console or session replaced the one it was asked for")
         request_id = f"ncr_{int(time.time() * 1000)}_{uuid.uuid4().hex[:8]}"
         await db.execute(
             "INSERT INTO native_compact_requests (id, agent_id, terminal_id, session_id, command, state, requested_at,"
-            " lifetime) VALUES (?,?,?,?,?,?,?,?)", (request_id, agent_id, *target, command, DEFERRED, _now(), lifetime))
+            " lifetime, askers) VALUES (?,?,?,?,?,?,?,?,?)",
+            (request_id, agent_id, *target, command, DEFERRED, _now(), lifetime, json.dumps([caller])))
         await db.commit()
         return request_id, True, ""
     except BaseException:
         await db.rollback()
         raise
+
+
+async def join(db, request, caller: str) -> None:
+    """Make `caller` one of the askers of a request that is still active. The caller holds the lock and commits."""
+    if caller not in _askers(request):
+        await db.execute("UPDATE native_compact_requests SET askers = ? WHERE id = ?",
+                         (json.dumps([*_askers(request), caller]), request["id"]))
 
 
 async def read(db, request_id: str):
@@ -152,7 +167,8 @@ async def settle(db, agent_id: str):
             reconnect = request["command"] == RECONNECT
             command = RECONNECT if reconnect else decision.command
             control_id = await queue_guarded_input(
-                db, terminal, caller=agent_id, text=command + "\r", lifetime=request["lifetime"],
+                db, terminal, agent_id=agent_id, caller=_askers(request)[0], text=command + "\r",
+                lifetime=request["lifetime"],
                 purpose="mcp-reconnect" if reconnect else "native-compact-deferred")
             await db.execute(
                 "UPDATE native_compact_requests SET state = ?, settled_at = ?, control_id = ?, refused_edge = NULL"
@@ -283,9 +299,9 @@ async def settle_report(db, control_id: str, status: str, refusal) -> str:
     if outcome == WRITTEN:
         await db.execute("UPDATE native_compact_requests SET state = ?, settled_at = ? WHERE id = ? AND state = ?",
                          (WRITTEN, _now(), request["id"], QUEUED))
-    elif outcome == WAIT and await _deferred_beside(db, request):
-        # The agent asked again after this control was handed out; that newer request is the one that waits.
-        await _drop(db, request, SUPERSEDED, "a newer request from the same agent is waiting", notify=False)
+    elif outcome == WAIT and (newer := await _deferred_beside(db, request)):
+        # Asked again after this control was handed out; that newer request is the one that waits, for its own askers.
+        await _drop(db, request, SUPERSEDED, "a newer request for the same agent is waiting", told=_askers(newer))
     elif outcome == WAIT:
         await db.execute(
             "UPDATE native_compact_requests SET state = ?, settled_at = NULL, control_id = '', refused_edge = ?"
@@ -331,7 +347,8 @@ async def drop_for_agent(db, agent_id: str, reason: str, message: str) -> int:
     request = await (await db.execute(_ACTIVE_COMPACTION, (agent_id,))).fetchone()
     if not request:
         return 0
-    return int(await _retire_compaction(db, request, reason, message, notify=reason != SUPERSEDED))
+    told = _askers(request) if reason == SUPERSEDED else ()  # it was typed after all, so nobody is owed a message
+    return int(await _retire_compaction(db, request, reason, message, told=told))
 
 
 async def _judge(db, request):
@@ -384,41 +401,45 @@ async def _withdraw_control(db, request, message: str) -> bool:
     return True
 
 
-async def _retire_compaction(db, request, reason: str, message: str, *, notify: bool = True) -> bool:
+async def _retire_compaction(db, request, reason: str, message: str, *, told=()) -> bool:
     """Drop an active request. A queued one is dropped only if its control was still pending and is now withdrawn."""
     if request["state"] == QUEUED and not await _withdraw_control(db, request, message):
         return False
-    await _drop(db, request, reason, message, notify=notify)
+    await _drop(db, request, reason, message, told=told)
     return True
 
 
-async def _drop(db, request, reason: str, message: str, *, notify: bool = True) -> None:
-    """Only for a request proven never typed: deferred, or queued with its control withdrawn or refused."""
+async def _drop(db, request, reason: str, message: str, *, told=()) -> None:
+    """Only for a request proven never typed: deferred, or queued with its control withdrawn or refused. Its askers get
+    a message, except those in `told`, who have an answer already."""
     await db.execute(
         "UPDATE native_compact_requests SET state = ?, settled_at = ?, reason = ?, message = ?"
         " WHERE id = ? AND state IN (?, ?)",
         (DROPPED, _now(), reason, message, request["id"], DEFERRED, QUEUED))
-    if notify:
-        await _notify(db, request, f"it was dropped: {message}. Nothing was typed. Ask again from the current session "
-                                   "if you still want it.")
+    await _notify(db, request, f"it was dropped: {message}. Nothing was typed. Ask again if you still want it.", told)
 
 
-async def _deferred_beside(db, request) -> bool:
-    row = await (await db.execute(
-        "SELECT 1 FROM native_compact_requests WHERE agent_id = ? AND state = ? AND id != ?",
+async def _deferred_beside(db, request):
+    return await (await db.execute(
+        "SELECT * FROM native_compact_requests WHERE agent_id = ? AND state = ? AND id != ?",
         (request["agent_id"], DEFERRED, request["id"]))).fetchone()
-    return row is not None
 
 
-async def _notify(db, request, outcome: str) -> None:
-    """Stored in the agent's inbox and never dispatched: the session that asked may be gone, and its successor did not
-    ask, so nothing is woken."""
-    ts = int(time.time() * 1000)
+async def _notify(db, request, outcome: str, told=()) -> None:
+    """One message to everyone who asked, not to the agent it was for unless it asked. Stored and never dispatched:
+    nothing was typed or lost, which is not worth a turn, and the session that asked may be gone. An asker that is no
+    longer registered gets none, or a later agent of that id would read it."""
     if request["command"] == RECONNECT:
-        return  # Automatic recovery is not a request from the agent to compact itself.
-    body = f"Your request at {request['requested_at']} to compact this session ({request['command']}): {outcome}"
-    await db.execute(
-        "INSERT INTO messages (id, from_agent, to_agent, source, type, subject, body, priority, dispatch_requested,"
-        " timestamp) VALUES (?, ?, ?, 'direct', 'info', ?, ?, 'normal', 0, ?)",
-        (f"{ts}-{uuid.uuid4().hex[:8]}", SERVICE_SENDER, request["agent_id"], "Compaction request settled", body, ts),
-    )
+        return  # Automatic recovery: nobody asked for it.
+    ts = int(time.time() * 1000)
+    for asker in _askers(request):
+        if asker in told or (asker != DASHBOARD_CALLER and not await (await db.execute(
+                "SELECT 1 FROM agents WHERE id = ?", (asker,))).fetchone()):
+            continue
+        what = "this session" if asker == request["agent_id"] else f'"{request["agent_id"]}"'
+        await db.execute(
+            "INSERT INTO messages (id, from_agent, to_agent, source, type, subject, body, priority, dispatch_requested,"
+            " timestamp) VALUES (?, ?, ?, 'direct', 'info', ?, ?, 'normal', 0, ?)",
+            (f"{ts}-{uuid.uuid4().hex[:8]}", SERVICE_SENDER, asker, "Compaction request settled",
+             f"Your request at {request['requested_at']} to compact {what} ({request['command']}): {outcome}", ts),
+        )

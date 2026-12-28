@@ -1,8 +1,9 @@
 """`comms_compact`: continue a degraded managed agent from a summary (port of `mcp/stdio/compact-tool.mjs`).
 
-Two modes. `handoff` (default) spawns a fresh session told its old session id and to read its recent
-messages; `native` types the runtime's own compact command into its live console. Either loses what the
-agent knew and never wrote down, so the description says so. The requester is the CALLER, from the
+Two modes. `native` (default) types the runtime's own compact command into its live console and keeps the
+session; `handoff`, asked for by name, starts a fresh session told its old session id and to read its recent
+messages (#152: a caller that named no mode lost its agent's memory). Either loses what the agent knew and
+never wrote down, so the description says so. The requester is the CALLER, from the
 request's header.
 """
 
@@ -56,21 +57,23 @@ async def _native(me: str, target: str, handoff: dict):
     ]
     if misplaced:
         verb = "ies" if len(misplaced) == 1 else "y"
-        return tool_error(f'{", ".join(misplaced)} appl{verb} to mode "handoff" only; native compaction types the runtime\'s own command and takes none of them.')
+        return tool_error(f'{", ".join(misplaced)} appl{verb} to mode "handoff" only, which starts a fresh session; native, the default, types the runtime\'s own command and takes none of them.')
     r = await call("POST", f"/agents/{quote(target, safe='')}/compact/native", {"from": me})
     if not r.get("ok"):
         return tool_error(r.get("message") or f'Native compaction of "{target}" was refused.')
     again = " (already requested)" if r.get("duplicate") else ""
     state = (r.get("request") or {}).get("state") or ""
     if state == "queued":
+        then = "finish the reply." if target == me else "whether it compacted shows on its console (comms_console_tail)."
         return (f"QUEUED {r.get('command')} for {target}{again} as guarded input (control {r.get('controlId')}): its host "
-                "types it only while this process is idle at its prompt. Written is not compacted; finish the reply.")
+                f"types it only while this process is idle at its prompt. Written is not compacted; {then}")
     if state and state != "deferred":
         # Settled (written, unknown): the service's own note. Written is not compacted; unknown is never retried.
         return r.get("note")
     if state == "deferred":
-        return (f"DEFERRED {r.get('command')} for {target}{again}: typed once into this console when the turn ends at its "
-                "idle prompt, and dropped if the console is stopped or replaced first. Nothing is queued yet; finish the reply.")
+        then = "finish the reply." if target == me else "you get a message if it is dropped."
+        return (f"DEFERRED {r.get('command')} for {target}{again}: typed once into its console when its turn ends at the "
+                f"idle prompt, and dropped if that console is stopped or replaced first. Nothing is queued yet; {then}")
     return (f"QUEUED {r.get('command')} to {target}'s console (terminal {r.get('terminalId')}, control {r.get('controlId')}). "
             "Not confirmation: the bytes reach the PTY, and whether it compacted shows on its console (comms_console_tail). It keeps its session.")
 
@@ -114,7 +117,7 @@ async def _handoff(me: str, target: str, h: dict):
 async def comms_compact(
     ctx: Context,
     targetAgentId: str = Field(description="Existing managed agent to compact"),
-    mode: Literal["handoff", "native"] | None = Field(default=None, description="handoff (default): fresh session, told its old session and to read its recent messages. native: types its runtime's /compact (hermes /compress) into its live console; managed, idle agents; yours, guarded."),
+    mode: Literal["native", "handoff"] | None = Field(default=None, description="native (default): keeps the session; types its runtime's /compact (hermes /compress) into its managed console, in a turn once that ends. handoff: a fresh session, told the old one and to read messages."),
     newAgentId: str | None = Field(default=None, description="handoff: a successor id. Default: the target's own."),
     role: str | None = Field(default=None, description="handoff: default the target's role, else coder."),
     environmentId: str | None = Field(default=None, description="handoff: default the source session's."),
@@ -131,7 +134,7 @@ async def comms_compact(
     handoff = {"newAgentId": newAgentId, "role": role, "environmentId": environmentId, "runtime": runtime, "workspace": workspace,
                "instructions": instructions, "recentMessages": recentMessages, "priority": priority}
     try:
-        return await (_native(me, targetAgentId, handoff) if mode == "native" else _handoff(me, targetAgentId, handoff))
+        return await (_handoff(me, targetAgentId, handoff) if mode == "handoff" else _native(me, targetAgentId, handoff))
     except Exception as error:  # noqa: BLE001 - worded as the JS tool words it
         return tool_error(str(error))
 

@@ -1,6 +1,6 @@
 """Guarded input (#74): bytes a host writes only while the agent is idle at the prompt of the lifetime that asked.
 
-A compaction an agent asks for itself is typed when its turn ends. Comms can see that the turn ended; only the host
+A compaction asked for a busy agent is typed when its turn ends. Comms can see that the turn ended; only the host
 can see that no new turn began between that sight and the write. So the command goes out as a `guarded-input`
 control whose body names the guard, and the host checks it and writes in one step:
 
@@ -136,9 +136,10 @@ async def stop_owed(db, terminal_id: str) -> bool:
     return row is not None
 
 
-async def queue_guarded_input(db, terminal, *, caller: str, text: str, lifetime: str, purpose: str) -> str:
-    """Queue `text` for `terminal` behind the idle guard for `caller`'s `lifetime`, and audit it. The caller commits."""
-    body = json.dumps({"text": text, "guard": {"version": GUARD_VERSION, "agentId": caller, "lifetime": lifetime,
+async def queue_guarded_input(db, terminal, *, agent_id: str, caller: str, text: str, lifetime: str, purpose: str) -> str:
+    """Queue `text` for `terminal` behind the idle guard for `agent_id`'s `lifetime`, audited as `caller`'s. The caller
+    commits."""
+    body = json.dumps({"text": text, "guard": {"version": GUARD_VERSION, "agentId": agent_id, "lifetime": lifetime,
                                                "require": "idle"}}, separators=(",", ":"))
     control_id = await _append_terminal_control(
         db, terminal_id=terminal["id"], environment_id=terminal["environment_id"],

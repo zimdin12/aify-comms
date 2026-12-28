@@ -499,6 +499,21 @@ test("NATIVE COMPACT asks the service and sends no spawn, and a refusal leaves t
   } finally { refused.restore(); }
 });
 
+test("NATIVE COMPACT of a busy agent says it waits, not that it was queued", async () => {
+  const h = withActions({ fields: { "cont-mode": "native" } });
+  const created = [];
+  const make = globalThis.document.createElement;
+  globalThis.document.createElement = (...a) => { const el = make(...a); created.push(el); return el; };
+  try {
+    state.sessions = [{ id: "s1", agentId: "coder", environmentId: "env-real", runtime: "claude-code" }];
+    answer(h, { "/agents/coder/compact/native": { ok: true, deferred: true, command: "/compact" } });
+    await submitContinue("s1", false);
+    const said = created.map((el) => el.textContent).filter(Boolean).join("\n");
+    assert.match(said, /coder is busy: \/compact is typed when its turn ends/);
+    assert.doesNotMatch(said, /Queued/);
+  } finally { h.restore(); }
+});
+
 test("continue-as never goes native, even with the native box left checked", async () => {
   const h = withActions({ fields: { "cont-mode": "native", "cont-agent-id": "coder-2", "cont-packet": "typed" } });
   try {

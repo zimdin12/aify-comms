@@ -1,4 +1,4 @@
-"""#74: a managed agent asks to compact itself mid-turn, and the command is typed once its turn ends.
+"""#74, #152: a managed agent is asked to compact mid-turn, by itself or by another, and it is typed once its turn ends.
 
 Driven through the real routes, from a real lifecycle launch: the host defines the agent, claims its start, launches it
 and posts the attach receipt that binds the console to its lifetime. The agent's status is what aify-env publishes
@@ -8,7 +8,8 @@ guard and the runtimes it covers), its report on the guarded control, and its re
   deferred, then queued once at the idle prompt; duplicate idle and busy publications add nothing
   a newer turn or a prompt on screen keeps it waiting
   a stop, a replacement or a removal drops it, reports it in the agent's inbox, and types nothing
-  another caller mid-turn, a resident, and an unknown or missing caller are refused as before
+  another caller's request waits the same way, and whoever asked is told when it is dropped
+  a prompt on screen for another caller, a resident, and an unknown or missing caller are refused as before
   a read settles nothing; a publication landing while the request is recorded is not missed
   an immediate compaction at the prompt supersedes the waiting one
   the command goes out as guarded input naming the lifetime its receipt bound, only to a host that declared the guard
@@ -360,16 +361,125 @@ class AgentCompactsItselfWhenItsTurnEnds(FastApiTestCase):
 
     def test_other_callers_residents_and_missing_callers_are_refused_as_before(self):
         self._register("manager")
-        other = self._ask(caller="manager").json()
-        self.assertEqual((other["ok"], other["refused"]), (False, "mid-turn"), other)
-        dashboard = self._ask(caller="dashboard").json()
-        self.assertEqual(dashboard["refused"], "mid-turn", dashboard)
+        env_records.report(self, "worker", state="blocked")
+        for caller in ("manager", "dashboard"):
+            other = self._ask(caller=caller).json()
+            self.assertEqual((other["ok"], other["refused"]), (False, "prompt-on-screen"), other)
+        env_records.report(self, "worker", busy=True)
         self.assertEqual(self._ask(caller=None).status_code, 400)
         self.assertEqual(self._ask(caller="ghost").status_code, 403)
         self._q("UPDATE agents SET session_mode = 'resident' WHERE id = 'worker'", write=True)
         resident = self._ask().json()
         self.assertEqual((resident["ok"], resident["refused"]), (False, "resident"), resident)
         self.assertEqual((self._rows(), self._controls()), ([], []))
+
+    # ── another caller (#152) ────────────────────────────────────────────────────────────────────────────
+
+    def _told(self, agent_id):
+        return [r[0] for r in self._q("SELECT body FROM messages WHERE to_agent = ? AND from_agent = 'aify-comms'"
+                                      " ORDER BY rowid", (agent_id,))]
+
+    def test_another_callers_request_waits_for_the_turn_and_is_typed_once(self):
+        """The guard names the agent whose prompt the host checks; the audit names who asked. Were the asker in the
+        guard, the host would look for the asker at that console and refuse, or check the wrong agent's idleness."""
+        self._register("manager")
+        for caller in ("manager", "dashboard"):
+            with self.subTest(caller=caller):
+                self._q("DELETE FROM terminal_controls", write=True)
+                self._q("DELETE FROM native_compact_requests", write=True)
+                env_records.report(self, "worker", busy=True)
+                data = self._ask(caller=caller).json()
+                self.assertEqual((data["ok"], data.get("deferred")), (True, True), data)
+                self.assertEqual(self._controls(), [], "nothing may be typed while the turn is open")
+                again = self._ask(caller=caller).json()
+                self.assertEqual((again["deferred"], again["duplicate"]), (True, True), again)
+                env_records.report(self, "worker")
+                self.assertEqual(self._guarded(), [("/compact\r", GUARD, caller)])
+                self.assertEqual(self._claim(), ["/compact\r"])
+                self._report(self._request()["controlId"], "completed")
+                env_records.report(self, "worker", busy=True)
+                env_records.report(self, "worker")
+                self.assertEqual((len(self._controls()), self._rows()), (1, [("written", "")]))
+        self.assertEqual((self._told("manager"), self._told("worker")), ([], []), "success sends nothing")
+
+    def test_whoever_asked_is_told_of_a_drop_and_the_agent_is_not(self):
+        self._register("manager")
+        self.assertTrue(self._ask(caller="manager").json()["ok"])
+        old = self._restart()
+        self.assertEqual(self._rows(), [("dropped", deferred_compaction.REPLACED)])
+        self.assertEqual((self._controls(old), self._controls()), ([], []), "not typed into the new console either")
+        [body] = self._told("manager")
+        self.assertIn('to compact "worker"', body)
+        self.assertIn("Nothing was typed", body)
+        self.assertEqual(self._told("worker"), [], "the new session did not ask and has nothing to do")
+        self.assertEqual(self._q("SELECT id FROM dispatch_runs WHERE target_agent = 'manager'"), [], "stored, not woken")
+
+    def test_everyone_who_asked_for_one_waiting_compaction_is_told_once(self):
+        self._register("manager")
+        first = self._ask().json()
+        joined = self._ask(caller="manager").json()
+        self.assertEqual((joined["duplicate"], joined["request"]["requestId"]), (True, first["request"]["requestId"]))
+        self._ask(caller="manager")
+        self._end_console(self.term)
+        env_records.report(self, "worker", state="stopped")
+        self.assertEqual(self._rows(), [("dropped", deferred_compaction.STOPPED)])
+        [mine], [theirs] = self._told("worker"), self._told("manager")
+        self.assertIn("to compact this session", mine)
+        self.assertIn('to compact "worker"', theirs)
+
+    def test_a_request_recorded_before_askers_were_kept_tells_its_agent(self):
+        self.assertTrue(self._ask().json()["deferred"])
+        self._q("UPDATE native_compact_requests SET askers = '[]'", write=True)
+        self._end_console(self.term)
+        env_records.report(self, "worker", state="stopped")
+        self.assertEqual(len(self._told("worker")), 1)
+
+    def test_an_asker_that_is_gone_is_not_written_to(self):
+        """Its id may be given to a new agent, which would read a notice about something it never asked."""
+        self._register("manager")
+        self.assertTrue(self._ask(caller="manager").json()["ok"])
+        self._q("DELETE FROM agents WHERE id = 'manager'", write=True)
+        self._end_console(self.term)
+        env_records.report(self, "worker", state="stopped")
+        self.assertEqual(self._rows(), [("dropped", deferred_compaction.STOPPED)])
+        self.assertEqual((self._told("manager"), self._told("worker")), ([], []))
+
+    def test_an_asker_whose_request_gives_way_to_a_newer_one_it_did_not_ask_for_is_told(self):
+        self._register("manager")
+        self.assertTrue(self._ask(caller="manager").json()["ok"])
+        self._report_life(self.life)
+        control_id = self._request()["controlId"]
+        self._claim()
+        self._q("INSERT INTO native_compact_requests (id, agent_id, terminal_id, session_id, command, state,"
+                " requested_at, lifetime, askers) SELECT 'ncr_newer', agent_id, terminal_id, session_id, command,"
+                " 'deferred', '2999-01-01T00:00:00Z', lifetime, '[\"worker\"]' FROM native_compact_requests"
+                " WHERE control_id = ?", (control_id,), write=True)
+        self.assertEqual(self._report(control_id, "refused", "not-idle", edge=0).status_code, 200)
+        self.assertEqual(self._rows(), [("dropped", deferred_compaction.SUPERSEDED), ("deferred", "")])
+        self.assertEqual((len(self._told("manager")), self._told("worker")), (1, []))
+
+    def test_a_command_its_host_already_holds_is_not_typed_again_for_another_caller(self):
+        """The turn ended and the host took the command, but the agent still reads at rest. A second caller, or the
+        same one asking again, must join that request: plain input now would compact the agent twice."""
+        self._register("manager")
+        self._queued()
+        self.assertEqual(self._claim(), ["/compact\r"])
+        self.assertEqual(self._status(), "online", "precondition: read as at rest")
+        data = self._ask(caller="manager").json()
+        self.assertEqual((data["ok"], data.get("duplicate"), data.get("request", {}).get("state")),
+                         (True, True, "queued"), data)
+        self.assertEqual((self._plain_input(), len(self._controls())), ([], 1))
+
+    def test_a_busy_agent_whose_host_cannot_wait_is_refused_with_what_to_do(self):
+        """aify-env guards only the runtimes whose prompt it can see. The refusal says to ask again once it is idle,
+        and does not send the caller to a mode that ends the session."""
+        self._register("manager")
+        self.assertEqual(self._claimed(None, None), [], "the host stops declaring its guard")
+        data = self._ask(caller="manager").json()
+        self.assertEqual((data["ok"], data["refused"]), (False, "host-cannot-guard"), data)
+        self.assertIn("ask again once it is idle", data["message"])
+        self.assertNotIn("handoff", data["message"])
+        self.assertEqual((self._controls(), self._rows()), ([], []))
 
     def test_reads_settle_nothing(self):
         self.assertTrue(self._ask().json()["deferred"])

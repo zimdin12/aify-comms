@@ -10,11 +10,12 @@
 //
 // TWO MODES, BOTH DECIDED BY THE SERVICE (`service/api_core/compaction.py`), so this tool and the
 // dashboard's Compact form cannot disagree:
-//   native   `POST /agents/{id}/compact/native` types the runtime's own command (`/compact`, hermes
-//            `/compress`) into a managed agent's live console, then Enter. The service refuses a resident,
-//            a runtime with no verified command, a console with no TUI, and an agent that is not idle at
-//            its prompt -- typed mid-turn it queues behind the turn, typed over a dialog it ANSWERS it.
-//   handoff  a fresh session, posted as a spawn request: a new successor id is defined on its host first, and
+//   native   the default. `POST /agents/{id}/compact/native` types the runtime's own command (`/compact`, hermes
+//            `/compress`) into a managed agent's live console, then Enter; the session is kept. For an agent in a
+//            turn the service waits for the turn to end. It refuses a resident, a runtime with no verified command,
+//            a console with no TUI, and one with a dialog on it, which typed text would ANSWER.
+//   handoff  only when named (#152: a caller that named no mode lost its agent's memory). A fresh session,
+//            posted as a spawn request: a new successor id is defined on its host first, and
 //            the same id, defined, is its host's fresh-context restart (0.9.1). Its first message is the service's brief
 //            (`GET /agents/{id}/compact/handoff-brief`): the previous session and native session id, where
 //            the transcript is when the runtime's layout says, and "read your last N messages" with
@@ -58,31 +59,31 @@ async function compactNatively({ from, targetAgentId, handoff }, { call = httpCa
     !(name === "recentMessages" && handoff[name] === DEFAULT_COUNT)
   );
   if (misplaced.length) {
-    return errorText(`${misplaced.join(", ")} appl${misplaced.length === 1 ? "ies" : "y"} to mode "handoff" only; native compaction types the runtime's own command and takes none of them.`);
+    return errorText(`${misplaced.join(", ")} appl${misplaced.length === 1 ? "ies" : "y"} to mode "handoff" only, which starts a fresh session; native, the default, types the runtime's own command and takes none of them.`);
   }
   // The launch identity when there is one, as comms_console_input does: this writes into another agent's
   // terminal, and the audit should name who actually asked.
   const caller = AIFY_AGENT_ID || from;
   const r = await call("POST", `/agents/${encodeURIComponent(targetAgentId)}/compact/native`, { from: caller });
   if (!r.ok) return errorText(r.message || `Native compaction of "${targetAgentId}" was refused.`);
-  return { content: [{ type: "text", text: nativeReply(targetAgentId, r) }] };
+  return { content: [{ type: "text", text: nativeReply(targetAgentId, r, targetAgentId === caller) }] };
 }
 
-// DEFERRED is the service recording an agent's own request (#74): nothing is typed until that turn ends at the prompt.
-// An agent's own request is always guarded input, QUEUED only behind its host's idle check. Neither says it compacted.
+// DEFERRED is the service recording a request for an agent in a turn: nothing is typed until that ends at the prompt.
+// Such a request, and an agent's own, is guarded input, QUEUED only behind its host's idle check. Neither says it compacted.
 // A settled one (written, unknown) is the service's own note: written is not compacted, and unknown is never retried.
-function nativeReply(targetAgentId, r) {
+function nativeReply(targetAgentId, r, itself) {
   const state = r.request ? r.request.state : "";
   const again = r.duplicate ? " (already requested)" : "";
   if (state === "deferred") {
-    return `DEFERRED ${r.command} for ${targetAgentId}${again}: typed once into this ` +
-      "console when the turn ends at its idle prompt, and dropped if the console is stopped or replaced first. " +
-      "Nothing is queued yet; finish the reply.";
+    return `DEFERRED ${r.command} for ${targetAgentId}${again}: typed once into its ` +
+      "console when its turn ends at the idle prompt, and dropped if that console is stopped or replaced first. " +
+      `Nothing is queued yet; ${itself ? "finish the reply." : "you get a message if it is dropped."}`;
   }
   if (state === "queued") {
     return `QUEUED ${r.command} for ${targetAgentId}${again} as guarded input ` +
       `(control ${r.controlId}): its host types it only while this process is idle at its prompt. Written is not ` +
-      "compacted; finish the reply.";
+      `compacted; ${itself ? "finish the reply." : "whether it compacted shows on its console (comms_console_tail)."}`;
   }
   if (state) return r.note;
   return `QUEUED ${r.command} to ${targetAgentId}'s console (terminal ${r.terminalId}, control ${r.controlId}). ` +
@@ -157,9 +158,9 @@ async function commsCompactHandler(args) {
   }
   const handoff = { newAgentId, role, environmentId, runtime, workspace, instructions, recentMessages, priority };
   try {
-    return mode === "native"
-      ? await compactNatively({ from, targetAgentId, handoff })
-      : await compactByHandoff({ from, targetAgentId, ...handoff });
+    return mode === "handoff"
+      ? await compactByHandoff({ from, targetAgentId, ...handoff })
+      : await compactNatively({ from, targetAgentId, handoff });
   } catch (error) {
     return errorText(error.message);
   }
@@ -180,9 +181,9 @@ export function registerCompactTool(server, z) {
     {
       from: z.string().describe("Manager/coordinator agent requesting the compact"),
       targetAgentId: z.string().describe("Existing managed agent to compact"),
-      mode: z.enum(["handoff", "native"]).optional().describe(
-        "handoff (default): fresh session, told its old session and to read its recent messages. " +
-        "native: types its runtime's /compact (hermes /compress) into its live console; managed, idle agents; yours, guarded.",
+      mode: z.enum(["native", "handoff"]).optional().describe(
+        "native (default): keeps the session; types its runtime's /compact (hermes /compress) into its managed console, " +
+        "in a turn once that ends. handoff: a fresh session, told the old one and to read messages.",
       ),
       newAgentId: z.string().optional().describe("handoff: a successor id. Default: the target's own."),
       role: z.string().optional().describe("handoff: default the target's role, else coder."),

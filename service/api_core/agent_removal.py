@@ -54,7 +54,7 @@ async def _remove_agent_record(
     await db.execute("DELETE FROM channel_members WHERE agent_id = ?", (agent_id,))
     # Receipts have no agent FK. A reused ID must not inherit the removed identity's read history.
     await db.execute("DELETE FROM read_receipts WHERE agent_id = ?", (agent_id,))
-    # A request to compact itself at its next idle prompt (#74) has no prompt left to wait for.
+    # A request to compact it at its next idle prompt (#74) has no prompt left to wait for.
     from service.api_core.deferred_compaction import REMOVED, drop_for_agent
 
     await drop_for_agent(db, agent_id, REMOVED, "the agent was removed before it went idle")

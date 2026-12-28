@@ -256,7 +256,7 @@ async def _expire_changed(db, before):
 
 
 async def _settle_deferred_compactions(db, agent_ids):
-    """#74: a request an agent made mid-turn to compact itself is typed on the state change that brings it to its idle
+    """#74: a request made mid-turn to compact an agent is typed on the state change that brings it to its idle
     prompt, and only on one. A failure is logged and leaves the request waiting for the next publication; the committed
     apply stands."""
     from service.api_core.deferred_compaction import settle_agents

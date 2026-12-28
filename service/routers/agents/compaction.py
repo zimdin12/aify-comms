@@ -3,8 +3,8 @@
 HTTP only. What is allowed, which command, and what a handoff brief says are decided in
 `service/api_core/compaction.py`; this module gathers the facts those functions take.
 
-  POST /agents/{id}/compact/native        type the runtime's compaction command into the live console; an agent
-                                          asking for itself mid-turn is recorded and typed at its next idle prompt
+  POST /agents/{id}/compact/native        type the runtime's compaction command into the live console; for an
+                                          agent in a turn, record it and type it at its next idle prompt
   GET  /agents/{id}/compact/native        that request's state: deferred, queued, written, dropped or unknown
   GET  /agents/{id}/compact/handoff-brief the first message for a handoff's fresh session
 
@@ -70,9 +70,10 @@ async def reconnect_tools(agent_id: str, req: ReconnectRequest):
 async def post_agent_native_compact(agent_id: str, req: AgentNativeCompactRequest, request: Request):
     """Type the runtime's compaction command into a managed agent's live console, then Enter.
 
-    Refused, and nothing queued, unless the agent is managed, its runtime has a verified command, it
-    has a live TUI console, and it is idle at its prompt. `ok` means QUEUED: whether the runtime
-    compacted is read on its console, as with any console input.
+    Refused, and nothing queued, unless the agent is managed, its runtime has a verified command and
+    it has a live TUI console without a prompt on it. In a turn it waits for the turn to end, when its
+    host can check that. `ok` means QUEUED or DEFERRED: whether the runtime compacted is read on its
+    console, as with any console input.
     """
     # `dashboard` is let through unregistered below, so it must be the operator.
     refuse_an_unproven_operator_claim(req.from_, request, action="compacting an agent as the operator")
@@ -95,19 +96,24 @@ async def post_agent_native_compact(agent_id: str, req: AgentNativeCompactReques
             terminal_session_id=str(terminal["session_id"] or "") if terminal else "",
         ))
         if goes_through_guard(decision, caller=caller, agent_id=agent_id):
-            return await _defer(db, agent_id, terminal, native_compact_command(agent_row["runtime"]))
+            return await _defer(db, agent_id, caller, terminal, native_compact_command(agent_row["runtime"]))
         if not decision.allowed:
             refusals.count(Path.NATIVE_COMPACT, decision.refused, agent_id)
             return {"ok": False, "refused": decision.refused, "status": status, "message": decision.message}
         if not db.in_transaction:
             await db.execute("BEGIN IMMEDIATE")
-        await deferred_compaction.active_for_compaction(db, agent_id, terminal)
+        waiting = await deferred_compaction.active_for_compaction(db, agent_id, terminal)
+        # Typed now, so a request that was waiting to type it is done with.
+        superseded = await deferred_compaction.drop_for_agent(
+            db, agent_id, deferred_compaction.SUPERSEDED, f"{caller} compacted the agent at its prompt first")
+        if waiting and not superseded and waiting["terminal_id"] == terminal["id"]:
+            # Its host already holds that request's command: typing another would compact twice.
+            await deferred_compaction.join(db, waiting, caller)
+            await db.commit()
+            return await _answer(db, agent_id, waiting["id"], decision.command, duplicate=True)
         control_id = await queue_console_input(
             db, terminal, caller=caller, body=decision.command + "\r", purpose="native-compact",
         )
-        # Typed now, so a request it was waiting to type is done with.
-        await deferred_compaction.drop_for_agent(
-            db, agent_id, deferred_compaction.SUPERSEDED, f"{caller} compacted the agent at its prompt first")
         await db.commit()
         ws = await _get_ws(request)
         if ws:
@@ -128,29 +134,36 @@ async def post_agent_native_compact(agent_id: str, req: AgentNativeCompactReques
 
 
 _DEFER_REFUSALS = {
-    NOT_THE_LIVE_SESSION: "the console was replaced while this request was on its way; ask again from the current session",
+    NOT_THE_LIVE_SESSION: "the console was replaced while this request was on its way; ask again",
     HOST_CANNOT_GUARD: ("its host's aify-env does not check that this runtime is idle as it types, so the command could "
-                        "land in a newer turn; compact it from another agent once it is idle"),
+                        "land in a newer turn; {retry}"),
     NO_LIFETIME: ("no attach receipt from its host binds this console to the agent's one running process, so the write "
-                  "cannot name it"),
+                  "cannot name it; {retry}"),
 }
 
 
-async def _defer(db, agent_id: str, terminal, command: str) -> dict:
-    """Admit the agent's request to compact itself at its next idle prompt, then settle it once: a publication that
+async def _defer(db, agent_id: str, caller: str, terminal, command: str) -> dict:
+    """Admit `caller`'s request to compact the agent at its next idle prompt, then settle it once: a publication that
     landed between the status read and the admission would otherwise leave it waiting for the next one. The answer is
     the request read back by its id afterwards, so a publication settling it concurrently is reported as it is."""
     request_id, created, refusal = await deferred_compaction.admit_compaction(
-        db, agent_id=agent_id, terminal=terminal, command=command)
+        db, agent_id=agent_id, caller=caller, terminal=terminal, command=command)
     if refusal:
         refusals.count(Path.NATIVE_COMPACT, refusal, agent_id)
-        return {"ok": False, "refused": refusal, "message": f"{_DEFER_REFUSALS[refusal]}; nothing was recorded."}
+        retry = "compact it from another agent once it is idle" if caller == agent_id else "ask again once it is idle"
+        return {"ok": False, "refused": refusal,
+                "message": f"{_DEFER_REFUSALS[refusal].format(retry=retry)}; nothing was recorded."}
     await deferred_compaction.settle(db, agent_id)
+    return await _answer(db, agent_id, request_id, command, duplicate=not created)
+
+
+async def _answer(db, agent_id: str, request_id: str, command: str, *, duplicate: bool) -> dict:
+    """What the request is now, read back by its id."""
     request = await deferred_compaction.read(db, request_id)
     return {
         "ok": request["state"] != deferred_compaction.DROPPED,
         "deferred": request["state"] == deferred_compaction.DEFERRED,
-        "duplicate": not created,
+        "duplicate": duplicate,
         "command": command,
         "terminalId": request["terminalId"],
         "controlId": request["controlId"],

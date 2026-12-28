@@ -503,7 +503,7 @@
               <li><strong>Send vs Queue</strong> — a normal send delivers now (waking/auto-starting the target); "Queue if busy" defers it until the agent finishes its current turn.</li>
               <li><strong>Expects reply</strong> — opens a tracked request (a contract). Open/overdue contracts surface on the Work page.</li>
               <li><strong>Console vs Messenger</strong> — Console is the agent's live terminal; Messenger is the chat thread. Toggle per conversation.</li>
-              <li><strong>Compact vs Continue</strong> — Compact hands off into a fresh backing under the same agent ID; Continue-as starts a new agent from the current context.</li>
+              <li><strong>Compact vs Continue</strong> — Compact keeps the agent ID, with a fresh session (Handoff) or the same one (Native); Continue-as starts a new agent from the current context.</li>
               <li><strong>Stopping</strong> — Stop ends a managed session; the agent stays available and re-starts on the next send unless set to offline/stopped.</li>
             </ul>
           </div>

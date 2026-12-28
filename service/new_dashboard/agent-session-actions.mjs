@@ -227,8 +227,9 @@ export async function resolveAgentSession(agentId, mode) {
 }
 
 // NATIVE COMPACTION: the service types the runtime's own command into the agent's live console, or
-// refuses and says why (resident, no verified command, no TUI, not idle at its prompt). Nothing here
-// decides that, so the dashboard and `comms_compact` cannot disagree. Success means QUEUED.
+// refuses and says why (resident, no verified command, no TUI, a prompt on screen). An agent in a turn
+// gets it when that turn ends. Nothing here decides that, so the dashboard and `comms_compact` cannot
+// disagree. Success means QUEUED or waiting, never compacted.
 async function submitNativeCompact(agentId, sid) {
   if (!agentId) return;
   let res;
@@ -239,7 +240,9 @@ async function submitNativeCompact(agentId, sid) {
     });
   } catch (err) { toast(`Native compact failed: ${err?.message || err}`, 'error'); return; }
   if (!res?.ok) { toast(`Native compact refused: ${res?.message || 'no reason given'}`, 'error'); return; }
-  toast(`Queued ${res.command} to ${agentId}'s console; its console shows whether it compacted`, 'ok');
+  toast(res.deferred
+    ? `${agentId} is busy: ${res.command} is typed when its turn ends. You get a message if it is dropped.`
+    : `Queued ${res.command} to ${agentId}'s console; its console shows whether it compacted`, 'ok');
   closeInspector();
   refreshSoon();
 }

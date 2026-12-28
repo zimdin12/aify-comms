@@ -499,7 +499,7 @@ console, then Enter: `/compact` for Claude Code and codex, `/compress` for herme
 runtime's own command table (the adapter names the source). It is refused for a resident (the console is
 the operator's terminal), a runtime with no verified command, a console with no TUI, and an agent not
 idle at its prompt, because typed mid-turn it queues behind the turn and typed over a dialog it answers
-it. **Handoff** starts a fresh session (since 0.9 a new id is first defined on its host, and a defined agent into its
+it (since #152 an agent in a turn is waited for instead, see below). **Handoff** starts a fresh session (since 0.9 a new id is first defined on its host, and a defined agent into its
 own id is its host's fresh-context restart from its definition), and its first message no longer pastes
 ~24 message bodies: it names the previous session and native session id, where the transcript is when
 the runtime's layout says, and tells the agent to read its last N messages (default 10, asked in the
@@ -508,6 +508,20 @@ dashboard) with `comms_inbox`.
 **Why.** Operator (2026-09-26): native `/compact` "is real compaction" and was missing from the menu, and
 a handoff should tell the agent to read its recent messages and reference the original session rather
 than inject them. The inbox already holds the messages; a copy in the brief was a second, staler one.
+
+**`comms_compact` without a mode is native, and it waits for a busy agent (2026-12-28, #152).** Handoff was the
+default and native was refused mid-turn, so a caller that tried native, was refused and dropped the mode ended the
+agent's session and its memory without meaning to. Now only `mode="handoff"` starts a fresh session, and a handoff
+option without it is refused. A request for another agent in a turn joins the queue an agent's own request uses
+(`service/api_core/deferred_compaction.py`): the guard names the agent whose prompt is checked, the audit names who
+asked. aify-env guards only a runtime whose prompt it can see, today Claude Code, so a busy Codex or Hermes agent is
+still refused, with "ask again once it is idle".
+
+- **Who is told of a drop:** everyone who asked, once, in their inbox and without waking them; the agent itself only
+  if it asked. A stopped or replaced agent's new session did not ask and can do nothing with it.
+- **Asked again while the host holds the command:** the caller joins that request. Typed as plain input, as before,
+  it compacted the agent twice.
+- **The dashboard's Compact form still opens on Handoff.** It names both modes and what each keeps.
 
 ## No source decides where something is from a path typed into it
 

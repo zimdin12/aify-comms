@@ -111,7 +111,7 @@ export function openContinueForm(sid, splitIdentity) {
         <option value="handoff" selected>Handoff: a fresh session, briefed below</option>
         <option value="native">Native: the runtime's own compact command, in its live console</option>
       </select></label>
-      <p class="subtle">Native keeps the session and needs a managed agent idle at its prompt; the fields below are for handoff.</p>`;
+      <p class="subtle">Native keeps the session; a busy agent gets it when its turn ends. The fields below are for handoff.</p>`;
   byId('inspector-content').innerHTML = `
     <div class="agent-drawer continue-form">
       <div class="agent-drawer-head"><strong>${splitIdentity ? 'Continue as new agent' : 'Compact session'}</strong></div>

@@ -127,8 +127,8 @@ For an owner decision, use `dashboard_question_ask` when present, otherwise send
 
 ## Compacting
 
-- `comms_compact(targetAgentId="...")` defaults to `mode="handoff"`: a fresh session told its old session id and to read its last `recentMessages` (10) messages; same agent ID unless `newAgentId`. A defined agent into its own id restarts from its definition; another runtime, workspace or host is refused.
-- `mode="native"` types the runtime's `/compact` (hermes `/compress`) into a managed, idle agent's console (yours: guarded). Caveats: `references/leading-a-team.md`.
+- `comms_compact(targetAgentId="...")` keeps the session: it types the runtime's `/compact` (hermes `/compress`) into a managed agent's console, once a busy Claude agent's turn ends. Caveats: `references/leading-a-team.md`.
+- `mode="handoff"` ends that memory: a fresh session is told the old id and to read its last `recentMessages` (10); same agent ID unless `newAgentId`. A defined agent restarts from its definition; another runtime, workspace or host is refused.
 
 ## Tool Map
 

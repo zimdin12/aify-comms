@@ -98,7 +98,7 @@ The dashboard should feel like a real work console, not a raw admin table:
 - The dashboard should focus on active sessions and keep manual/resident identities available from the on-demand Identity Directory, not as a primary navigation page.
 - Environments should show only real connected spawn targets, with stop/forget controls.
 - Sessions and Runs should expose lifecycle details without duplicating Chat as a second messaging UI.
-- Compact should present two concepts clearly: handoff compaction is the reliable fresh-backing path and defaults to the same agent ID, while internal/native compaction is runtime-adapter dependent and currently unsupported for managed Claude Code/Codex.
+- Compact should present two concepts clearly: native compaction types the runtime's own command and keeps the session, while a handoff starts a fresh session under the same agent ID by default and loses what the old one knew.
 - Analytics should show useful time-based views, not dense tables of counters: top cards and run mix follow the selected time range, while live capacity remains a separate "now" panel.
 - Settings should stay grouped by operator intent: appearance, managed runtime defaults and delivery toggles, work-loop policy, and maintenance/lease cleanup windows.
 
@@ -111,7 +111,7 @@ Keep only two skills unless the workflow clearly demands another:
 - `aify-comms`: normal operating guide
 - `aify-comms-debug`: failure recovery and known issues
 
-Do not teach agents to use silent/inbox-only paths as the default. New persistent agent identities should be created through `comms_spawn` or dashboard Environment spawn, not ad hoc one-off launch paths. Phase-change compaction should use dashboard **Compact** or `comms_compact(mode="handoff", ...)`, which starts a fresh backing from a handoff packet and keeps the same agent identity unless the operator intentionally chooses a new ID.
+Do not teach agents to use silent/inbox-only paths as the default. New persistent agent identities should be created through `comms_spawn` or dashboard Environment spawn, not ad hoc one-off launch paths. `comms_compact` keeps the session. For a phase change that should start clean, use a handoff in dashboard **Compact** or `comms_compact(mode="handoff", ...)`, which starts a fresh backing from a handoff packet and keeps the same agent identity unless the operator intentionally chooses a new ID.
 
 Keep always-loaded skill bodies concise. Put runtime-specific and incident-specific
 detail in linked references, then consolidate or delete superseded incident notes rather
