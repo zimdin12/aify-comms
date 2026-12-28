@@ -406,12 +406,23 @@ test("the continue form is prefilled from the session, and a missing session ope
   const withFields = (run) => renderAsync(async (els) => {
     els["cont-packet"] = el();
     els["cont-recent"] = el();
+    els["cont-handoff"] = el();
+    els["cont-mode"] = { ...el(), addEventListener: (type, handler) => { els.choose = (value) => handler({ target: { value } }); } };
     await run(els);
   });
-  const { html: compact, els } = await withFields(() => openContinueForm("s1", false));
+  const closed = {};
+  const { html: compact, els } = await withFields(async (fields) => {
+    await openContinueForm("s1", false);
+    for (const mode of ["handoff", "native"]) {
+      fields.choose(mode);
+      closed[mode] = fields["cont-handoff"].disabled;
+    }
+  });
   assert.match(compact, /id="cont-agent-id" type="text" value="coder"/, "compacting keeps the same agent id");
-  assert.match(compact, /<option value="native">/, "compact offers the native mode");
-  assert.match(compact, /<option value="handoff" selected>/, "…with handoff still the default");
+  assert.match(compact, /<select id="cont-mode">\s*<option value="native" selected>/, "compact opens on the mode that keeps the session");
+  assert.match(compact, /<option value="handoff">/, "…and a fresh session is there to be chosen");
+  assert.match(compact, /<fieldset class="agent-edit-env" id="cont-handoff" disabled>/, "nothing of a handoff can be filled in under Native");
+  assert.deepEqual(closed, { handoff: false, native: true }, "choosing Handoff opens its fields, and going back closes them");
   assert.equal(state.inspector.kind, "continue");
   assert.deepEqual(asked, ["/api/v1/agents/coder/compact/handoff-brief?sessionId=s1"],
     "the packet is the service's brief for THIS session, at the service's default count");
@@ -420,6 +431,7 @@ test("the continue form is prefilled from the session, and a missing session ope
 
   const { html: split } = await withFields(() => openContinueForm("s1", true));
   assert.match(split, /id="cont-agent-id" type="text" value=""/, "continuing as a new agent asks for a new id");
+  assert.match(split, /<fieldset class="agent-edit-env" id="cont-handoff">/, "a new agent is always a handoff, so its fields are open");
   assert.doesNotMatch(split, /id="cont-mode"/, "a session without the service capability offers only handoff");
   Object.assign(state.sessions[0], { runtime: 'claude-code', supportsNativeFork: true, sessionHandle: 'recorded-handle' });
   const requested = asked.length;

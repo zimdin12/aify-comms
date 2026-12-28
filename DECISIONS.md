@@ -521,7 +521,7 @@ still refused, with "ask again once it is idle".
   if it asked. A stopped or replaced agent's new session did not ask and can do nothing with it.
 - **Asked again while the host holds the command:** the caller joins that request. Typed as plain input, as before,
   it compacted the agent twice.
-- **The dashboard's Compact form still opens on Handoff.** It names both modes and what each keeps.
+- **The dashboard's Compact form opens on Native too,** with the handoff fields disabled until Handoff is chosen.
 
 ## No source decides where something is from a path typed into it
 

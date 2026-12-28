@@ -108,10 +108,10 @@ export function openContinueForm(sid, splitIdentity) {
   const canFork = splitIdentity && target.supportsNativeFork === true && target.sessionHandle;
   const modes = splitIdentity ? '' : `
       <label class="settings-label">How<select id="cont-mode">
-        <option value="handoff" selected>Handoff: a fresh session, briefed below</option>
-        <option value="native">Native: the runtime's own compact command, in its live console</option>
+        <option value="native" selected>Native: the runtime's own compact command, in its live console</option>
+        <option value="handoff">Handoff: a fresh session, briefed below</option>
       </select></label>
-      <p class="subtle">Native keeps the session; a busy agent gets it when its turn ends. The fields below are for handoff.</p>`;
+      <p class="subtle">Native keeps the session; a busy agent gets it when its turn ends. A handoff starts a fresh one, which knows only its brief.</p>`;
   byId('inspector-content').innerHTML = `
     <div class="agent-drawer continue-form">
       <div class="agent-drawer-head"><strong>${splitIdentity ? 'Continue as new agent' : 'Compact session'}</strong></div>
@@ -120,7 +120,7 @@ export function openContinueForm(sid, splitIdentity) {
         <option value="fork">Native fork</option></select></label>
         <p class="subtle">Native fork uses the source environment, runtime and workspace. Live parents are not yet qualified.</p>
         <label class="settings-label">Native fork brief (optional)<input id="cont-fork-brief" type="text"></label>` : ''}
-      <fieldset class="agent-edit-env">
+      <fieldset class="agent-edit-env" id="cont-handoff"${splitIdentity ? '' : ' disabled'}>
         <legend>Handoff</legend>
         <label class="settings-label">Agent ID<input id="cont-agent-id" type="text" value="${esc(splitIdentity ? '' : agentId)}" placeholder="${esc(agentId)}"></label>
         <label class="settings-label">Role<input id="cont-role" type="text" value="${esc(target.role || 'coder')}"></label>
@@ -138,6 +138,9 @@ export function openContinueForm(sid, splitIdentity) {
   state.inspector = inspectorOpening('continue', { runId: '', sessionId: String(sid) });
   byId('inspector')?.classList.add('open');
   byId('inspector')?.classList.remove('run-inspector-sheet');
+  if (!splitIdentity) {
+    byId('cont-mode')?.addEventListener?.('change', event => { byId('cont-handoff').disabled = event.target.value !== 'handoff'; });
+  }
   if (canFork) {
     byId('cont-mode')?.addEventListener?.('change', event => {
       for (const id of ['cont-env', 'cont-runtime', 'cont-workspace', 'cont-recent', 'cont-packet']) byId(id).disabled = event.target.value === 'fork';
