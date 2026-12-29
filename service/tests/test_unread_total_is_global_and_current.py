@@ -83,6 +83,21 @@ class UnreadTotalIsGlobalAndCurrentTests(FastApiTestCase):
             "the global unread count collapsed to this one message's total"
         ))
 
+    def test_an_exact_id_ignores_list_filters_but_not_the_recipient(self):
+        self._send(1)
+        mid = self._inbox("peek=true")["messages"][0]["id"]
+        filters = "fromAgent=other&fromRole=reviewer&type=request"
+        self.assertEqual(self._inbox(filters)["total"], 0)
+        query = f"messageId={mid}&{filters}"
+        peeked = self._inbox(f"{query}&filter=read&peek=true")
+        self.assertEqual((peeked["total"], peeked["unreadTotal"]), (1, 1))
+        self.assertEqual(peeked["messages"][0]["body"], "b")
+        other = self.client.get(f"/api/v1/messages/inbox/other?{query}")
+        self.assertEqual(other.status_code, 200, other.text)
+        self.assertEqual(other.json()["messages"], [])
+        self.assertEqual(self._inbox(query)["unreadTotal"], 0)
+        self.assertTrue(self._inbox(query)["messages"][0]["read"])
+
     def test_a_FILTERED_view_reports_the_global_count_too(self):
         """A `fromAgent` view has a subset total for the same reason, and the same wrong answer."""
         self._send(3, sender="sender")

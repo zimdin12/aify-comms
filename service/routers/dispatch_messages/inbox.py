@@ -116,15 +116,15 @@ async def get_inbox(
                           WHERE m.to_agent = ?"""
                 params = [agent_id, agent_id]
 
-        if fromAgent:
-            source += " AND m.from_agent = ?"
-            params.append(fromAgent)
-        if fromRole:
-            source += " AND m.from_agent IN (SELECT id FROM agents WHERE role = ?)"
-            params.append(fromRole)
-        if type:
-            source += " AND m.type = ?"
-            params.append(type)
+            if fromAgent:
+                source += " AND m.from_agent = ?"
+                params.append(fromAgent)
+            if fromRole:
+                source += " AND m.from_agent IN (SELECT id FROM agents WHERE role = ?)"
+                params.append(fromRole)
+            if type:
+                source += " AND m.type = ?"
+                params.append(type)
         if queuedChannel == "2":
             queued_sql, queued_params = queued_for_channel_select(agent_id, UNREAD_IDS, [agent_id, agent_id])
             source += f" AND m.id NOT IN (SELECT message_id FROM ({queued_sql}))"

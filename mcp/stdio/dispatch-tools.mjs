@@ -97,6 +97,13 @@ export function registerDispatchTools(server, z) {
 
       const r = await httpCall("GET", `/dispatch/runs/${encodeURIComponent(runId)}`);
       const run = r.run;
+      const handed = run.status === "completed" && run.runtime === "claude-code" && !run.requireReply &&
+        (run.events || []).some((event) => event.type === "delivered" &&
+          ["Delivered to Claude channel bridge", "Delivered and completed by channel bridge"].includes(event.body));
+      const status = handed ? "handed to the session; delivery alone does not confirm action" : run.status;
+      const reply = handed
+        ? (run.resultMessageId ? `linked reply (${run.resultMessageId})` : "no linked reply (none required)")
+        : replyExpectationSummary(run);
       // A run's summary, error and event bodies are written by the TARGET's runtime: another agent's text.
       // Summary and error are fenced as an inbox body is; an event body is folded onto one clipped line so
       // it keeps the list intact (the service's copy did this first, reviewer report 2026-08-18).
@@ -109,13 +116,13 @@ export function registerDispatchTools(server, z) {
           type: "text",
           text:
             `${run.id} -> ${run.targetAgentId}\n` +
-            `Status: ${run.status}\n` +
-            `Reply: ${replyExpectationSummary(run)}\n` +
+            `Status: ${status}\n` +
+            `Reply: ${reply}\n` +
             `Runtime: ${run.runtime || "unknown"}\n` +
             `Subject: ${quoteUntrustedSubject(run.subject, 240)}\n` +
             `Requested: ${run.requestedAt}\n` +
             (run.startedAt ? `Started: ${run.startedAt}\n` : "") +
-            (run.finishedAt ? `Finished: ${run.finishedAt}\n` : "") +
+            (run.finishedAt ? `${handed ? "Handed over" : "Finished"}: ${run.finishedAt}\n` : "") +
             (run.blockedByActiveRun?.runId ? `Blocked by active run: ${run.blockedByActiveRun.runId}${run.blockedByActiveRun.subject ? ` (${quoteUntrustedSubject(run.blockedByActiveRun.subject, 120)})` : ""}\n` : "") +
             // Why a queued run's start waits, sent by the service only while it does. It names a host's machine id,
             // which that host reported, so it is folded onto one clipped line.

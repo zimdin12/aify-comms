@@ -73,16 +73,26 @@ async def comms_run_status(runId: str = Field(description="Dispatch run ID")):
     controls = [f"- {c.get('requestedAt')} [{c.get('action')}/{c.get('status')}] {c.get('from') or 'unknown'}"
                 + (f" -> {c['response']}" if c.get("response") else "") for c in (run.get("controls") or [])[-10:]]
     blocked = run.get("blockedByActiveRun") or {}
+    handed = (run.get("status") == "completed" and run.get("runtime") == "claude-code"
+              and not run.get("requireReply") and any(
+                  e.get("type") == "delivered" and e.get("body") in (
+                      "Delivered to Claude channel bridge", "Delivered and completed by channel bridge")
+                  for e in run.get("events") or []))
+    status = "handed to the session; delivery alone does not confirm action" if handed else run.get("status")
+    reply = _reply_summary(run)
+    if handed:
+        reply = f"linked reply ({run['resultMessageId']})" if run.get("resultMessageId") else "no linked reply (none required)"
     lines = [
         f"{run.get('id')} -> {run.get('targetAgentId')}",
-        f"Status: {run.get('status')}",
-        f"Reply: {_reply_summary(run)}",
+        f"Status: {status}",
+        f"Reply: {reply}",
         f"Runtime: {run.get('runtime') or 'unknown'}",
         f"Subject: {_quote_untrusted_subject(run.get('subject'), 240)}",
         f"Requested: {run.get('requestedAt')}",
     ]
     lines += [f"Started: {run['startedAt']}"] if run.get("startedAt") else []
-    lines += [f"Finished: {run['finishedAt']}"] if run.get("finishedAt") else []
+    if run.get("finishedAt"):
+        lines.append(f"{'Handed over' if handed else 'Finished'}: {run['finishedAt']}")
     if blocked.get("runId"):
         subject = f" ({_quote_untrusted_subject(blocked['subject'], 120)})" if blocked.get("subject") else ""
         lines.append(f"Blocked by active run: {blocked['runId']}{subject}")

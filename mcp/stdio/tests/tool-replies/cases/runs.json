@@ -231,6 +231,129 @@
     "isError": false
   },
   {
+    "name": "channel handoff is not completed work",
+    "tool": "comms_run_status",
+    "args": {
+      "runId": "run_5"
+    },
+    "routes": {
+      "GET /dispatch/runs/run_5": {
+        "body": {
+          "run": {
+            "id": "run_5",
+            "targetAgentId": "agent-b",
+            "status": "completed",
+            "runtime": "claude-code",
+            "executionMode": "channel",
+            "requireReply": false,
+            "resultMessageId": "",
+            "subject": "s",
+            "requestedAt": "t0",
+            "finishedAt": "t1",
+            "events": [
+              {
+                "createdAt": "t1",
+                "type": "delivered",
+                "body": "Delivered to Claude channel bridge"
+              }
+            ]
+          }
+        }
+      }
+    },
+    "requests": [
+      {
+        "method": "GET",
+        "path": "/dispatch/runs/run_5",
+        "body": null
+      }
+    ],
+    "text": "run_5 -> agent-b\nStatus: handed to the session; delivery alone does not confirm action\nReply: no linked reply (none required)\nRuntime: claude-code\nSubject: \"s\"\nRequested: t0\nHanded over: t1\n\nRecent events:\n- t1 [delivered] Delivered to Claude channel bridge",
+    "isError": false
+  },
+  {
+    "name": "a resident handoff with an optional linked reply",
+    "tool": "comms_run_status",
+    "args": {
+      "runId": "run_5"
+    },
+    "routes": {
+      "GET /dispatch/runs/run_5": {
+        "body": {
+          "run": {
+            "id": "run_5",
+            "targetAgentId": "agent-b",
+            "status": "completed",
+            "runtime": "claude-code",
+            "executionMode": "resident",
+            "requireReply": false,
+            "resultMessageId": "m8",
+            "subject": "s",
+            "requestedAt": "t0",
+            "finishedAt": "t1",
+            "events": [
+              {
+                "createdAt": "t1",
+                "type": "delivered",
+                "body": "Delivered and completed by channel bridge"
+              }
+            ]
+          }
+        }
+      }
+    },
+    "requests": [
+      {
+        "method": "GET",
+        "path": "/dispatch/runs/run_5",
+        "body": null
+      }
+    ],
+    "text": "run_5 -> agent-b\nStatus: handed to the session; delivery alone does not confirm action\nReply: linked reply (m8)\nRuntime: claude-code\nSubject: \"s\"\nRequested: t0\nHanded over: t1\n\nRecent events:\n- t1 [delivered] Delivered and completed by channel bridge",
+    "isError": false
+  },
+  {
+    "name": "channel completion without a bridge receipt",
+    "tool": "comms_run_status",
+    "args": {
+      "runId": "run_5"
+    },
+    "routes": {
+      "GET /dispatch/runs/run_5": {
+        "body": {
+          "run": {
+            "id": "run_5",
+            "targetAgentId": "agent-b",
+            "status": "completed",
+            "runtime": "claude-code",
+            "executionMode": "channel",
+            "requireReply": false,
+            "resultMessageId": "",
+            "subject": "s",
+            "requestedAt": "t0",
+            "finishedAt": "t1",
+            "events": [
+              {
+                "createdAt": "t1",
+                "type": "delivered",
+                "body": "Other delivery"
+              }
+            ]
+          }
+        }
+      }
+    },
+    "requests": [
+      {
+        "method": "GET",
+        "path": "/dispatch/runs/run_5",
+        "body": null
+      }
+    ],
+    "text": "run_5 -> agent-b\nStatus: completed\nReply: reply not required\nRuntime: claude-code\nSubject: \"s\"\nRequested: t0\nFinished: t1\n\nRecent events:\n- t1 [delivered] Other delivery",
+    "isError": false
+  },
+  {
     "name": "an unknown run",
     "tool": "comms_run_status",
     "args": {
