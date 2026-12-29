@@ -1,7 +1,7 @@
 """One message from the service itself to one agent, sent the way any message is.
 
-It takes the ordinary dispatch path, so every harness receives it as it receives any message: it steers a busy
-agent, starts one that may be started, and is stored unwoken for one that may not. `db` is passed in and the caller
+Unless the notice can wait for the next turn, it takes the ordinary dispatch path: it steers a busy agent,
+starts one that may be started, and is stored unwoken for one that may not. `db` is passed in and the caller
 owns the commit.
 """
 from __future__ import annotations
@@ -16,18 +16,18 @@ from service.api_core.message_view import SERVICE_SENDER
 from service.api_core.send_preflight import _preflight_live_send_recipients
 
 
-async def send_service_notice(db, agent_id: str, subject: str, body: str) -> str:
-    """Store and dispatch one `info` message to `agent_id`; the message id."""
-    launchable, not_started = await _preflight_live_send_recipients(
+async def send_service_notice(db, agent_id: str, subject: str, body: str, *, next_turn=False) -> str:
+    """Store one notice, dispatched unless it can wait for the next turn."""
+    launchable, not_started = ([], []) if next_turn else await _preflight_live_send_recipients(
         db, [agent_id], allow_steer=True, allow_queue_busy=True,
     )
     ts = int(time.time() * 1000)
     message_id = f"{ts}-{uuid.uuid4().hex[:8]}"
     await db.execute(
         "INSERT INTO messages (id, from_agent, to_agent, source, type, subject, body, priority,"
-        " dispatch_requested, in_reply_to, timestamp) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+        " dispatch_requested, in_reply_to, timestamp, next_turn) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
         (message_id, SERVICE_SENDER, agent_id, "direct", "info", subject, body,
-         "normal", 1 if launchable else 0, None, ts),
+         "normal", 1 if launchable else 0, None, ts, "pending" if next_turn else ""),
     )
     if launchable:
         runs = await _create_dispatch_runs(

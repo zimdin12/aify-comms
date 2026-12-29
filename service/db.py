@@ -110,6 +110,7 @@ DISPATCH_RUN_MIGRATIONS = {
 }
 
 MESSAGE_MIGRATIONS = {
+    "next_turn": "ALTER TABLE messages ADD COLUMN next_turn TEXT NOT NULL DEFAULT ''",
     "dispatch_requested": "ALTER TABLE messages ADD COLUMN dispatch_requested INTEGER DEFAULT 0",
     "client_nonce": "ALTER TABLE messages ADD COLUMN client_nonce TEXT DEFAULT ''",
     "origin": "ALTER TABLE messages ADD COLUMN origin TEXT DEFAULT ''",
@@ -296,6 +297,8 @@ async def _migrate_messages_table(db: aiosqlite.Connection):
     for column, statement in MESSAGE_MIGRATIONS.items():
         if column not in existing:
             await db.execute(statement)
+    await db.execute("CREATE INDEX IF NOT EXISTS idx_turn_notes ON messages(to_agent, timestamp, id) "
+                     "WHERE next_turn='pending'")
     # Atomic idempotency backstop (#240): a PARTIAL UNIQUE index on
     # (from_agent, client_nonce, to_agent) is the DB-level guarantee that a retried
     # send with the same nonce cannot double-insert — the upfront SELECT is only a

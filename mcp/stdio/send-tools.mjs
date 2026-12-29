@@ -36,7 +36,7 @@ import { quoteUntrustedSubject } from "./quote-subject.mjs";
 // "set requireReply=true", and on false reading as left out: a model fills an unused boolean with false.
 export const COMMS_SEND_TOOL_DESCRIPTION =
   "Send to one agent (`to`) or a fleet role (`toRole`), never both. `dashboard` stores it for the operator without waking anyone: send there what they asked for, and problems that need a human. " +
-  "A new message to an offline, stopped or misconfigured target, or one with no live wake path, is saved unwoken; the answer says which. A reply is always stored. An `available` managed agent is cold-started by the send, and a `blocked` one gets it too. A busy target is steered into its active run when it can steer, and gets it next turn when it cannot. " +
+  "Normally a send starts an `available` agent, reaches a `blocked` one, and steers a busy one or queues if it cannot steer. Offline, stopped, misconfigured or unreachable: saved without waking. " +
   "REPLY WITH A TOOL CALL: use type=\"response\" and the original inReplyTo. This closes the run; terminal text does not. Requests, reviews, errors and dashboard asks owe a reply. Leave a response, approval, info or acknowledgement with no new question or work unanswered. Answer input typed into your terminal there. " +
   "Omit requireReply to keep the type default: request, review and error owe a reply, the rest do not. Set requireReply=true to track a reply on the rest; requireReply=false is the same as leaving it out, so a request, review or error still owes one. requireReply never affects waking.";
 
@@ -56,10 +56,11 @@ export function registerSendTools(server, z) {
       body: z.string().describe("Message content"),
       priority: z.enum(["normal", "high", "urgent"]).optional().describe("Message priority (default: normal)"),
       inReplyTo: z.string().optional().describe("Message ID this replies to"),
-      queueIfBusy: z.boolean().optional().describe("true: deliver next turn, behind its current work, even if it could steer."),
+      nextTurn: z.boolean().optional().describe("For a note that needs nothing from the reader: direct info or response only, no wake or owed reply."),
+      queueIfBusy: z.boolean().optional().describe("Queue behind current work instead of steering."),
       requireReply: z.boolean().optional().describe("Leave unset; see the description."),
     },
-    async ({ from, to, toRole, type, subject, body, priority, inReplyTo, queueIfBusy, requireReply }) => {
+    async ({ from, to, toRole, type, subject, body, priority, inReplyTo, queueIfBusy, requireReply, nextTurn }) => {
       // Blank is absent; preserve meaningful selector spelling, as the API does.
       to = to?.trim() ? to : undefined;
       toRole = toRole?.trim() ? toRole : undefined;
@@ -69,8 +70,8 @@ export function registerSendTools(server, z) {
       if (!to && !toRole) {
         return { content: [{ type: "text", text: "Error: need 'to' or 'toRole'" }], isError: true };
       }
-      const shouldTrigger = true;
-      const forceQueue = queueIfBusy === true;
+      const shouldTrigger = !nextTurn;
+      const forceQueue = queueIfBusy === true && shouldTrigger;
       // Only true asks for a reply: a model fills an optional boolean it has no use for with false.
       requireReply = requireReply === true ? true : undefined;
 
@@ -81,12 +82,17 @@ export function registerSendTools(server, z) {
       // send is a new tool call with a fresh nonce.
       const clientNonce = randomUUID();
       const r = await httpCall("POST", "/messages/send", {
-        from_agent: from, to, toRole, type, subject, body, priority: priority || "normal", inReplyTo, trigger: shouldTrigger, steer: !forceQueue, queueIfBusy: forceQueue, requireReply, clientNonce,
+        from_agent: from, to, toRole, type, subject, body, priority: priority || "normal", inReplyTo,
+        nextTurn: nextTurn || undefined, trigger: shouldTrigger, steer: shouldTrigger && !forceQueue,
+        queueIfBusy: forceQueue, requireReply, clientNonce,
       });
       if (!r.ok) return formatSendRefusal(r);
+      if (nextTurn) return r.nextTurnReceipt
+        ? { content: [{ type: "text", text: r.nextTurnReceipt }] }
+        : { content: [{ type: "text", text: "No nextTurn receipt. Check the inbox before resending." }], isError: true };
 
       const dashboardOnly = (r.recipients || []).length > 0 && (r.recipients || []).every((rid) => rid === "dashboard");
-      if (shouldTrigger && (r.replayed || (r.recipients?.length > 0 && !dashboardOnly))) {
+      if (r.replayed || (r.recipients?.length > 0 && !dashboardOnly)) {
         return formatTriggeredSendResult(r, { from, to, type, requireReply });
       }
 

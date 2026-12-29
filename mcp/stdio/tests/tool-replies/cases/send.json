@@ -519,5 +519,154 @@
     ],
     "text": "HTTP 422: {\"detail\":[{\"msg\":\"field required\"}]}",
     "isError": true
+  },
+  {
+    "name": "a note without a wake",
+    "tool": "comms_send",
+    "callerArgs": [
+      "from"
+    ],
+    "args": {
+      "from": "agent-a",
+      "to": "agent-b",
+      "type": "info",
+      "subject": "update",
+      "body": "note",
+      "queueIfBusy": true,
+      "nextTurn": true
+    },
+    "routes": {
+      "POST /messages/send": {
+        "body": {
+          "ok": true,
+          "stored": true,
+          "messageId": "m1",
+          "recipients": [
+            "agent-b"
+          ],
+          "dispatchRuns": [],
+          "nextTurnReceipt": "Stored m1 for agent-b. No turn started. The next turn-start hook can show it if unread."
+        }
+      }
+    },
+    "requests": [
+      {
+        "method": "POST",
+        "path": "/messages/send",
+        "body": {
+          "to": "agent-b",
+          "type": "info",
+          "subject": "update",
+          "body": "note",
+          "queueIfBusy": false,
+          "nextTurn": true,
+          "from_agent": "agent-a",
+          "priority": "normal",
+          "trigger": false,
+          "steer": false,
+          "clientNonce": "<nonce>"
+        }
+      }
+    ],
+    "text": "Stored m1 for agent-b. No turn started. The next turn-start hook can show it if unread.",
+    "isError": false
+  },
+  {
+    "name": "a note for a runtime without a hook",
+    "tool": "comms_send",
+    "callerArgs": [
+      "from"
+    ],
+    "args": {
+      "from": "agent-a",
+      "to": "agent-b",
+      "type": "info",
+      "subject": "update",
+      "body": "note",
+      "queueIfBusy": true,
+      "nextTurn": true
+    },
+    "routes": {
+      "POST /messages/send": {
+        "body": {
+          "ok": true,
+          "stored": true,
+          "messageId": "m1",
+          "recipients": [
+            "agent-b"
+          ],
+          "dispatchRuns": [],
+          "nextTurnReceipt": "Stored m1 for agent-b. No turn started. Inbox only: this runtime has no turn-start hook."
+        }
+      }
+    },
+    "requests": [
+      {
+        "method": "POST",
+        "path": "/messages/send",
+        "body": {
+          "to": "agent-b",
+          "type": "info",
+          "subject": "update",
+          "body": "note",
+          "queueIfBusy": false,
+          "nextTurn": true,
+          "from_agent": "agent-a",
+          "priority": "normal",
+          "trigger": false,
+          "steer": false,
+          "clientNonce": "<nonce>"
+        }
+      }
+    ],
+    "text": "Stored m1 for agent-b. No turn started. Inbox only: this runtime has no turn-start hook.",
+    "isError": false
+  },
+  {
+    "name": "an owed answer cannot be quiet",
+    "tool": "comms_send",
+    "callerArgs": [
+      "from"
+    ],
+    "args": {
+      "from": "agent-a",
+      "to": "agent-b",
+      "type": "response",
+      "subject": "update",
+      "body": "note",
+      "queueIfBusy": true,
+      "nextTurn": true,
+      "inReplyTo": "m0"
+    },
+    "routes": {
+      "POST /messages/send": {
+        "body": {
+          "ok": false,
+          "error": "A reply is still owed. Send without nextTurn so the waiting sender can wake up."
+        }
+      }
+    },
+    "requests": [
+      {
+        "method": "POST",
+        "path": "/messages/send",
+        "body": {
+          "to": "agent-b",
+          "type": "response",
+          "subject": "update",
+          "body": "note",
+          "queueIfBusy": false,
+          "nextTurn": true,
+          "inReplyTo": "m0",
+          "from_agent": "agent-a",
+          "priority": "normal",
+          "trigger": false,
+          "steer": false,
+          "clientNonce": "<nonce>"
+        }
+      }
+    ],
+    "text": "A reply is still owed. Send without nextTurn so the waiting sender can wake up.",
+    "isError": true
   }
 ]

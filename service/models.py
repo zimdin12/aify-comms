@@ -269,6 +269,7 @@ class MessageSend(BaseModel):
     priority: str = "normal"
     inReplyTo: Optional[str] = None
     trigger: bool = False
+    nextTurn: bool = False
     steer: Optional[bool] = None
     queueIfBusy: bool = False
     requireReply: Optional[bool] = None

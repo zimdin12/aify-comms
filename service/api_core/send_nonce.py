@@ -55,6 +55,8 @@ def send_fingerprint(req) -> str:
         "requireReply": req.requireReply,
         "origin": str(req.origin or ""),
     }
+    if req.nextTurn:
+        canonical['nextTurn'] = True
     return hashlib.sha256(json.dumps(canonical, sort_keys=True).encode("utf-8")).hexdigest()
 
 
@@ -73,6 +75,8 @@ async def prior_send_for_nonce(db, req, nonce: str, *, fingerprint: str, in_repl
         if stored != fingerprint:
             raise _conflict(nonce, "another payload, recipient or delivery option")
         return _logical_send_id(first, rows)
+    if req.nextTurn:
+        raise _conflict(nonce, "an older send without nextTurn")
     for field, wanted in (("type", req.type), ("subject", req.subject), ("body", req.body),
                           ("priority", req.priority or "normal"), ("in_reply_to", in_reply_to)):
         if str(first[field] or "") != str(wanted or ""):

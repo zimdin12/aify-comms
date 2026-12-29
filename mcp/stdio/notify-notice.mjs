@@ -43,7 +43,7 @@ export function channelSessionOptsIn(env) {
 
 export function inboxUrl(serverUrl, agentId, offset = 0, { queuedChannel = false } = {}) {
   return `${serverUrl}/api/v1/messages/inbox/${encodeURIComponent(agentId)}?filter=unread&limit=${INBOX_WINDOW}` +
-    `&offset=${offset}&peek=1${queuedChannel ? "&queuedChannel=2" : ""}`;
+    `&offset=${offset}&peek=1&notification=1${queuedChannel ? "&queuedChannel=2" : ""}`;
 }
 
 /**

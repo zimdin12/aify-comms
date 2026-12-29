@@ -75,10 +75,11 @@ class OwedReplyBrief(FastApiTestCase):
         self.assertIn('[unfinished] (missing reply)', text)
         self.assertIn('[mention] (channel)', text)
 
-    def test_turns_old_runners_and_ambiguous_identity_do_not_read_any_contracts(self):
+    def test_ordinary_turns_omit_contracts_and_ambiguous_requests_do_not_read(self):
         self.add('owed')
+        self.assertEqual(self.brief('turn'), '', 'ordinary turns do not repeat owed replies')
         with patch('service.routers.contracts.get_db', side_effect=AssertionError('unexpected database read')):
-            for moment in ('turn', None, 'other'):
+            for moment in (None, 'other'):
                 self.assertEqual(self.brief(moment), '')
             for header in ('', 'another'):
                 self.assertEqual(self.brief('compact', header=header), '')

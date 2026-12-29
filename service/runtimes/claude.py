@@ -12,6 +12,7 @@ from .base import RuntimeAdapter
 
 class ClaudeAdapter(RuntimeAdapter):
     name = "claude-code"
+    supports_turn_start = True
     session_env_vars = ["CLAUDE_SESSION_ID"]
     supports_steering = True
     supports_interrupt = True

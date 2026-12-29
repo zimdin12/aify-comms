@@ -107,6 +107,12 @@ class AReturningAgentIsToldWhatItMissed(FastApiTestCase):
         self.assertIn(f"2 unread direct message(s), from {TEAMMATE} (2)", body,
                       "the briefing must count unread messages only, by sender")
         self.assertIn(f"{CHANNEL} (1)", body)
+        self.assertEqual(self._run(("SELECT id FROM dispatch_runs WHERE target_agent=?", (AGENT,))), [])
+        def turn():
+            return self.client.post('/api/v1/contracts/turn-start', headers={'x-aify-agent': AGENT},
+                                    json={'agentId': AGENT, 'moment': 'turn'}).json()['text']
+        self.assertIn(subject, turn())
+        self.assertEqual(turn(), '')
 
     def test_a_second_registration_moments_later_is_not_briefed_again(self) -> None:
         self._away_for(10)

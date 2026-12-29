@@ -310,6 +310,7 @@ test("the pure pieces: seen ids are bounded, others' shape is unchanged, the ove
     systemMessage: "aify-comms: 1 new message(s) added to the agent's context.",
     hookSpecificOutput: { hookEventName: "PostToolUse", additionalContext: "n" },
   });
+  assert.match(inboxUrl("http://x", "a/b"), /[?&]notification=1(&|$)/);
   assert.match(inboxUrl("http://x", "a/b"), /\/inbox\/a%2Fb\?.*peek=1/);
   const text = noticeText({ messages: [{ id: "m", from: "p", body: "b" }], total: 4, agentId: "me" });
   assert.match(text, /and 3 more/);

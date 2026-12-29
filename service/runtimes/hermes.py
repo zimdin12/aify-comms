@@ -9,6 +9,7 @@ from .base import RuntimeAdapter
 
 class HermesAdapter(RuntimeAdapter):
     name = "hermes"
+    supports_turn_start = True
     session_env_vars = ["HERMES_SESSION_ID", "HERMES_SESSION"]
     supports_steering = True
     supports_interrupt = True

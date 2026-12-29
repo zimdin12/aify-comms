@@ -22,7 +22,7 @@ from service.api_core.refusal_counts import Path, count_unwoken, refusals
 from service.api_core.send_refusal import _refuse_send_to_unstartable_recipients
 from service.api_core.dispatch_hint import unresolved_new_destinations
 from service.api_core.wake_notice import REPLAY_NOTICE, held_notice, wake_failed_notice
-from service.api_core import switched_view
+from service.api_core import switched_view, turn_notes
 from service.api_core.routing import domain_router
 from service.api_core.runtime import _normalize_runtime
 from service.api_core.ws import _get_ws
@@ -70,6 +70,8 @@ async def send_message(req: MessageSend, request: Request):
         raise HTTPException(400, targets.error)
     req.to, req.toRole = targets.to, targets.to_role
     _reject_sender_truncated_body(req.body)
+    if req.nextTurn:
+        req.trigger = req.steer = req.queueIfBusy = False
     # WHICH OTHER MACHINE, when the request carried an external key: set by the key middleware, so it
     # is a fact about the request and not something the sender wrote (service/api_core/external_keys.py).
     external_machine = str(getattr(request.state, "external_machine", "") or "")
@@ -100,6 +102,8 @@ async def send_message(req: MessageSend, request: Request):
                 db, req, client_nonce, fingerprint=fingerprint, in_reply_to=resolved_in_reply_to,
             )
             if prior_id is not None:
+                if req.nextTurn:
+                    return await turn_notes.answer(db, prior_id, req.to, replayed=True)
                 return {
                     "ok": True,
                     "messageId": prior_id,
@@ -113,6 +117,8 @@ async def send_message(req: MessageSend, request: Request):
                     "notStarted": [],
                     "warnings": [],
                 }
+        if req.nextTurn and (why := await turn_notes.refusal(db, req, resolved_in_reply_to)):
+            return {"ok": False, "error": why}
         msg_id = f"{int(time.time() * 1000)}-{uuid.uuid4().hex[:8]}"
         ts = int(time.time() * 1000)
         warnings = []
@@ -186,10 +192,10 @@ async def send_message(req: MessageSend, request: Request):
             # reservation, a concurrent send under the same nonce to OTHER recipients inserted too.
             reserves = 1 if client_nonce and index == 0 else 0
             cursor = await db.execute(
-                "INSERT OR IGNORE INTO messages (id, from_agent, to_agent, source, type, subject, body, priority, dispatch_requested, in_reply_to, client_nonce, send_fingerprint, nonce_primary, origin, external_machine, timestamp) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                "INSERT OR IGNORE INTO messages (id, from_agent, to_agent, source, type, subject, body, priority, dispatch_requested, in_reply_to, client_nonce, send_fingerprint, nonce_primary, origin, external_machine, timestamp, next_turn) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (recipient_message_id,
                  req.from_agent, r, "direct", req.type, req.subject, req.body, req.priority, dispatch_requested, resolved_in_reply_to, client_nonce, fingerprint, reserves,
-                 req.origin, external_machine, ts)
+                 req.origin, external_machine, ts, "pending" if req.nextTurn else "")
             )
             inserted_rows += cursor.rowcount or 0
             if reserves and not cursor.rowcount:
@@ -210,6 +216,8 @@ async def send_message(req: MessageSend, request: Request):
             if not prior_id:
                 raise HTTPException(503, "A concurrent send under this nonce won and could not be identified yet; "
                                          "whether this message is stored is unknown. Retry with the same nonce.")
+            if req.nextTurn:
+                return await turn_notes.answer(db, prior_id, req.to, replayed=True)
             return {
                 "ok": True,
                 "messageId": prior_id,
@@ -225,9 +233,16 @@ async def send_message(req: MessageSend, request: Request):
                 "warnings": [],
             }
 
-        await _thread_reply_onto_dispatch_runs(
-            db, req, recipients, msg_id, ts, resolved_in_reply_to, linked_result_message_id,
-        )
+        # A note without an explicit parent must never guess which open request it answers.
+        if not req.nextTurn or resolved_in_reply_to:
+            await _thread_reply_onto_dispatch_runs(
+                db, req, recipients, msg_id, ts, resolved_in_reply_to, linked_result_message_id,
+            )
+
+        if req.nextTurn:
+            answer = await turn_notes.answer(db, msg_id, req.to)
+            await db.commit()
+            return answer
 
         dispatch_runs = []
         held = []

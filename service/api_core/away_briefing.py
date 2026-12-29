@@ -9,9 +9,8 @@ HOW. On registration, when the agent was last PRESENT (`agents.last_present_at`,
 agent itself does; `last_seen` on rows that predate it) is compared with now. Past the
 `away_briefing_hours` setting (0 turns it off), the service gathers what arrived for the agent while
 it was away -- unread direct messages by sender, and new messages in the channels it belongs to --
-and sends it one `info` message from `aify-comms`. It is sent through the ordinary dispatch path, so
-every harness receives it the way it receives any message, and the bridge batches it with whatever
-work is already queued, so it arrives alongside the first task rather than as a turn of its own.
+and sends it one `info` message from `aify-comms`. The next turn-start hook can show it without
+starting another turn. A runtime without that hook still has the briefing in its inbox.
 
 NOTHING NEW, NOTHING SENT. An agent that was away but missed nothing is not woken to be told so.
 An agent registering for the first time has no previous presence and is not briefed; a second
@@ -150,7 +149,7 @@ async def brief_returning_agent(agent_id: str, previous_last_seen: str) -> Optio
             briefing = await gather(db, agent_id, previous_last_seen, away)
             if not briefing.has_news:
                 return None
-            message_id = await send_service_notice(db, briefing.agent_id, briefing.subject, briefing.body())
+            message_id = await send_service_notice(db, briefing.agent_id, briefing.subject, briefing.body(), next_turn=True)
             await db.commit()
             return message_id
         finally:

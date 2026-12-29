@@ -18,6 +18,7 @@ from typing import Any, Optional
 from fastapi import Query, Request
 
 from service.api_core.routing import domain_router
+from service.api_core.turn_notes import take_notes
 from service.api_core.dispatch_state import _DISPATCH_TERMINAL_STATUSES
 from service.api_core.reply_contract import _contract_list_query, owed_reply_brief, reply_reminder_minutes
 from service.api_core.serialization import _row_require_reply
@@ -86,7 +87,7 @@ def _contract_row_to_dict(row, *, settings: dict[str, Any], now_s: Optional[floa
 async def owed_replies_at_turn_start(request: Request, body: dict[str, Any]):
     """The registry runner sends this header and agentId together. API key auth stays in middleware."""
     agent = request.headers.get("x-aify-agent", "").strip()
-    if not agent or agent != body.get("agentId") or body.get("moment") not in ("start", "compact"):
+    if not agent or agent != body.get("agentId") or body.get("moment") not in ("start", "compact", "turn"):
         return {"text": ""}
 
     # A completed turn without its required answer is still owed (missing_reply). A failed
@@ -95,6 +96,8 @@ async def owed_replies_at_turn_start(request: Request, body: dict[str, Any]):
     excluded = sorted(_DISPATCH_TERMINAL_STATUSES - {'completed'})
     db = await get_db()
     try:
+        if body["moment"] == "turn":
+            return {"text": await take_notes(db, agent)}
         rows = await (await db.execute(f"""
             SELECT r.message_id, m.from_agent, m.subject, MIN(r.requested_at) AS requested_at,
                    m.source AS message_source, MIN(r.status = 'completed') AS missing_reply,
@@ -105,7 +108,8 @@ async def owed_replies_at_turn_start(request: Request, body: dict[str, Any]):
               AND r.status NOT IN ({','.join('?' for _ in excluded)})
             GROUP BY r.message_id ORDER BY missing_reply, requested_at, r.message_id LIMIT 5
         """, (agent, *excluded))).fetchall()
-        return {"text": owed_reply_brief(rows)}
+        notes = await take_notes(db, agent)
+        return {"text": "\n\n".join(filter(None, (owed_reply_brief(rows), notes)))}
     finally:
         await db.close()
 

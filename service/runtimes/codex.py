@@ -7,6 +7,7 @@ from .base import RuntimeAdapter
 
 class CodexAdapter(RuntimeAdapter):
     name = "codex"
+    supports_turn_start = True
     session_env_vars = ["CODEX_THREAD_ID"]
     supports_steering = True
     supports_interrupt = True

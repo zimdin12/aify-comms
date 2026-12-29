@@ -56,6 +56,7 @@ CREATE TABLE IF NOT EXISTS messages (
     body TEXT DEFAULT '',
     priority TEXT DEFAULT 'normal',
     dispatch_requested INTEGER DEFAULT 0,
+    next_turn TEXT NOT NULL DEFAULT '',
     in_reply_to TEXT,
     client_nonce TEXT DEFAULT '',
     -- The identity of the send a clientNonce names, empty without one. See service/api_core/send_nonce.py.

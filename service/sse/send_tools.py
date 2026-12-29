@@ -36,7 +36,7 @@ Priority = Literal["normal", "high", "urgent"]
 
 COMMS_SEND_DESCRIPTION = (
     "Send to one agent (`to`) or a fleet role (`toRole`), never both. `dashboard` stores it for the operator without waking anyone: send there what they asked for, and problems that need a human. "
-    "A new message to an offline, stopped or misconfigured target, or one with no live wake path, is saved unwoken; the answer says which. A reply is always stored. An `available` managed agent is cold-started by the send, and a `blocked` one gets it too. A busy target is steered into its active run when it can steer, and gets it next turn when it cannot. "
+    "Normally a send starts an `available` agent, reaches a `blocked` one, and steers a busy one or queues if it cannot steer. Offline, stopped, misconfigured or unreachable: saved without waking. "
     'REPLY WITH A TOOL CALL: use type="response" and the original inReplyTo. This closes the run; terminal text does not. Requests, reviews, errors and dashboard asks owe a reply. Leave a response, approval, info or acknowledgement with no new question or work unanswered. Answer input typed into your terminal there. '
     "Omit requireReply to keep the type default: request, review and error owe a reply, the rest do not. Set requireReply=true to track a reply on the rest; requireReply=false is the same as leaving it out, so a request, review or error still owes one. requireReply never affects waking."
 )
@@ -86,7 +86,8 @@ async def comms_send(
     toRole: str | None = Field(default=None, description="Every agent with this role; wakes only running ones"),
     priority: Priority | None = Field(default=None, description="Message priority (default: normal)"),
     inReplyTo: str | None = Field(default=None, description="Message ID this replies to"),
-    queueIfBusy: bool | None = Field(default=None, description="true: deliver next turn, behind its current work, even if it could steer."),
+    nextTurn: bool | None = Field(default=None, description="For a note that needs nothing from the reader: direct info or response only, no wake or owed reply."),
+    queueIfBusy: bool | None = Field(default=None, description="Queue behind current work instead of steering."),
     requireReply: bool | None = Field(default=None, description="Leave unset; see the description."),
 ):
     targets = select_message_targets(to, toRole)
@@ -94,16 +95,18 @@ async def comms_send(
         return tool_error(f"Error: {targets.error[0].lower()}{targets.error[1:]}")
     to, toRole = targets.to, targets.to_role
     sender = caller_id(ctx)
-    force_queue = queueIfBusy is True
+    force_queue = queueIfBusy is True and not nextTurn
     # Only true asks for a reply: a model fills an optional boolean it has no use for with false.
     requireReply = True if requireReply is True else None
     r = await call("POST", "/messages/send", _set(
         from_agent=sender, to=to, toRole=toRole, type=type, subject=subject, body=body, priority=priority or "normal",
-        inReplyTo=inReplyTo, trigger=True, steer=not force_queue,
+        inReplyTo=inReplyTo, nextTurn=nextTurn or None, trigger=not nextTurn, steer=not (force_queue or nextTurn),
         queueIfBusy=force_queue, requireReply=requireReply, clientNonce=str(uuid.uuid4()),
     ))
     if not r.get("ok"):
         return tool_error(f"{r.get('error') or 'Message was not sent.'}{_unavailable(r)}")
+    if nextTurn:
+        return r.get("nextTurnReceipt") or tool_error("No nextTurn receipt. Check the inbox before resending.")
     recipients = r.get("recipients") or []
     dashboard_only = bool(recipients) and all(rid == "dashboard" for rid in recipients)
     if r.get("replayed") or (recipients and not dashboard_only):

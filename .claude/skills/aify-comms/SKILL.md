@@ -10,10 +10,8 @@ description: Use when comms_* MCP tools are available or an agent needs aify-com
 aify-comms connects persistent teammates (different models, harnesses and machines)
 with a human operator who watches the comms UI.
 
-1. **A message wakes the recipient into a full turn** (their whole context re-read).
-   Send one when it changes what the recipient does or knows. One sharp question to the
-   teammate who knows is often the cheapest move. **When blocked, ask rather than wait.**
-   Skip the message that carries nothing new.
+1. **A normal send wakes the recipient.** Use `nextTurn=true` on direct `info` or `response` for a note that needs nothing from the reader, never an owed reply.
+   **When blocked, ask rather than wait.** Skip messages that carry nothing new.
 2. **The record persists; your context does not.** Messages stay stored and searchable
    (`comms_search`, inbox, dashboard), but your context fills, compacts and forgets. Put
    load-bearing decisions where the team re-reads them: a file in the repo, a channel post,
@@ -101,11 +99,11 @@ managed workers); ask `aify-env doctor` whether one runs.
 | Reply to a specific message | add `inReplyTo="<message-id>"` |
 | Wake yourself for the next chunk | `comms_send(to="<your-id>", type="request", queueIfBusy=true, subject="Continue: ...", body="...")` |
 
-A reply to your message arrives as a new message that wakes you: end the turn and continue from it.
+An owed reply wakes you: end the turn and continue from it.
 
 `requireReply` decides whether a reply is tracked; it never changes delivery or waking. Unset, `request`, `review` and `error` owe a reply and `info`, `response` and `approval` do not; `requireReply=true` tracks one on the latter. `requireReply=false` is the same as unset: a `request`, `review` or `error` still owes one.
 
-An `available` managed agent auto-starts on send, so do not pre-spawn it. A send to an `offline`, `stopped` or `misconfigured` target, or to a managed agent with no online environment, is saved in its inbox unwoken (older services refuse it); the answer says which. A reply is always stored. A busy target that can steer takes the send into its active run; otherwise it queues for the next turn (`queueIfBusy=true` forces that). Channel posts are always stored.
+A normal send starts an `available` managed agent, so do not pre-spawn it. A send to an `offline`, `stopped` or `misconfigured` target, or to a managed agent with no online environment, is saved in its inbox unwoken (older services refuse it); the answer says which. A reply is always stored. A busy target that can steer takes the send into its active run; otherwise it queues for the next turn (`queueIfBusy=true` forces that). Channel posts are always stored.
 
 Set `priority="high"` or `"urgent"` only for a real blocker.
 

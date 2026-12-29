@@ -56,6 +56,7 @@ async def get_inbox(
     mode: str = Query("full", pattern="^(full|headers)$"),
     messageId: Optional[str] = None,
     peek: Optional[str] = None,
+    notification: bool = False,
     # The notify hook's queued-channel projection (queued_for_channel.py), VERSIONED because the hook installed with
     # 2df43e00 sends 1 and reads per-message booleans: 1 marks each message on an unfiltered page; 2 leaves those
     # messages out of the unread population this pages, and names the newest of them in `queuedForChannel`.
@@ -125,6 +126,8 @@ async def get_inbox(
             if type:
                 source += " AND m.type = ?"
                 params.append(type)
+            if notification or queuedChannel == "2":
+                source += " AND m.next_turn = ''"
         if queuedChannel == "2":
             queued_sql, queued_params = queued_for_channel_select(agent_id, UNREAD_IDS, [agent_id, agent_id])
             source += f" AND m.id NOT IN (SELECT message_id FROM ({queued_sql}))"
@@ -198,6 +201,7 @@ async def get_inbox(
             and not fromRole
             and not type
             and bool(peek)
+            and not notification
             and queuedChannel != "2"
         )
         if unread_is_already_total:
