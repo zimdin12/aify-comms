@@ -57,8 +57,23 @@ class NextTurnNotes(FastApiTestCase):
         self.assertIn(note['messageId'], ''.join(answers))
         self.assertEqual(self.start(), '')
         self.assertEqual(self.client.get('/api/v1/messages/inbox/reader?peek=1&notification=1').json()['total'], 0)
-        self.assertEqual(self.rows('SELECT * FROM read_receipts'), [], 'a preview is not an inbox read')
+        self.assertEqual(self.rows('SELECT message_id, agent_id FROM read_receipts'), [(note['messageId'], 'reader')])
         self.assertTrue(self.send(nextTurn=False).json()['dispatchRuns'])
+
+    def test_only_complete_bodies_leave_the_unread_inbox(self):
+        def ids(view):
+            page = self.client.get('/api/v1/messages/inbox/reader', params={'filter': view, 'peek': '1'}).json()
+            return {m['id'] for m in page['messages']}
+
+        full = self.send(body='a' * 800).json()['messageId']
+        clipped = self.send(body='b' * 801).json()['messageId']
+        self.assertEqual(ids('unread'), {full, clipped})
+        text = self.start()
+        self.assertIn('a' * 800, text)
+        self.assertIn(f'[truncated; read messageId="{clipped}"', text)
+        self.assertEqual(ids('unread'), {clipped})
+        self.assertEqual(ids('read'), {full})
+        self.assertEqual(self.start(), '', 'truncation does not repeat the preview')
 
     def test_read_before_the_turn_suppresses_the_note(self):
         note = self.send().json()
