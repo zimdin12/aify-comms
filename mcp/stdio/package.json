@@ -20,11 +20,11 @@
   ],
   "author": "",
   "license": "ISC",
-  "aifyEnvPayload": "9e0ccc6be244702e076f5fee5273b313921e545c0ba7d2e28aec0b6e6fb14697",
+  "aifyEnvPayload": "596ebaf32c0a579d51443a1febdbe5516a0ba734b41080c57c1fc501afeee570",
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.28.0",
     "@opencode-ai/sdk": "^1.4.3",
-    "aify-env": "github:zimdin12/aify-env#0346b3a9dfabade4aad261df9a2fa7df81cd5bc7",
+    "aify-env": "github:zimdin12/aify-env#ce4414f2c7f441eb6e315fcf1a0c97cbea088709",
     "aify-wrapper": "github:zimdin12/aify-wrapper#b1af4f10669e591bec2a5d61c27a34eefd1900cc",
     "node-pty": "^1.1.0",
     "ws": "^8.18.3"
