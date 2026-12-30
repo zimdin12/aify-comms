@@ -35,6 +35,10 @@ test('a lost Comms receipt retries against the same service with the same nonce,
     for await (const chunk of req) body += chunk;
     posts.push([req.url, JSON.parse(body)]);
     if (posts.length === 1) return res.destroy();
+    if (posts.length === 2) {
+      res.writeHead(307, { location: '/other' });
+      return res.end(JSON.stringify({ ok: true, messageId: 'not-a-receipt' }));
+    }
     res.end(JSON.stringify({ ok: true, messageId: 'stored-id', replayed: true }));
   });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
@@ -47,8 +51,11 @@ test('a lost Comms receipt retries against the same service with the same nonce,
   assert.equal(posts.length, 1);
   const successor = failureNotices(env);
   await successor.drain(end.agentId);
+  assert.equal(posts.length, 2, 'never follow a redirect with the notice or key');
   await successor.drain(end.agentId);
-  assert.equal(posts.length, 2);
+  await successor.drain(end.agentId);
+  assert.equal(posts.length, 3, 'a redirect is not a storage receipt');
+  assert.deepEqual(posts[0], posts[2]);
   assert.equal(posts[0][0], '/api/v1/messages/send');
   assert.equal(posts[0][1].clientNonce, `claude-failure-${record.nonce}`);
   assert.deepEqual(posts[0], posts[1]);

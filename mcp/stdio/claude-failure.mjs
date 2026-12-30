@@ -43,15 +43,16 @@ export function failureNotices(env = process.env) {
       const key = keyFor(url);
       // A notice is not an answer to a recent dashboard request, even if the error says "done".
       const response = await fetch(`${url}/api/v1/messages/send`, {
-        method: 'POST', redirect: 'error', signal: AbortSignal.timeout(2000),
+        method: 'POST', signal: AbortSignal.timeout(2000),
         headers: { 'content-type': 'application/json', ...(key ? { 'x-api-key': key } : {}) },
+        redirect: 'manual',
         body: JSON.stringify({ from_agent: agentId, to: 'dashboard', type: 'notice', priority: 'high', trigger: false,
           subject: `${agentId}: Claude turn failed`, body: `${agentId} stopped working on this turn.\n${text}`,
           clientNonce: `claude-failure-${nonce}` }),
       });
+      if (response.status === 401) keyFor(url, { refresh: true });
       const answer = await response.json();
       if (response.ok && answer?.ok === true && answer.messageId) return { outcome: 'applied', reason: 'stored' };
-      if (response.status === 401) keyFor(url, { refresh: true });
     } catch { /* Retry only at the original destination. Never log the payload. */ }
     return { outcome: 'pending', reason: 'no-receipt' };
   }
