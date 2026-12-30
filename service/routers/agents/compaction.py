@@ -37,7 +37,7 @@ from service.api_core.console_write import queue_console_input, require_console_
 from service.api_core.operator_authz import refuse_an_unproven_operator_claim
 from service.api_core.refusal_counts import Path, refusals
 from service.api_core.routing import domain_router
-from service.api_core.status_refresh import _compute_agent_status
+from service.api_core.switched_view import view_for
 from service.api_core.ws import _get_ws
 from service.db import get_db
 
@@ -84,8 +84,10 @@ async def post_agent_native_compact(agent_id: str, req: AgentNativeCompactReques
             raise HTTPException(404, f"Agent '{agent_id}' not found")
         caller = await require_console_caller(db, req.from_, allow_dashboard=True)
         terminal = await _resolve_live_console_terminal(db, agent_id)
-        status = await _compute_agent_status(agent_row, db)
+        view = await view_for(db, agent_row)
+        status = view.status
         decision = decide_native_compact(NativeCompactTarget(
+            failed_at_rest=view.failed_at_rest,
             agent_id=agent_id,
             session_mode=str(agent_row["session_mode"] or ""),
             runtime=str(agent_row["runtime"] or ""),

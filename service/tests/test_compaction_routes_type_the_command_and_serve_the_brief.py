@@ -79,9 +79,10 @@ class CompactionRouteTests(FastApiTestCase):
             body["sessionId"] = session_id
         if status is None:
             return self.client.post(f"/api/v1/agents/{agent_id}/compact/native", json=body)
+        from types import SimpleNamespace
         async def fixed(*_a, **_k):
-            return status
-        with patch.object(compaction_route, "_compute_agent_status", fixed):
+            return SimpleNamespace(status=status, failed_at_rest=False)
+        with patch.object(compaction_route, "view_for", fixed):
             return self.client.post(f"/api/v1/agents/{agent_id}/compact/native", json=body)
 
     def _controls(self, terminal_id="term_1"):
@@ -138,6 +139,22 @@ class CompactionRouteTests(FastApiTestCase):
         data = self._native("worker", status="online").json()
         self.assertEqual(data["refused"], "resident", data)
         self.assertEqual(self._controls(), [], "a refused compaction must not reach the terminal")
+
+    def test_compact_rescues_a_closed_failure_but_never_answers_a_real_prompt(self):
+        self._seed('worker')
+        self._register('manager')
+        for cause, busy in [('folder-trust', False), ('turn-open', True), ('turn-failed: invalid', True)]:
+            record = env_records.record('worker', state='blocked', busy=busy)
+            record['stateCause'] = cause
+            env_records.report(self, 'worker', records={'worker': record})
+            self.assertEqual(self._native('worker').json()['refused'], 'prompt-on-screen', cause)
+            self.assertEqual(self._controls(), [])
+        record = env_records.record('worker', state='blocked', busy=False)
+        record['stateCause'] = 'turn-failed: API error'
+        env_records.report(self, 'worker', records={'worker': record})
+        answer = self._native('worker').json()
+        self.assertTrue(answer['ok'], answer)
+        self.assertEqual([r['body'] for r in self._controls()], ['/compact\r'])
 
     def test_the_route_reads_the_status_the_service_derives(self):
         """No patch, both directions. aify-env reports the fixture idle (`online`) and it is compacted; its

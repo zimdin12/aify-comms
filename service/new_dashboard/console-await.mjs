@@ -18,10 +18,8 @@ export function consoleAwaitingInputHint(text) {
 export function updateAwaitPill() {
   const pill = byId('console-await-pill');
   if (!pill) return;
-  // Server-derived `blocked` (a real prompt paused the agent's spinner) is the
-  // authoritative signal; the tail regex only catches generic y/n prompts the
-  // status engine doesn't classify (e.g. plain-bash consoles).
   const agent = state.agents.find((a) => a.id === state.activeXterm?.agentId);
-  const blocked = String(agent?.status || '').startsWith('blocked');
-  pill.hidden = !blocked && !consoleAwaitingInputHint(state.activeXterm?.recentText || '');
+  pill.hidden = String(agent?.status || '').startsWith('blocked')
+    ? Boolean(agent.statusNote)
+    : !consoleAwaitingInputHint(state.activeXterm?.recentText || '');
 }

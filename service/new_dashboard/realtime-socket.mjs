@@ -273,6 +273,7 @@ export function applyRealtimeEvent(event, data = {}) {
     if (agent) {
       if (data.status) { agent.status = data.status; agent.statusRaw = data.status; }
       if (data.statusNote !== undefined) agent.statusNote = data.statusNote;
+      if (state.activeXterm?.agentId === agent.id) updateAwaitPill();
       scheduleRenderAll();
       return;
     }

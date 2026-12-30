@@ -22,6 +22,7 @@ import asyncio
 import concurrent.futures
 import json
 import threading
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import aiosqlite
@@ -303,6 +304,14 @@ class AgentCompactsItselfWhenItsTurnEnds(FastApiTestCase):
         data = self._ask().json()
         self.assertEqual((data["ok"], data["deferred"], data["request"]["lifetime"]), (True, True, "worker-life"), data)
 
+    def test_a_deferred_compaction_can_run_when_the_busy_turn_fails(self):
+        self.assertTrue(self._ask().json()['deferred'])
+        record = env_records.record('worker', state='blocked', lifetime=self.life)
+        record['stateCause'] = 'turn-failed: API error'
+        env_records.report(self, 'worker', records={'worker': record})
+        self.assertEqual(self._request()['state'], 'queued')
+        self.assertEqual(len(self._controls()), 1)
+
     def test_a_prompt_on_screen_or_a_newer_turn_keeps_it_waiting(self):
         self.assertTrue(self._ask().json()["deferred"])
         env_records.report(self, "worker", state="blocked")
@@ -494,9 +503,9 @@ class AgentCompactsItselfWhenItsTurnEnds(FastApiTestCase):
         env_records.report(self, "worker")
 
         async def stale(*_a, **_k):
-            return "working"
+            return SimpleNamespace(status='working', failed_at_rest=False)
 
-        with patch.object(compaction_route, "_compute_agent_status", stale):
+        with patch.object(compaction_route, 'view_for', stale):
             data = self._ask().json()
         self.assertEqual((data["deferred"], data["request"]["state"]), (False, "queued"), data)
         self.assertEqual(len(self._controls()), 1)
@@ -505,9 +514,9 @@ class AgentCompactsItselfWhenItsTurnEnds(FastApiTestCase):
         self.assertTrue(self._ask().json()["deferred"])
 
         async def idle(*_a, **_k):
-            return "online"
+            return SimpleNamespace(status='online', failed_at_rest=False)
 
-        with patch.object(compaction_route, "_compute_agent_status", idle):
+        with patch.object(compaction_route, 'view_for', idle):
             self.assertTrue(self._ask(caller="dashboard").json()["ok"])
         self.assertEqual(self._rows(), [("dropped", deferred_compaction.SUPERSEDED)])
         self.assertEqual(self._notices(), [], "superseded is not a failure to report")

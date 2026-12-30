@@ -63,6 +63,10 @@ class View:
     usage_limited_until: str | None = None  # set only beside the `blocked` the usage row serves
     failure: str = ''
 
+    @property
+    def failed_at_rest(self):
+        return self.status == 'blocked' and self.busy is False and bool(self.failure)
+
 
 def availability_of(publisher, at):
     """One publisher's availability at `at`: lost, unavailable, restored, incomplete, or its report age (fresh first)."""

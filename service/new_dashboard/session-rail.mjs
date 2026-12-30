@@ -21,7 +21,7 @@
 import { sessionAgentId, sessionEnvironmentId, sessionId, sessionRuntime } from './record-fields.mjs';
 import { collapseSupersededSessions, countSupersededSessions, sessionDisplayStatus } from './sessions-list.mjs';
 import { state } from './state.mjs';
-import { AGENT_STATUSES, renderStatusChip, resolveStatus, statusWhyContext } from './status.js';
+import { AGENT_STATUSES, blockedBadge, renderStatusChip, resolveStatus, statusWhyContext } from './status.js';
 import { byId } from './ui.js';
 import { paintIfChanged } from './drawer-paint.mjs';
 import { shouldLoadForPage } from './files-page.mjs';
@@ -152,7 +152,7 @@ export function renderSessionRail() {
             <div class="session-row-body" role="button" tabindex="0" data-session-select="${esc(id)}" aria-label="Open session ${esc(sessionAgentId(session) || id)}">
               <div class="item-title">
                 <strong class="clip">${esc(sessionAgentId(session) || id)}</strong>
-                <span class="item-title-status">${renderStatusChip(status, statusWhyContext('session', session, status))}${String(agent.status || '').startsWith('blocked') ? '<span class="chat-await-badge" title="Agent is blocked on an interactive prompt — open its Console">⌛ input</span>' : ''}</span>
+                <span class="item-title-status">${renderStatusChip(status, statusWhyContext('session', session, status))}${blockedBadge(agent)}</span>
               </div>
               <p class="preview session-path">${esc(session.workspace || '')}</p>
               <span class="session-runtime-badge" data-runtime="${esc(sessionRuntime(session) || 'unknown')}">${esc(sessionRuntime(session) || 'unknown')}</span>

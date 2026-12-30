@@ -16,7 +16,7 @@
 // twice. `subjectIsEchoOfBody` suppresses the heading in that case and `DERIVED_SUBJECT_MAX` is the
 // server's slice length — the two must agree or the duplicate comes back.
 import { esc, relTime } from './util.js';
-import { resolveStatus, NON_LIVE_AGENT_STATUSES } from './status.js';
+import { blockedBadge, resolveStatus, NON_LIVE_AGENT_STATUSES } from './status.js';
 import { richMessageHtml } from './message-format.mjs';
 
 /**
@@ -64,11 +64,7 @@ export function railItemHtml(item, selectedKey, drafts = {}, readOnly = false) {
     ? `<span class="status-dot ${esc(dotStatus.dotKind)}" role="img" title="${esc(dotStatus.label)}" aria-label="${esc(dotStatus.label)}"></span>`
     : '<span class="chat-rail-hash">#</span>';
   const unread = item.unread > 0 ? `<span class="chat-unread">${item.unread}</span>` : '';
-  // Loud awaiting-input marker (operator feedback 2026-07-02): a blocked agent (a real
-  // prompt paused its turn) needs the operator — a red dot alone was too easy to miss.
-  const awaitBadge = item.kind === 'dm' && dotStatus?.dotKind === 'blocked'
-    ? '<span class="chat-await-badge" title="Agent is blocked on an interactive prompt — open its Console">⌛ input</span>'
-    : '';
+  const awaitBadge = item.kind === 'dm' ? blockedBadge(item) : '';
   // DMs get a clickable star (PATCH /agents/{id}/favorite); channels have no server favorite.
   const fav = item.kind === 'dm' && !readOnly
     ? `<span class="chat-fav-toggle${item.favorited ? ' on' : ''}" data-fav-toggle="${esc(item.id)}" role="button" tabindex="0" aria-label="${item.favorited ? 'Unfavorite' : 'Favorite'} ${esc(item.id)}" title="${item.favorited ? 'Unfavorite' : 'Favorite'}">${item.favorited ? '★' : '☆'}</span>`

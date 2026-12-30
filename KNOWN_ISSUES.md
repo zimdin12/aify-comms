@@ -563,7 +563,7 @@ prompt indefinitely. Reinstall the Claude client with Claude Code 2.1.335 or new
 hook does not cover exit or a queued message interrupting the turn.
 
 `StopFailure` ends the turn and sends a dashboard notice. With failure-aware hooks and aify-env
-it reads `blocked` with the masked error until the next turn starts. An older host or hook reports
+it reads `blocked` with the masked error until a new turn or successful compaction. An older host or hook reports
 a plain end instead, so the agent can still read `online` after an error.
 
 A prompt queued **inside Claude** can fire `UserPromptSubmit` before the prior turn ends, with the

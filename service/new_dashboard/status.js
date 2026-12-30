@@ -12,6 +12,13 @@ export const AGENT_STATUS_MEANINGS = Object.fromEntries(AGENT_STATUSES.map((s) =
 
 export const sentence = (text) => (/[.!?]$/.test(String(text).trimEnd()) ? String(text).trimEnd() : `${String(text).trimEnd()}.`);
 
+// Blocked prompts have no note. A failure or quota limit carries its own explanation.
+export function blockedBadge(agent) {
+  if (!String(agent?.status || '').startsWith('blocked')) return '';
+  if (agent.statusNote) return `<span class="chat-await-badge" title="${esc(agent.statusNote)}">blocked</span>`;
+  return '<span class="chat-await-badge" title="Agent is blocked on an interactive prompt — open its Console">⌛ input</span>';
+}
+
 export const STATUS_KINDS = {
   active: { label: 'online', dotKind: 'online', tone: 'ok', inputEnabled: true },
   idle: { label: 'online', dotKind: 'online', tone: 'ok', inputEnabled: true },

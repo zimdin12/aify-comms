@@ -50,6 +50,7 @@ class NativeCompactTarget:
     # The session the caller picked (the dashboard's row), and the session the live console runs.
     requested_session_id: str = ""
     terminal_session_id: str = ""
+    failed_at_rest: bool = False
 
 
 @dataclass(frozen=True)
@@ -126,7 +127,7 @@ def decide_native_compact(target: NativeCompactTarget) -> NativeCompactDecision:
             "Reopen the agent's current session and compact that.",
         )
     status = str(target.status or "").strip().lower()
-    if status in WORKER_AT_REST_STATUSES:
+    if status in WORKER_AT_REST_STATUSES or (status == 'blocked' and target.failed_at_rest):
         return NativeCompactDecision(command=command)
     if status == "working":
         return _refuse(

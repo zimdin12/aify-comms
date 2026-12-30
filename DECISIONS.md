@@ -855,10 +855,16 @@ uses a nonce keyed by lifetime, session and prompt, so a replay cannot close a n
 second notice. With no prompt ID, only replays of the original stamped event deduplicate. A notice
 is not an answer to a pending request, even if the API error contains a completion keyword.
 
+Claude Code 2.1.358 sets `agent_id` without `agent_type` on failed manual and automatic compaction.
+Both fields together identify a child failure, which must neither close the parent turn nor notify
+on its behalf. A root session can have `agent_type` alone. Compaction adds its internal ID to the
+notice identity because a retry need not have a new user prompt.
+
 A failed turn carries the same masked text as an optional `failure` on the single ordered `turn-end`.
 Older hosts ignore it and still close the turn. New hosts report `blocked`, not busy, with the reason
 in `stateCause` prefixed by `turn-failed: `. Older Comms accepts that field without displaying it.
-The next start clears the failure. No second event can arrive late and re-block a new turn.
+The next start or successful end clears it. A successful `/compact` posts an end without a start.
+A blocked agent with a known closed failure can be compacted; a real prompt still refuses input.
 
 Claude can fire `Stop` before it writes the final transcript line. When the final message has no text, the Stop
 payload can omit `last_assistant_message`, leaving the same visible tail as a turn that will

@@ -57,7 +57,7 @@ from service.api_core.guarded_input import (
     stop_owed,
 )
 from service.api_core.message_view import SERVICE_SENDER
-from service.api_core.status_refresh import _compute_agent_status
+from service.api_core.switched_view import view_for
 from service.clock import now as _now
 
 RECONNECT = "/mcp reconnect all"
@@ -360,13 +360,15 @@ async def _judge(db, request):
     if request["command"] == RECONNECT and str(agent_row["runtime"] or "").strip().lower() != "claude-code":
         return DROP, REPLACED, "the runtime changed", None, None
     terminal = await _resolve_live_console_terminal(db, agent_id)
-    status = str(await _compute_agent_status(agent_row, db) or "")
+    view = await view_for(db, agent_row)
+    status = view.status
     live_terminal = str(terminal["id"] or "") if terminal else ""
     live_session = str(terminal["session_id"] or "") if terminal else ""
     lifetime_known, live_lifetime = await published_lifetime_of(db, agent_id)
     decision = decide_native_compact(NativeCompactTarget(
         agent_id=agent_id, session_mode=str(agent_row["session_mode"] or ""),
         runtime=str(agent_row["runtime"] or ""), status=status, terminal_id=live_terminal,
+        failed_at_rest=view.failed_at_rest,
         terminal_command=str(terminal["command"] or "") if terminal else "",
         requested_session_id=request["session_id"], terminal_session_id=live_session,
     ))
