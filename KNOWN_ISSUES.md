@@ -555,17 +555,17 @@ fbb4776a. The guard stays as it is: weakening it to match the list would allow a
 display on its own; its caller that matters is aify-env's start, which reads the list and then asks the
 guard.
 
-## Rare wrong statuses for a managed claude (traced 2026-09-26)
+## Claude turn status after an interrupt or failure (#159)
 
-An unwatched console is NOT one: aify-env reads every terminal's output and reports its screen whether
-or not anyone views it (`terminal-controls.mjs`, `runner.mjs`), and on 2026-09-26 all six live managed
-claude agents read correctly, three working and three idle. Esc no longer latches `working` since 0.7.4
-(`isInterruptMarker`, `adapters/claude.js`). A code trace left these, none seen live:
+The transcript check `isInterruptMarker` went away with the Stop gate in #64. Esc need not fire
+`Stop`. Without an `Interrupt` hook a verified, running agent can therefore stay `working` at its
+prompt indefinitely. Reinstall the Claude client with Claude Code 2.1.335 or newer on PATH. The
+hook does not cover exit or a queued message interrupting the turn.
 
-- **A turn past 30 minutes rests on the screen alone.** A hook-started turn stops counting after 30
-  minutes; from then on `working` comes from aify-env's screen reading or the 20 s console lease. A
-  layout that pushes the spinner out of the bottom twelve lines, or a footer without its `↓ N tokens`
-  item, would read `online` (ASSUMED; depends on claude's layout).
+`StopFailure` ends the turn and sends a dashboard notice. The agent can still read `online` after
+an error: the notice reports failure, not a successful finish or a change to `blocked`.
+
+Other possible misreadings from the 2026-09-26 trace:
 - **Assistant text that looks like a spinner line** (a line starting `* `, `· ` or `✻ ` and ending in
   `…`) near the bottom of an idle screen reads `working` until the screen changes (ASSUMED).
 - **A permission prompt the operator denies** reads `blocked` for up to 45 s, then `working` until

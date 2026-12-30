@@ -87,8 +87,8 @@ the contract both tables follow.
 
 ## What feeds aify-env's turn signal
 
-- **claude:** `UserPromptSubmit` and `PostToolUse` start a turn. `Stop`, `StopFailure`, and
-  `SessionStart` on compact end it without reading the transcript. All post to aify-env.
+- **claude:** `UserPromptSubmit` and `PostToolUse` start; `Stop`, `Interrupt` (2.1.335+), compact
+  `SessionStart` and `StopFailure` end. Failure also notifies the dashboard.
 - **codex:** hooks.
 - **hermes:** `hermes-gateway-turn-detector.js` reads the gateway session status; idle must hold for
   several consecutive reads before it clears, because hermes' running flag blinks off between tool

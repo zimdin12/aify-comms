@@ -138,9 +138,12 @@ many start at once, leaving the channel server unregistered and messages undeliv
   Launchers and MCP config point at that copy, so an edit under `mcp/stdio/` reaches agents only after
   `install.sh` re-runs and the agents relaunch.
 - Turn hooks in `~/.claude/settings.json`, always: `UserPromptSubmit` and `PostToolUse` (turn start),
-  `Stop`, `SessionStart` (compact, startup, resume, clear), and `StopFailure` (turn end), and
-  `PermissionRequest` (blocked). They post to aify-env through `agent-state-event.mjs` and do nothing
-  in a session without `AIFY_AGENT_ID`. `Stop` does not read the transcript.
+  `Stop`, `SessionStart` (compact, startup, resume, clear), `StopFailure` and `Interrupt` (turn end),
+  and `PermissionRequest` (blocked). They post to aify-env through `agent-state-event.mjs` and do
+  nothing without `AIFY_AGENT_ID`. The installer adds `Interrupt` only when `claude --version` reports
+  2.1.335 or later. Reinstall after upgrading an older CLI. `StopFailure` also sends the dashboard a
+  bounded error notice with common key formats masked. A channel running the new bridge retries
+  unacknowledged notices against the same Comms endpoint. Neither post waits for the other.
 - Optional legacy unread-message hook (`notify-check.js`): add a new one with
   `bash install.sh --standalone --client claude http://<service-host>:8800 --with-hook`.
   It reports unread messages without marking them read. It runs in the background: a notice reaches the agent after

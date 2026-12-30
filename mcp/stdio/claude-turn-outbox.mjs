@@ -67,16 +67,18 @@ export class ClaudeTurnOutbox {
   #outcomes = new Map();
   #reportedErrors = new Set();
 
-  constructor(env = process.env) {
+  constructor(env = process.env, { scope = "turn-outbox", accepts = isNativeEnd } = {}) {
+    this.scope = scope;
+    this.accepts = accepts;
     this.home = (process.platform === "win32" ? env.USERPROFILE : env.HOME) || os.homedir();
   }
 
   #agentDirectory(agentId, create) {
-    return [".aify-comms", "turn-outbox", key(agentId)].reduce((dir, name) => directory(dir, name, create), this.home);
+    return [".aify-comms", this.scope, key(agentId)].reduce((dir, name) => directory(dir, name, create), this.home);
   }
 
   remember(event) {
-    if (!isNativeEnd(event)) return null;
+    if (!this.accepts(event)) return null;
     try { return publish(directory(this.#agentDirectory(event.agentId, true), lifetimeKey(event), true), event); }
     catch { return null; } // A disk failure must not suppress the immediate post.
   }
@@ -105,7 +107,7 @@ export class ClaudeTurnOutbox {
         let event;
         try { event = JSON.parse(fs.readFileSync(file, "utf8")); }
         catch (error) { this.#reportDrainError(error, report); continue; }
-        if (isNativeEnd(event) && event.agentId === agentId && lifetimeKey(event) === life.name) yield { file, event };
+        if (this.accepts(event) && event.agentId === agentId && lifetimeKey(event) === life.name) yield { file, event };
       }
     }
   }

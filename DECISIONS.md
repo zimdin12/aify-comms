@@ -849,7 +849,13 @@ Safety: KEEP-CLEARED cannot false-clear a live turn (claude requires `classify(t
 
 ## Claude Stop posts turn-end without a transcript gate
 
-`Stop`, `StopFailure`, and `SessionStart` on compact use the same turn-end command. Claude can fire
+`Stop`, `StopFailure` and `Interrupt` (Claude Code 2.1.335+) use the native end outbox. `SessionStart`
+on compact posts a direct end. Only `StopFailure` also sends a dashboard notice. Its separate receipt
+uses a nonce keyed by lifetime, session and prompt, so a replay cannot close a new turn or send a
+second notice. With no prompt ID, only replays of the original stamped event deduplicate. A notice
+is not an answer to a pending request, even if the API error contains a completion keyword.
+
+Claude can fire
 `Stop` before it writes the final transcript line. When the final message has no text, the Stop
 payload can omit `last_assistant_message`, leaving the same visible tail as a turn that will
 continue. The old gate could suppress a real end, leave aify-env's turn open, and block queued work.

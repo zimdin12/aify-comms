@@ -1603,8 +1603,7 @@ install_claude_turn_start_hook() {
 }
 
 install_claude_turn_end_hook() {
-  # Stop and StopFailure end the turn without reading the transcript, which may not have flushed yet.
-  # A continuing turn reopens on its next PostToolUse. Esc fires no Stop hook.
+  # An older Claude may reject settings that name an unknown event.
   local settings_file="$HOME/.claude/settings.json"
   mkdir -p "$(dirname "$settings_file")"
   if [ ! -f "$settings_file" ]; then
@@ -1614,7 +1613,7 @@ install_claude_turn_end_hook() {
   node_settings_file="$(path_for_node "$settings_file")"
   MSYS_NO_PATHCONV=1 node -e "
     const fs = require('fs');
-    const [settingsPath, endCommand, blockedCommand, nativeEndCommand] = process.argv.slice(1);
+    const [settingsPath, endCommand, blockedCommand, nativeEndCommand, version] = process.argv.slice(1);
     let settings = {};
     try {
       settings = JSON.parse(fs.readFileSync(settingsPath, 'utf-8'));
@@ -1643,17 +1642,18 @@ install_claude_turn_end_hook() {
       settings.hooks[eventKey].push(group);
     };
     wireTurnEnd('Stop', '', nativeEndCommand);
-    // Claude does not reliably emit Stop when a turn ends at compaction. Its
-    // post-compaction lifecycle event is SessionStart with source/matcher
-    // "compact". Clear the old turn there; if Claude continues the same logical
-    // turn, the next real PostToolUse re-asserts /turn-start immediately.
+    const [major, minor, patch] = version.split('.').map(Number);
+    if (major > 2 || (major === 2 && (minor > 1 || (minor === 1 && patch >= 335)))) wireTurnEnd('Interrupt', '', nativeEndCommand);
+    else if (Array.isArray(settings.hooks.Interrupt)) {
+      settings.hooks.Interrupt = settings.hooks.Interrupt.filter(h => !OURS.some(m => JSON.stringify(h).includes(m)));
+      if (!settings.hooks.Interrupt.length) delete settings.hooks.Interrupt;
+    }
     wireTurnEnd('SessionStart', 'compact');
-    // A started/resumed/cleared session is idle. Keep that matcher alongside compact.
     wireTurnEnd('SessionStart', 'startup|resume|clear', endCommand, true);
     wireTurnEnd('StopFailure', '', nativeEndCommand);
     wireTurnEnd('PermissionRequest', '', blockedCommand);
     fs.writeFileSync(settingsPath, JSON.stringify(settings, null, 2) + '\n');
-  " "$node_settings_file" "$(agent_state_hook_command turn-end)" "$(agent_state_hook_command blocked)" "$(agent_state_hook_command turn-end --claude-native-end)"
+  " "$node_settings_file" "$(agent_state_hook_command turn-end)" "$(agent_state_hook_command blocked)" "$(agent_state_hook_command turn-end --claude-native-end)" "$(claude --version 2>/dev/null | awk 'NR==1 {print $1}')"
 }
 
 install_claude_hook() {

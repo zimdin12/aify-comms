@@ -5,8 +5,7 @@
 //
 // Hooks post turn state to Env's loopback descriptor, without Comms credentials. The native Claude
 // end also leaves an immutable record until a receipt; other edges keep the direct post only.
-// The hook is silent, exits 0 and bounds its POST. Turn events drain stdin without waiting for EOF;
-// startup requires bounded native JSON.
+// Env delivery never waits for stdin. Startup evidence and failure notices require bounded native JSON.
 
 import path from "node:path";
 import fs from "node:fs";
@@ -93,12 +92,11 @@ async function postClaudeTurnEnd(event, endpoint) {
   return { outcome: "pending", reason };
 }
 
-async function postNativeClaudeEnd(env = process.env) {
-  const event = turnEvent("turn-end", env);
+async function postNativeClaudeEnd(event) {
   if (!event) return;
-  const outbox = new ClaudeTurnOutbox(env);
+  const outbox = new ClaudeTurnOutbox();
   const file = outbox.remember(event);
-  const { outcome } = await claudeTurnEndPoster(event.instance, env)(event);
+  const { outcome } = await claudeTurnEndPoster(event.instance)(event);
   if (file && (outcome === "applied" || outcome === "obsolete")) outbox.retire(file);
 }
 
@@ -189,12 +187,18 @@ if (isEntrypoint) {
   if (process.argv[2] === "resident-started") {
     readNativeHookPayload().then(payload => postEnvResidentStarted(process.argv[3], payload))
       .finally(() => process.exit(0));
+  } else if (process.argv[2] === "turn-end" && process.argv[3] === "--claude-native-end") {
+    // ASYMMETRY(claude): Stop, Interrupt and StopFailure close immediately, even if Comms is down.
+    const event = turnEvent("turn-end", process.env);
+    const notice = readNativeHookPayload().then(async payload => {
+      if (!event || payload?.hook_event_name !== "StopFailure") return;
+      const { failureNotices, failureRecord } = await import("./claude-failure.mjs");
+      await failureNotices()?.send(failureRecord(event, payload));
+    });
+    Promise.allSettled([postNativeClaudeEnd(event), notice]).then(() => process.exit(0));
   } else {
     process.stdin.on("data", () => {});
     process.stdin.on("error", () => {});
-    // ASYMMETRY(claude): only native Stop and StopFailure explicitly opt into replay.
-    const post = process.argv[2] === "turn-end" && process.argv[3] === "--claude-native-end"
-      ? postNativeClaudeEnd() : postAgentState(process.argv[2]);
-    post.finally(() => process.exit(0));
+    postAgentState(process.argv[2]).finally(() => process.exit(0));
   }
 }

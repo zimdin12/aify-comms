@@ -156,12 +156,13 @@ def _seed(home: Path) -> None:
     )
 
 
-def _install(home: Path, bridge_dir: str | None = None) -> str:
+def _install(home: Path, bridge_dir: str | None = None, *, version="2.1.335") -> str:
     script = home / "writers.sh"
     script.write_text(
         'AIFY_BRIDGE_DIR="$TEST_BRIDGE_DIR"\n'
         'hermes_config_root() { printf "%s" "$HOME/.hermes"; }\n'
         "enable_codex_hooks_feature() { :; }\n"
+        f'claude() {{ echo "{version} (Claude Code)"; }}\n'
         + _lifted()
         + "\ninstall_claude_turn_end_hook\ninstall_claude_turn_start_hook\n"
         "install_codex_turn_hooks\ninstall_hermes_turn_hooks\n",
@@ -294,6 +295,7 @@ CLAUDE_WIRING = {
     "UserPromptSubmit": 'agent-state-event.mjs" turn-start',
     "PostToolUse": 'agent-state-event.mjs" turn-start',
     "Stop": 'agent-state-event.mjs" turn-end',
+    "Interrupt": 'agent-state-event.mjs" turn-end --claude-native-end',
     "StopFailure": 'agent-state-event.mjs" turn-end',
     "PermissionRequest": 'agent-state-event.mjs" blocked',
 }
@@ -356,6 +358,45 @@ def test_claude_upgrade_replaces_the_old_stop_gate_once(installed):
     for group in hooks["SessionStart"]:
         command = _one_aify(_commands([group]), "turn-end")
         assert "--claude-native-end" not in command, group.get("matcher")
+
+
+def test_only_claude_with_interrupt_support_gets_the_hook(tmp_path):
+    _seed(tmp_path)
+    for version, supported in [("2.1.335", True), ("2.1.334", False), ("unknown", False), ("2.2.0", True)]:
+        _install(tmp_path, version=version)
+        hooks = json.loads((tmp_path / ".claude/settings.json").read_text())["hooks"]
+        assert ("Interrupt" in hooks) is supported, version
+        if supported:
+            assert hooks["Interrupt"] == hooks["Stop"]
+            assert "matcher" not in hooks["Interrupt"][0]
+        assert "echo mine" in _commands(hooks["PermissionRequest"])
+
+
+def test_native_failure_sends_a_masked_dashboard_notice_without_changing_the_env_end(installed, tmp_path):
+    hooks = json.loads((installed / ".claude/settings.json").read_text())["hooks"]
+    host, comms = _Stub(host="127.0.0.1"), _Stub()
+    try:
+        extra = _bind_env(tmp_path, host, "7f3c9e2a-5555-4555-8555-555555555555")
+        failure = {"hook_event_name": "StopFailure", "session_id": "s", "prompt_id": "p",
+                   "error": "api_error", "last_assistant_message": "HTTP 400 api_key=private-example"}
+        for source in ("user", "session", "system"):
+            _run_hook(_aify_hook(hooks["Interrupt"])["command"], comms, tmp_path, extra_env=extra,
+                      payload={"hook_event_name": "Interrupt", "source": source})
+        assert not comms.requests
+        _run_hook(_aify_hook(hooks["StopFailure"])["command"], comms, tmp_path, extra_env=extra, payload=failure)
+        assert len(host.requests) == 4
+        for route, data, key in host.requests:
+            assert (route, json.loads(data)["kind"], key) == ("/agents/installed-hook/turn-event", "turn-end", None)
+            assert "private-example" not in data and "HTTP 400" not in data
+        assert len(comms.requests) == 1
+        route, data, key = comms.requests[0]
+        msg = json.loads(data)
+        assert (route, key, msg["to"], msg["from_agent"]) == ("/api/v1/messages/send", "hook-key", "dashboard", "installed-hook")
+        assert "api_error" in data and "HTTP 400" in data and "private-example" not in data
+        assert msg["clientNonce"] and not msg["trigger"]
+    finally:
+        host.close()
+        comms.close()
 
 
 def test_codex_hooks_replace_the_curl_entries_once_and_keep_the_users(installed):

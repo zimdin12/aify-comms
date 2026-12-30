@@ -12,6 +12,7 @@ import { defaultMachineId } from "./machine-id.mjs";
 import { writeRuntimeMarker, removeRuntimeMarker } from "./runtime-markers.js";
 import { startLivenessHeartbeat } from "./liveness-heartbeat.js";
 import { ClaudeTurnOutbox, validTurnAddress, validTurnInstance } from "./claude-turn-outbox.mjs";
+import { failureNotices } from "./claude-failure.mjs";
 import { claudeTurnEndPoster } from "./agent-state-event.mjs";
 import { BRIDGE_BUILD_TAG } from "./bridge-build.mjs";
 import { AIFY_VERSION } from "./version.js";
@@ -291,6 +292,7 @@ async function pollLoop(onParentGone, recovery, residency) {
   const ORIGINAL_PPID = process.ppid;
   const receiverInstance = launchTurnAddress.instance;
   const outbox = validTurnInstance(receiverInstance) ? new ClaudeTurnOutbox() : null;
+  const notices = outbox && failureNotices();
   if (!outbox) console.error("[aify-channel] turn outbox disabled: missing or invalid launch AIFY_ENV_INSTANCE");
   const stopLiveness = startLivenessHeartbeat({
     intervalMs: 30_000,
@@ -300,6 +302,7 @@ async function pollLoop(onParentGone, recovery, residency) {
       const id = readBoundAgentId();
       // The launcher already bound Env identity. Only dispatch waits for Comms registration.
       if (outbox) void outbox.drain(id || launchOutboxAgent, claudeTurnEndPoster(receiverInstance));
+      if (notices) void notices.drain(id || launchOutboxAgent);
       if (!id || !ACTIVE_SERVER_URL) return;
       await httpCall("POST", `/agents/${encodeURIComponent(id)}/heartbeat`, {
         bridgeId: channelBridgeId(id),
