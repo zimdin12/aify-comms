@@ -13,10 +13,12 @@ const failure = { hook_event_name: 'StopFailure', session_id: 'session', prompt_
 
 test('only root failures produce notices, one identity per prompt, masked before truncation', () => {
   const record = failureRecord(end, failure, {});
+  assert.equal(record.compaction, false);
+  assert.equal(failureRecord(end, { ...failure, agent_type: 'custom' }, {}).compaction, false);
   for (const hook_event_name of ['Stop', 'Interrupt']) {
     assert.equal(failureRecord(end, { ...failure, hook_event_name }), null);
   }
-  assert.equal(failureRecord(end, { ...failure, agent_id: 'child' }), null);
+  assert.equal(failureRecord(end, { ...failure, agent_id: 'child', agent_type: 'Explore' }), null);
   assert.equal(failureRecord({ ...end, firedAtUs: 202 }, failure, {}).nonce, record.nonce);
   assert.notEqual(failureRecord(end, { ...failure, prompt_id: 'b' }, {}).nonce, record.nonce);
   const { text } = failureRecord(end, { ...failure, error: 'Bearer private', last_assistant_message:
@@ -25,6 +27,15 @@ test('only root failures produce notices, one identity per prompt, masked before
   assert.match(text, /HTTP 400/);
   assert.doesNotMatch(text, /opaque|private|do not share|hidden|sk-example/);
   assert.ok(text.length <= 882);
+});
+
+test('a compaction uses an internal agent ID without a child agent type', () => {
+  const compact = { ...failure, agent_id: 'summary', error: 'unknown' };
+  const record = failureRecord(end, compact, {});
+  assert.ok(record?.compaction, 'a failed root compaction must reach the operator');
+  assert.equal(failureRecord(end, { ...compact, agent_type: 'Explore' }, {}), null);
+  assert.equal(failureRecord({ ...end, firedAtUs: 202 }, compact, {}).nonce, record.nonce);
+  assert.notEqual(failureRecord(end, { ...compact, agent_id: 'retry' }, {}).nonce, record.nonce);
 });
 
 test('a lost Comms receipt retries against the same service with the same nonce, never resending the turn end', async t => {

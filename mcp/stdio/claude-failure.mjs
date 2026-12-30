@@ -20,12 +20,16 @@ function masked(value, env) {
 }
 
 export function failureRecord(event, payload, env = process.env) {
-  if (!validTurnIdentity(event) || payload?.hook_event_name !== 'StopFailure' || payload.agent_id) return null;
+  if (!validTurnIdentity(event) || payload?.hook_event_name !== 'StopFailure') return null;
+  // Both compaction and a child can name the session transcript. Only the child has both fields.
+  if (payload.agent_id && payload.agent_type) return null;
+  const compaction = Boolean(payload.agent_id);
+  const identity = [event.lifetime, payload.session_id, payload.prompt_id || event.firedAtUs];
+  if (compaction) identity.push(payload.agent_id);
   const type = masked(payload.error, env).slice(0, 80) || 'unknown';
   const detail = masked(payload.last_assistant_message, env).slice(0, MAX_DETAIL) || 'No error detail supplied.';
-  // prompt_id survives a duplicate hook invocation. On older versions retain the original event stamp on replay.
-  const nonce = digest([event.lifetime, payload.session_id, payload.prompt_id || event.firedAtUs]);
-  return { ...event, kind: 'failure-notice', nonce, text: `${type}: ${detail}` };
+  const nonce = digest(identity);
+  return { ...event, kind: 'failure-notice', nonce, compaction, text: `${type}: ${detail}` };
 }
 
 function isNotice(event) {
@@ -38,16 +42,20 @@ export function failureNotices(env = process.env) {
   if (!url) return null;
   const outbox = new ClaudeTurnOutbox(env, { scope: `failures-${digest(url)}`, accepts: isNotice });
   const keyFor = destinationKeyResolver(url, { env, onDiagnostic: () => {} });
-  async function post({ agentId, nonce, text }) {
+  async function post({ agentId, nonce, text, compaction }) {
     try {
       const key = keyFor(url);
+      const subject = compaction ? `${agentId}: compaction failed` : `${agentId}: Claude turn failed`;
+      const explanation = compaction
+        ? `${agentId} stopped. Retry compaction or send it a message to continue.`
+        : `${agentId} stopped working on this turn.`;
       // A notice is not an answer to a recent dashboard request, even if the error says "done".
       const response = await fetch(`${url}/api/v1/messages/send`, {
         method: 'POST', signal: AbortSignal.timeout(2000),
         headers: { 'content-type': 'application/json', ...(key ? { 'x-api-key': key } : {}) },
         redirect: 'manual',
         body: JSON.stringify({ from_agent: agentId, to: 'dashboard', type: 'notice', priority: 'high', trigger: false,
-          subject: `${agentId}: Claude turn failed`, body: `${agentId} stopped working on this turn.\n${text}`,
+          subject, body: `${explanation}\n${text}`,
           clientNonce: `claude-failure-${nonce}` }),
       });
       if (response.status === 401) keyFor(url, { refresh: true });

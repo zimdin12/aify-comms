@@ -193,8 +193,9 @@ if (isEntrypoint) {
     readNativeHookPayload().then(async payload => {
       if (!event || payload?.hook_event_name !== 'StopFailure') return postNativeClaudeEnd(event);
       const module = await import('./claude-failure.mjs').catch(() => null);
-      const notice = module?.failureRecord(event, payload);
-      if (!notice) return postNativeClaudeEnd(event);
+      if (!module) return postNativeClaudeEnd(event);
+      const notice = module.failureRecord(event, payload);
+      if (!notice) return; // A child's failure ends neither the parent's turn nor its work.
       await Promise.allSettled([
         postNativeClaudeEnd({ ...event, failure: notice.text }),
         module.failureNotices()?.send(notice),

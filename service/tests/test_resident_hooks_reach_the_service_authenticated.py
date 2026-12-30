@@ -382,8 +382,11 @@ def test_native_failure_sends_one_end_with_the_same_masked_error_as_the_dashboar
         for source in ("user", "session", "system"):
             _run_hook(_aify_hook(hooks["Interrupt"])["command"], comms, tmp_path, extra_env=extra,
                       payload={"hook_event_name": "Interrupt", "source": source})
+        command = _aify_hook(hooks['StopFailure'])['command']
+        _run_hook(command, comms, tmp_path, extra_env=extra, payload={**failure, 'agent_id': 'child', 'agent_type': 'Explore'})
+        assert len(host.requests) == 3, 'a child failure cannot close its parent turn'
         assert not comms.requests
-        _run_hook(_aify_hook(hooks["StopFailure"])["command"], comms, tmp_path, extra_env=extra, payload=failure)
+        _run_hook(command, comms, tmp_path, extra_env=extra, payload={**failure, 'agent_id': 'summary'})
         assert len(host.requests) == 4
         for route, data, key in host.requests:
             assert (route, json.loads(data)["kind"], key) == ("/agents/installed-hook/turn-event", "turn-end", None)
@@ -395,6 +398,7 @@ def test_native_failure_sends_one_end_with_the_same_masked_error_as_the_dashboar
         msg = json.loads(data)
         assert (route, key, msg["to"], msg["from_agent"]) == ("/api/v1/messages/send", "hook-key", "dashboard", "installed-hook")
         assert "api_error" in data and "HTTP 400" in data and "private-example" not in data
+        assert 'compaction failed' in msg['subject'] and 'send it a message' in msg['body']
         assert msg["clientNonce"] and not msg["trigger"]
     finally:
         host.close()
