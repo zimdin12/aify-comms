@@ -110,6 +110,16 @@ test("an absent outbox is quiet, but a drain error is reported once per message"
   assert.equal(fs.existsSync(file), false, "the next pass can recover and settle the record");
 });
 
+test('a failed end retains its original timestamp and masked cause on replay', async t => {
+  const f = await fixture(t);
+  const failed = { ...END, failure: 'api_error: invalid [redacted]' };
+  assert.ok(f.outbox.remember(failed));
+  assert.equal(f.outbox.remember({ ...failed, failure: {} }), null);
+  await f.outbox.drain(END.agentId, f.post, () => {});
+  const { agentId, ...body } = failed;
+  assert.deepEqual(f.requests, [{ url: `/agents/${agentId}/turn-event`, body }]);
+});
+
 test("only an intact published native end under the exact lifetime directory is sendable", async t => {
   const f = await fixture(t);
   const good = f.outbox.remember(END);

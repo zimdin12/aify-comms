@@ -562,8 +562,15 @@ The transcript check `isInterruptMarker` went away with the Stop gate in #64. Es
 prompt indefinitely. Reinstall the Claude client with Claude Code 2.1.335 or newer on PATH. The
 hook does not cover exit or a queued message interrupting the turn.
 
-`StopFailure` ends the turn and sends a dashboard notice. The agent can still read `online` after
-an error: the notice reports failure, not a successful finish or a change to `blocked`.
+`StopFailure` ends the turn and sends a dashboard notice. With failure-aware hooks and aify-env
+it reads `blocked` with the masked error until the next turn starts. An older host or hook reports
+a plain end instead, so the agent can still read `online` after an error.
+
+A prompt queued **inside Claude** can fire `UserPromptSubmit` before the prior turn ends, with the
+same prompt ID. If the queued work then starts without another hook, a managed agent's fresh working
+screen takes precedence. For a resident session Env cannot see the screen: the agent can look idle
+(or still blocked after a failure) until its next tool call. A distinct start after the end wins over
+any delayed replay of that end.
 
 Other possible misreadings from the 2026-09-26 trace:
 - **Assistant text that looks like a spinner line** (a line starting `* `, `· ` or `✻ ` and ending in

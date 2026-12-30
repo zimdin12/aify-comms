@@ -5,7 +5,7 @@
 //
 // Hooks post turn state to Env's loopback descriptor, without Comms credentials. The native Claude
 // end also leaves an immutable record until a receipt; other edges keep the direct post only.
-// Env delivery never waits for stdin. Startup evidence and failure notices require bounded native JSON.
+// Native Claude ends and startup read bounded JSON. Even a missing payload closes a native turn.
 
 import path from "node:path";
 import fs from "node:fs";
@@ -54,11 +54,11 @@ function turnEvent(kind, env, firedAtUs = hookFiredAtUs(env)) {
   return EVENTS.has(kind) && validTurnIdentity(event) ? event : null;
 }
 
-function sendTurnEvent({ agentId, instance, lifetime, kind, firedAtUs }, endpoint) {
+function sendTurnEvent({ agentId, instance, lifetime, kind, firedAtUs, failure }, endpoint) {
   if (!endpoint) return null;
   return fetch(new URL(`/agents/${encodeURIComponent(agentId)}/turn-event`, endpoint), {
     method: "POST", headers: { "content-type": "application/json" },
-    body: JSON.stringify({ instance, lifetime, kind, firedAtUs }),
+    body: JSON.stringify({ instance, lifetime, kind, firedAtUs, failure }),
     redirect: "manual", credentials: "omit", signal: AbortSignal.timeout(TIMEOUT_MS),
   });
 }
@@ -188,14 +188,18 @@ if (isEntrypoint) {
     readNativeHookPayload().then(payload => postEnvResidentStarted(process.argv[3], payload))
       .finally(() => process.exit(0));
   } else if (process.argv[2] === "turn-end" && process.argv[3] === "--claude-native-end") {
-    // ASYMMETRY(claude): Stop, Interrupt and StopFailure close immediately, even if Comms is down.
+    // ASYMMETRY(claude): one stamped end, with an optional masked reason older hosts ignore.
     const event = turnEvent("turn-end", process.env);
-    const notice = readNativeHookPayload().then(async payload => {
-      if (!event || payload?.hook_event_name !== "StopFailure") return;
-      const { failureNotices, failureRecord } = await import("./claude-failure.mjs");
-      await failureNotices()?.send(failureRecord(event, payload));
-    });
-    Promise.allSettled([postNativeClaudeEnd(event), notice]).then(() => process.exit(0));
+    readNativeHookPayload().then(async payload => {
+      if (!event || payload?.hook_event_name !== 'StopFailure') return postNativeClaudeEnd(event);
+      const module = await import('./claude-failure.mjs').catch(() => null);
+      const notice = module?.failureRecord(event, payload);
+      if (!notice) return postNativeClaudeEnd(event);
+      await Promise.allSettled([
+        postNativeClaudeEnd({ ...event, failure: notice.text }),
+        module.failureNotices()?.send(notice),
+      ]);
+    }).finally(() => process.exit(0));
   } else {
     process.stdin.on("data", () => {});
     process.stdin.on("error", () => {});

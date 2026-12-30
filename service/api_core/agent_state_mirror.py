@@ -15,6 +15,7 @@ class Record:
     lifetime: str | None
     state: str
     busy: bool | None = None  # the record's validated top-level busy: the operational view's only busy (SW2)
+    failure: str = ''
 
 
 @dataclass(frozen=True)
@@ -57,7 +58,10 @@ def prepare(body, applied_at):
 
 def record_of(r):
     """One validated record's detached fields, from a publication or from its saved `record_json` (SW1)."""
-    return Record(r['agentId'], r['lifetime'], r['state'], r['busy'])
+    cause = r.get('stateCause', '')
+    prefix = 'turn-failed: '
+    failure = cause[len(prefix):] if r['state'] == 'blocked' and cause.startswith(prefix) else ''
+    return Record(r['agentId'], r['lifetime'], r['state'], r['busy'], failure)
 
 
 class Mirror:

@@ -30,6 +30,7 @@ class Holder:
     state: str
     lifetime: str | None
     applied_at: str | None
+    failure: str = ''
 
 
 @dataclass(frozen=True)
@@ -60,6 +61,7 @@ class View:
     holds_delivery: object  # True | False | None (unknown)
     run_occupied: bool
     usage_limited_until: str | None = None  # set only beside the `blocked` the usage row serves
+    failure: str = ''
 
 
 def availability_of(publisher, at):
@@ -95,7 +97,7 @@ def holders_of(binding, machine, agent_id):
             continue
         if availability != FRESH and not rows:
             unreadable = True  # its rows cannot be trusted to say the agent is absent
-        holders += [Holder(availability, r.busy, r.state, r.lifetime, publisher.data_applied_at) for r in rows]
+        holders += [Holder(availability, r.busy, r.state, r.lifetime, publisher.data_applied_at, r.failure) for r in rows]
     return Holders(tuple(holders), unreadable)
 
 
@@ -147,7 +149,8 @@ def comms_view(holders, messaging):
         if messaging.usage_limited_until is not None and status in USAGE_BLOCKABLE_WORDS:
             status, limited = 'blocked', messaging.usage_limited_until  # its pool is at its limit: no turn can run
     return View(status, last_known, not messaging.delivery_path_missing, eligibility, busy, holds,
-                messaging.run_occupied, limited if status == 'blocked' else None)
+                messaging.run_occupied, limited if status == 'blocked' else None,
+                fresh[0].failure if status == 'blocked' and limited is None else '')
 
 
 # The readers, eligibility first. Each is pure over a View.

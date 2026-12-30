@@ -855,8 +855,12 @@ uses a nonce keyed by lifetime, session and prompt, so a replay cannot close a n
 second notice. With no prompt ID, only replays of the original stamped event deduplicate. A notice
 is not an answer to a pending request, even if the API error contains a completion keyword.
 
-Claude can fire
-`Stop` before it writes the final transcript line. When the final message has no text, the Stop
+A failed turn carries the same masked text as an optional `failure` on the single ordered `turn-end`.
+Older hosts ignore it and still close the turn. New hosts report `blocked`, not busy, with the reason
+in `stateCause` prefixed by `turn-failed: `. Older Comms accepts that field without displaying it.
+The next start clears the failure. No second event can arrive late and re-block a new turn.
+
+Claude can fire `Stop` before it writes the final transcript line. When the final message has no text, the Stop
 payload can omit `last_assistant_message`, leaving the same visible tail as a turn that will
 continue. The old gate could suppress a real end, leave aify-env's turn open, and block queued work.
 

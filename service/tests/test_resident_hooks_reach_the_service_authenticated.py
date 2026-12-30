@@ -372,7 +372,7 @@ def test_only_claude_with_interrupt_support_gets_the_hook(tmp_path):
         assert "echo mine" in _commands(hooks["PermissionRequest"])
 
 
-def test_native_failure_sends_a_masked_dashboard_notice_without_changing_the_env_end(installed, tmp_path):
+def test_native_failure_sends_one_end_with_the_same_masked_error_as_the_dashboard(installed, tmp_path):
     hooks = json.loads((installed / ".claude/settings.json").read_text())["hooks"]
     host, comms = _Stub(host="127.0.0.1"), _Stub()
     try:
@@ -387,7 +387,9 @@ def test_native_failure_sends_a_masked_dashboard_notice_without_changing_the_env
         assert len(host.requests) == 4
         for route, data, key in host.requests:
             assert (route, json.loads(data)["kind"], key) == ("/agents/installed-hook/turn-event", "turn-end", None)
-            assert "private-example" not in data and "HTTP 400" not in data
+            assert "private-example" not in data
+        assert all('failure' not in json.loads(data) for _, data, _ in host.requests[:-1])
+        assert json.loads(host.requests[-1][1])['failure'] == 'api_error: HTTP 400 [redacted]'
         assert len(comms.requests) == 1
         route, data, key = comms.requests[0]
         msg = json.loads(data)

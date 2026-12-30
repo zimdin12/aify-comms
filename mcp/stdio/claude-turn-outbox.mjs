@@ -25,7 +25,9 @@ export function validTurnIdentity(event) {
 }
 
 function isNativeEnd(event) {
-  return validTurnIdentity(event) && event.kind === "turn-end" && Object.keys(event).length === 5;
+  if (!validTurnIdentity(event) || event.kind !== 'turn-end') return false;
+  if (!Object.hasOwn(event, 'failure')) return Object.keys(event).length === 5;
+  return Object.keys(event).length === 6 && typeof event.failure === 'string' && event.failure.length <= 1024;
 }
 
 function syncDirectory(dir) {

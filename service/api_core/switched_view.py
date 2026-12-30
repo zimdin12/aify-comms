@@ -129,7 +129,9 @@ def last_known_api(view):
 
 
 def note_of(view):
-    """The status note beside a switched word: why it is unknown, or why its pool's limit blocks it, or nothing."""
+    """The current failure, quota limit or reason a state is unknown."""
+    if view.status == 'blocked' and view.failure:
+        return view.failure
     if view.status == 'blocked' and view.usage_limited_until is not None:
         # 'by': with OpenAI's account-wide limit_reached no window says which one hit, so the time is the latest reset.
         reset = f'; resets by {view.usage_limited_until}' if view.usage_limited_until else '; reset time not known'
