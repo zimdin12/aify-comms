@@ -192,6 +192,26 @@ test("0.9.8: a DM the service stored unwoken is sent ONCE and clears the box; a 
   assert.equal(refused.els["chat-composer-body"].value, "hello there", "a refusal stored nothing, so the text stays");
 }));
 
+test("a channel post that woke nobody says so", () => withStubDocument(async () => {
+  const made = [];
+  const create = document.createElement;
+  document.createElement = (...args) => { const el = create(...args); made.push(el); return el; };
+  const h = sendHarness({ selected: "channel:ops", sendMessage: async () => (
+    { ok: true, messageId: "1792-abc", dispatchRuns: [], notStarted: [{ targetAgentId: "peer", reason: "offline" }] }) });
+  await h.controller.send();
+  assert.deepEqual(made.map((el) => el.textContent).filter((text) => text?.startsWith("Posted")), ["Posted to #ops; no member was woken"]);
+}));
+
+test("a channel's bar shows its wake policy and the members with a choice of their own", () => withStubDocument(async () => {
+  const h = pulseHarness({ selected: "channel:ops" });
+  h.state.chat.channels = [{ name: "ops", members: ["alice", "bob"], memberCount: 2, wakePolicy: "all", memberWakePolicies: { bob: "mentions" } }];
+  h.controller.render();
+  const bar = h.els["chat-conv-actions"].innerHTML;
+  assert.match(bar, /data-chat-channel-action="wake-all" data-channel="ops" aria-pressed="true"/);
+  assert.match(bar, />bob \(mentions\)</);
+  assert.match(bar, />alice</);
+}));
+
 test("a send acknowledged without a usable message id keeps the text, subject, draft and reply", () => withStubDocument(async () => {
   // Review of the 0.9.8 dashboard plan: [], {}, 7 or "  " passed a truthiness check and cleared the box.
   for (const messageId of [undefined, [], {}, 7, "   "]) {

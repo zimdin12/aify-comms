@@ -82,7 +82,7 @@ CREATE TABLE IF NOT EXISTS read_receipts (
 
 CREATE TABLE IF NOT EXISTS channels (
     name TEXT PRIMARY KEY,
-    default_notify TEXT NOT NULL DEFAULT 'all',
+    wake_policy TEXT NOT NULL DEFAULT 'all',
     description TEXT DEFAULT '',
     created_by TEXT NOT NULL,
     created_at TEXT NOT NULL
@@ -92,7 +92,7 @@ CREATE TABLE IF NOT EXISTS channel_members (
     channel_name TEXT NOT NULL,
     agent_id TEXT NOT NULL,
     joined_at TEXT NOT NULL,
-    notify TEXT NOT NULL DEFAULT 'all',
+    wake_policy TEXT, -- NULL follows the channel
     PRIMARY KEY (channel_name, agent_id),
     FOREIGN KEY (channel_name) REFERENCES channels(name) ON DELETE CASCADE
 );

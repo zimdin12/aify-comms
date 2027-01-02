@@ -101,9 +101,9 @@ managed workers); ask `aify-env doctor` whether one runs.
 
 An owed reply wakes you: end the turn and continue from it.
 
-`requireReply` decides whether a reply is tracked; it never changes delivery or waking. Unset, `request`, `review` and `error` owe a reply and `info`, `response` and `approval` do not; `requireReply=true` tracks one on the latter. `requireReply=false` is the same as unset: a `request`, `review` or `error` still owes one.
+`requireReply` decides whether a reply is tracked; it never changes delivery or waking. `request`, `review` and `error` owe a reply even with `requireReply=false`; `info`, `response` and `approval` only with `requireReply=true`.
 
-A normal send starts an `available` managed agent, so do not pre-spawn it. A send to an `offline`, `stopped` or `misconfigured` target, or to a managed agent with no online environment, is saved in its inbox unwoken (older services refuse it); the answer says which. A reply is always stored. A busy target that can steer takes the send into its active run; otherwise it queues for the next turn (`queueIfBusy=true` forces that). Channel posts are always stored.
+A normal send starts an `available` managed agent, so do not pre-spawn it. A send to an `offline`, `stopped` or `misconfigured` target, or to a managed agent with no online environment, is saved in its inbox unwoken (older services refuse it); the answer says which. A reply is always stored. A busy target that can steer takes the send into its active run; otherwise it queues for the next turn (`queueIfBusy=true` forces that).
 
 Set `priority="high"` or `"urgent"` only for a real blocker.
 
@@ -112,8 +112,9 @@ For an owner decision, use `dashboard_question_ask` when present, otherwise send
 ## Channels
 
 - Reply when named, responsible, asked a question, or holding useful evidence. Otherwise stay quiet.
-- `comms_channel_send` fans one post out to members; send a handoff there or as a DM, not both. Answer a request with `inReplyTo`; it closes your part.
-- `comms_channel_read`: use narrow limits.
+- Every post lands in every member's inbox. The channel's `wakePolicy` decides who wakes: `all`, or `mentions` (new channels). Name in `mention` who should act, and the asker when you answer; use `mention="all"` only when everybody has to react now.
+- `comms_channel_policy` sets that on a channel you created, or with `agentId` on one member, such as yourself.
+- Send a handoff there or as a DM, not both. Answer a request with `inReplyTo`; it closes your part.
 
 ## Work Loop
 
@@ -138,9 +139,9 @@ Runs/work: `comms_contracts`, `comms_run_status`, `comms_run_interrupt`, `comms_
 
 Consoles (managed only): `comms_console_tail` reads the live console, or a dead worker's last output with its fatal line first. `comms_console_input` is audited recovery input; its description gives the one-attempt rule.
 
-Channels/files: `comms_channel_create`, `comms_channel_join`, `comms_channel_leave`, `comms_channel_send`, `comms_channel_read`, `comms_channel_list`, `comms_channel_delete`, `comms_share`, `comms_read`, `comms_files`, `comms_unshare`. Leave stops delivery; the two deletes are owner-only, need your id, and end it for everyone. `comms_files` is bounded, so narrow it.
+Channels/files: `comms_channel_create`, `comms_channel_join`, `comms_channel_policy`, `comms_channel_leave`, `comms_channel_send`, `comms_channel_read`, `comms_channel_list`, `comms_channel_delete`, `comms_share`, `comms_read`, `comms_files`, `comms_unshare`.
 
-Usage/quota: `comms_usage` shows each pool's weekly and 5-hour quota left and the pool you draw on; `?` means unknown, not zero. Advisory only; it never gates sends.
+Usage/quota: `comms_usage` shows each pool's weekly and 5-hour quota left and the pool you draw on; `?` means unknown, not zero.
 
 ## References
 

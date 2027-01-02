@@ -53,6 +53,8 @@ def _dummy(annotation):
     if origin is typing.Union:
         options = [a for a in typing.get_args(annotation) if a is not type(None)]
         return _dummy(options[0]) if options else None
+    if origin is typing.Literal:
+        return typing.get_args(annotation)[0]
     if origin in (list, tuple, set) or annotation in (list, tuple, set):
         return []
     if origin is dict or annotation is dict:

@@ -110,7 +110,7 @@ export function registerSendTools(server, z) {
 
   server.tool(
     "comms_channel_send",
-    "Post to a channel. Store for everyone. Wake members set to all plus those in mention (ids or 'all'). Offline members: see Not started. Requests and reviews ask only those woken for a reply.",
+    "Post to a channel. Store for everyone. Wake those in mention (ids or 'all') and members on wakePolicy all. Offline members: see Not started. Requests and reviews ask only those woken for a reply.",
     {
       channel: z.string(),
       from: z.string().describe("Your agent ID"),

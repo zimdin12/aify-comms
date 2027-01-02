@@ -53,7 +53,7 @@ export async function chatSendMessage({ isChannel, target, identity, body, expec
     return api(`/channels/${encodeURIComponent(target)}/send`, {
       method: 'POST',
       body: JSON.stringify({
-        from_agent: identity, channel: target, body,
+        from_agent: identity, channel: target, body, mention: 'all',
         ...(type ? { type } : {}),
         ...(priority && priority !== 'normal' ? { priority } : {}),
         ...(queueIfBusy ? { queueIfBusy: true } : {}),

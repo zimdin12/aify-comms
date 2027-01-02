@@ -263,7 +263,7 @@ class ApiV2RegressionTests(FastApiTestCase):
                bridge_id="bridge-current", runtime="hermes")
         response = self.client.post(
             "/api/v1/channels",
-            json={"name": "room", "description": "", "createdBy": "alice"},
+            json={"name": "room", "description": "", "createdBy": "alice", "wakePolicy": "all"},
         )
         self.assertEqual(response.status_code, 200, response.text)
         response = self.client.post("/api/v1/channels/room/join", json={"agentId": "cold-worker"})

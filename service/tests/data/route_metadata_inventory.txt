@@ -71,6 +71,7 @@ JsonApiRoute PATCH /api/v1/agents/{agent_id}/runtime-state name=update_agent_run
 JsonApiRoute PATCH /api/v1/agents/{agent_id}/session-handle name=update_agent_session_handle status=- response_model=- tags=api deps=0 in_schema=True
 JsonApiRoute PATCH /api/v1/agents/{agent_id}/session-mode name=switch_agent_session_mode status=- response_model=- tags=api deps=0 in_schema=True
 JsonApiRoute PATCH /api/v1/agents/{agent_id}/usage-source name=patch_usage_source status=- response_model=- tags=api deps=0 in_schema=True
+JsonApiRoute PATCH /api/v1/channels/{name} name=set_wake_policy status=- response_model=- tags=api deps=0 in_schema=True
 JsonApiRoute PATCH /api/v1/dispatch/controls/{control_id} name=update_dispatch_control status=- response_model=- tags=api deps=0 in_schema=True
 JsonApiRoute PATCH /api/v1/dispatch/runs/{run_id} name=update_dispatch_run status=- response_model=- tags=api deps=0 in_schema=True
 JsonApiRoute PATCH /api/v1/environments/controls/{control_id} name=update_environment_control status=- response_model=- tags=api deps=0 in_schema=True

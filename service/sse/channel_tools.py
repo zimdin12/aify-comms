@@ -18,7 +18,7 @@ from service.sse.sdk import Context
 from pydantic import Field
 
 from service.clock import ISO_SECONDS
-from service.models import NoticeLevel
+from service.models import WakePolicy, WakePolicyOrChannel
 from service.sse.api_client import call
 from service.sse.caller import caller_id
 from service.sse.registration import register_tools
@@ -47,7 +47,7 @@ async def comms_channel_create(
     ctx: Context,
     name: str,
     description: str | None = None,
-    defaultNotify: NoticeLevel | None = None,
+    wakePolicy: WakePolicy | None = Field(default=None, description="Default: mentions"),
 ):
     """Create a channel (group chat). You join it automatically."""
     if refusal := _bad_name(name):
@@ -55,8 +55,8 @@ async def comms_channel_create(
     body = {"name": name, "createdBy": caller_id(ctx)}
     if description is not None:
         body["description"] = description
-    if defaultNotify is not None:
-        body['defaultNotify'] = defaultNotify
+    if wakePolicy is not None:
+        body["wakePolicy"] = wakePolicy
     await call("POST", "/channels", body)
     return f"Channel #{name} created. You're a member."
 
@@ -65,23 +65,33 @@ async def comms_channel_join(
     ctx: Context,
     channel: str,
     agentId: str | None = None,
-    notify: NoticeLevel | None = None,
 ):
-    """Join or add a member. Set your own notices, or any member's as owner."""
+    """Join a channel, or add a member."""
     me = caller_id(ctx)
     target = agentId or me
     if refusal := _bad_name(channel):
         return refusal
-    body = {"agentId": target}
-    if notify is not None:
-        body.update(notify=notify, requestedBy=me)
-    r = await call("POST", f"{_path(channel)}/join", body)
+    r = await call("POST", f"{_path(channel)}/join", {"agentId": target})
     action = "Joined" if target == me else f"Added {target} to"
     return f"{action} #{channel}. Members: {', '.join(r.get('members') or [])}"
 
 
-async def comms_channel_leave(ctx: Context, channel: str = Field(description="Channel name to leave")):
-    """Leave a channel: removes only your membership. The channel and its history stay for every other member."""
+async def comms_channel_policy(
+    ctx: Context,
+    channel: str,
+    wakePolicy: WakePolicyOrChannel,
+    agentId: str | None = None,
+):
+    """Set who a post wakes: all members or only its mentions. For a channel you created, or with agentId for one member ('channel': follow it again)."""
+    if refusal := _bad_name(channel):
+        return refusal
+    body = {"wakePolicy": wakePolicy, "requestedBy": caller_id(ctx), **({"agentId": agentId} if agentId else {})}
+    await call("PATCH", _path(channel), body)
+    return f"Set {f'{agentId} in ' if agentId else ''}#{channel} to {wakePolicy}."
+
+
+async def comms_channel_leave(ctx: Context, channel: str):
+    """Leave a channel. It and its history stay for the other members."""
     me = caller_id(ctx)
     if refusal := _bad_name(channel):
         return refusal
@@ -92,8 +102,8 @@ async def comms_channel_leave(ctx: Context, channel: str = Field(description="Ch
 
 
 async def comms_channel_read(
-    channel: str = Field(description="Channel name"),
-    limit: float | None = Field(default=None, description="Number of messages (default: 20, newest first)"),
+    channel: str,
+    limit: float | None = Field(default=None, description="Default: 20, newest first"),
 ):
     """Read recent messages from a channel."""
     if refusal := _bad_name(channel):
@@ -117,12 +127,12 @@ async def comms_channel_list():
     if not channels:
         return "No channels."
     return "\n".join(
-        f"#{c.get('name')} -- {c.get('description') or '(no description)'} | {len(c.get('members') or [])} members, {c.get('messageCount')} messages"
+        f"#{c.get('name')} -- {c.get('description') or '(no description)'} | {len(c.get('members') or [])} members, {c.get('messageCount')} messages, wakes {c.get('wakePolicy')}"
         for c in channels
     )
 
 
-async def comms_channel_delete(ctx: Context, channel: str = Field(description="Channel name to delete")):
+async def comms_channel_delete(ctx: Context, channel: str):
     """DESTRUCTIVE. Deletes a channel YOU created, its membership and EVERY message posted to it, shared history for every member. There is no undo. To stop receiving a channel, LEAVE it: deleting ends it for everybody."""
     try:
         await call("DELETE", f"{_path(channel)}?requestedBy={quote(caller_id(ctx), safe='')}")
@@ -131,7 +141,7 @@ async def comms_channel_delete(ctx: Context, channel: str = Field(description="C
     return f"Deleted channel #{channel} and its messages."
 
 
-TOOLS = (comms_channel_create, comms_channel_join, comms_channel_leave, comms_channel_read, comms_channel_list, comms_channel_delete)
+TOOLS = (comms_channel_create, comms_channel_join, comms_channel_policy, comms_channel_leave, comms_channel_read, comms_channel_list, comms_channel_delete)
 
 
 def register(mcp_server) -> None:

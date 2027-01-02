@@ -201,6 +201,21 @@ export function deliveryToastFor(response, to) {
   return { tone: 'ok', text: `Sent to ${to}` };
 }
 
+// Who a post in this channel wakes. The page's own posts always wake every member (message-transport.mjs).
+export function wakePolicyToggleHtml(name, policy, readOnly) {
+  if (!policy) return '';
+  const seg = (value, label, title) => `<button class="seg${policy === value ? ' active' : ''}" data-chat-channel-action="wake-${value}" data-channel="${esc(name)}" aria-pressed="${policy === value}" title="${title}"${readOnly ? ' disabled' : ''}>${label}</button>`;
+  return `<span class="chat-view-toggle" role="group" aria-label="Who a post in ${esc(name)} wakes">`
+    + seg('all', 'Wake all', "An agent's post wakes every member")
+    + seg('mentions', 'Wake mentioned', "An agent's post wakes only the members it names. Your own posts here still wake everyone.")
+    + '</span>';
+}
+
+export function channelToastFor(response, name) {
+  const unwoken = response?.notStarted?.length && !response.dispatchRuns?.length;
+  return unwoken ? { tone: 'warn', text: `Posted to #${name}; no member was woken` } : { tone: 'ok', text: `Posted to #${name}` };
+}
+
 // Per-agent analytics panel (reuses GET /analytics/agent/{id} — the revamped metrics).
 // Pure HTML builder so it can be unit-tested and rendered into the timeline area.
 export function renderAnalyticsPanelHtml(agentId, data) {

@@ -194,6 +194,17 @@ test("_runSig reads EITHER spelling of the target agent", () => {
   });
 });
 
+test("a wake policy changed elsewhere moves the channel signature", () => {
+  const channel = { name: "ops", unreadCount: 0, memberCount: 2, wakePolicy: "all", memberWakePolicies: {} };
+  withData({ chat: { channels: [channel] } }, () => {
+    const before = JSON.stringify(_chatChanSig());
+    for (const change of [{ wakePolicy: "mentions" }, { memberWakePolicies: { ben: "mentions" } }]) {
+      state.chat.channels = [{ ...channel, ...change }];
+      assert.notEqual(JSON.stringify(_chatChanSig()), before, JSON.stringify(change));
+    }
+  });
+});
+
 test("_chatChanSig survives channels being absent", () => {
   // `(state.chat.channels || [])`. Channels are undefined until the first chat load, and this runs on
   // every render pass from boot.

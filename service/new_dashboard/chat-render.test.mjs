@@ -13,7 +13,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
-  deliveryToastFor,
+  channelToastFor, deliveryToastFor, wakePolicyToggleHtml,
   messageHtml,
   railItemHtml,
   renderAnalyticsPanelHtml,
@@ -120,6 +120,22 @@ test("renderAnalyticsPanelHtml tolerates byPeer arriving as a non-array", () => 
 // These already covered the three builders below; they moved with the code rather than being
 // rewritten. The subject-echo group is long because every one of its cases is a real message shape
 // the API produces — an exact echo, an 80-char derived slice, a deliberately short subject.
+test("a channel post that woke nobody is not reported as an ordinary post", () => {
+  const offline = [{ targetAgentId: "peer", reason: "offline" }];
+  assert.deepEqual(channelToastFor({ dispatchRuns: [], notStarted: offline }, "dev"),
+    { tone: "warn", text: "Posted to #dev; no member was woken" });
+  assert.deepEqual(channelToastFor({ dispatchRuns: [{ status: "queued" }], notStarted: offline }, "dev"),
+    { tone: "ok", text: "Posted to #dev" });
+});
+
+test("the wake policy toggle shows the channel's policy and is inert for a read-only viewer", () => {
+  const pressed = (html) => [...html.matchAll(/class="seg active" data-chat-channel-action="([^"]+)" data-channel="([^"]+)" aria-pressed="true"/g)].map((m) => m.slice(1));
+  assert.deepEqual(pressed(wakePolicyToggleHtml("ops", "mentions", false)), [["wake-mentions", "ops"]]);
+  assert.deepEqual(pressed(wakePolicyToggleHtml("ops", "all", false)), [["wake-all", "ops"]]);
+  assert.equal((wakePolicyToggleHtml("ops", "all", true).match(/ disabled/g) || []).length, 2);
+  assert.equal(wakePolicyToggleHtml("ops", undefined, false), "", "a list not loaded yet claims no policy");
+});
+
 test("deliveryToastFor maps the send response to the truthful ladder", () => {
   assert.equal(deliveryToastFor({ runs: [{ steered: true }] }, "x").text, "Steered into x's active turn");
   assert.equal(deliveryToastFor({ runs: [{ status: "queued" }] }, "x").tone, "info");

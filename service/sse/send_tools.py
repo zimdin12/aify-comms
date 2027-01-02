@@ -131,7 +131,7 @@ async def comms_channel_send(
     queueIfBusy: bool | None = Field(default=None, description="Queue instead of steering"),
     mention: list[str] | Literal['all'] | None = None,
 ):
-    """Post to a channel. Store for everyone. Wake members set to all plus those in mention (ids or 'all'). Offline members: see Not started. Requests and reviews ask only those woken for a reply."""
+    """Post to a channel. Store for everyone. Wake those in mention (ids or 'all') and members on wakePolicy all. Offline members: see Not started. Requests and reviews ask only those woken for a reply."""
     if not SAFE_NAME.match(channel):
         return tool_error(f'Invalid channel name: must be 1-128 alphanumeric chars, dots, hyphens, underscores. Got: "{channel}"')
     force_queue = queueIfBusy is True

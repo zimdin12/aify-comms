@@ -60,7 +60,7 @@ class RefusalsAreCounted(FastApiTestCase):
         self.assertEqual(self.counts('another')[('wake', '')], 0)
 
     def test_a_channel_member_that_was_not_woken_counts_too(self):
-        self.ok(self.client.post('/api/v1/channels', json=dict(name='room', createdBy='asker')))
+        self.ok(self.client.post('/api/v1/channels', json=dict(name='room', createdBy='asker', wakePolicy='all')))
         self.ok(self.client.post('/api/v1/channels/room/join', json=dict(agentId='sleeper')))
         answer = self.ok(self.client.post('/api/v1/channels/room/send', json=dict(channel='room', from_agent='asker', body='b')))
         self.assertEqual(self.raised(), {('wake', ''): 1, ('wake', answer['notStarted'][0]['recipientStatus']): 1})

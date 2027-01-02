@@ -11,7 +11,7 @@ class ChannelReplies(FastApiTestCase):
     def setUp(self):
         super().setUp()
         for channel in ('review', 'other'):
-            self.post('channels', name=channel, createdBy='owner')
+            self.post('channels', name=channel, createdBy='owner', wakePolicy='all')
         for member in ('first', 'second', 'third'):
             self.post('agents', agentId=member, role='coder', runtime='claude-code',
                       bridgeId='bridge-' + member, sessionMode='resident', runtimeConfig={'channelEnabled': True})

@@ -228,6 +228,17 @@ test("a confirmed channel delete names its actor, which the service requires", a
   } finally { h.restore(); }
 });
 
+test("the wake policy buttons set the channel's policy as the operator", async () => {
+  const h = withMessages();
+  try {
+    await chatChannelAction("wake-mentions", "general");
+    await chatChannelAction("wake-all", "general");
+    assert.deepEqual(mutating(h), ["PATCH /channels/general", "PATCH /channels/general"]);
+    assert.deepEqual(h.sent.filter((r) => r.method === "PATCH").map((r) => JSON.parse(r.body)),
+      [{ wakePolicy: "mentions", requestedBy: "dashboard" }, { wakePolicy: "all", requestedBy: "dashboard" }]);
+  } finally { h.restore(); }
+});
+
 test("an unknown channel action sends nothing", async () => {
   const h = withMessages({ confirm: true });
   try {

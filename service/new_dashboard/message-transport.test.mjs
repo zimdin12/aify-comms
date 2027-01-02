@@ -53,6 +53,7 @@ test("a channel send carries from_agent AND channel — the bare {from, body} sh
   assert.equal(sent().from_agent, "me");
   assert.equal(sent().channel, "dev", "the channel is named in the BODY as well as the path");
   assert.equal(sent().body, "hello");
+  assert.equal(sent().mention, "all", "a post from the page wakes the members of a channel on mentions");
 });
 
 test("subject and inReplyTo are NOT sent to a channel — they are not in its contract", async () => {

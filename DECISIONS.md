@@ -40,6 +40,16 @@ With a record, `scripts/chain-handoff.sh` runs the recorded aify-env with the re
 
 `scripts/stack-record.mjs` is a second reader beside aify-wrapper's, because it runs before the pinned Wrapper is installed. The example records aify-env ships, `docs/stack-install-v1-examples.json`, hold both to the same verdicts. Whether a recorded aify-env is new enough is judged by what it can do and by `MINIMUM_AIFY_ENV_VERSION`, never by its commit: commits have no order without the history.
 
+## 2027-01-02: a channel says who its posts wake, and a new one wakes only whom they name
+
+Members could choose between every post and mentions ([Comms #73](https://github.com/zimdin12/aify-comms/issues/73)), but the level was copied to each member on joining and started at `all`, so one post woke a whole team and nothing could change that later ([Comms #164](https://github.com/zimdin12/aify-comms/issues/164)).
+
+A channel now has one `wakePolicy`, `all` or `mentions`, and its creator or the operator can change it at any time with `comms_channel_policy` or on the page. New channels start with `mentions`. It counts at once for every member without a choice of its own. A member's row holds a value only when one was made for that member, by itself, the creator or the operator; `channel` clears it. `defaultNotify` and the `notify` argument of `comms_channel_join` are gone, and a request that still sends one is refused, because ignoring it would leave a channel quieter than asked.
+
+The migration changes who is woken for nobody: a channel keeps its level, and a member whose level equals its channel's follows it from then on.
+
+Every post is still stored for every member. A post that named nobody in a channel where everyone is on `mentions` tells its writer so. A post from the page always wakes everyone, because the operator who writes there expects to be heard.
+
 ## 2026-12-23: the installer offers the aify-env it was tested with
 
 An update of Comms left aify-env and aify-wrapper at their old versions and said nothing ([Comms #122](https://github.com/zimdin12/aify-comms/issues/122)). When the recorded aify-env can run the install but is not the pinned one, the installer now asks whether to bring the pinned one. It never swaps it without a yes, because the installed one may be somebody's choice and a hash cannot say which is newer. After a no, or with nobody to ask, the install ends well and its last lines say what stayed.

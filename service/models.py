@@ -731,11 +731,13 @@ class ClearRequest(BaseModel):
     olderThanHours: Optional[float] = None
 
 
-NoticeLevel = Literal['all', 'mentions']
+WakePolicy = Literal['all', 'mentions']
+WakePolicyOrChannel = Literal[WakePolicy, 'channel']  # 'channel': a member follows its channel again
 
 
 class ChannelCreate(BaseModel):
-    defaultNotify: NoticeLevel = 'all'
+    wakePolicy: WakePolicy = 'mentions'
+    defaultNotify: None = None  # Retired: a bridge that still sends it is refused, not ignored.
     name: str
     description: Optional[str] = None
     createdBy: str
@@ -757,8 +759,10 @@ class ChannelMessage(BaseModel):
 
 class ChannelMember(BaseModel):
     agentId: str
+    notify: None = None  # Retired, as `ChannelCreate.defaultNotify` is.
 
 
-class ChannelJoin(ChannelMember):
-    requestedBy: str = ''
-    notify: NoticeLevel | None = None
+class ChannelPolicy(BaseModel):
+    wakePolicy: WakePolicyOrChannel
+    requestedBy: str = Field(min_length=1)
+    agentId: str | None = None

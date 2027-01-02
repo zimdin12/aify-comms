@@ -20,10 +20,11 @@ import { requireStoredMessage, sendOutcomeIsUnknown } from './message-transport.
 // owner rather than through this module, so nothing re-exports them.
 import {
   composerWakeNote,
-  deliveryToastFor,
+  channelToastFor, deliveryToastFor,
   messageHtml,
   railItemHtml,
   renderAnalyticsPanelHtml,
+  wakePolicyToggleHtml,
   emptyConversationHtml,
 } from './chat-render.mjs';
 
@@ -181,12 +182,13 @@ export function createChatController(deps) {
           + (readOnly ? '' : (isMember
             ? `<button class="ghost" data-chat-channel-action="leave" data-channel="${esc(id)}">Leave</button>`
             : `<button class="ghost" data-chat-channel-action="join" data-channel="${esc(id)}">Join</button>`))
+          + wakePolicyToggleHtml(id, chan.wakePolicy, readOnly)
           + (readOnly ? '' : `<button class="ghost" data-chat-channel-action="read" data-channel="${esc(id)}">Mark read</button>`
           + `<button class="ghost danger" data-chat-channel-action="delete" data-channel="${esc(id)}" title="Delete this channel">Delete</button>`)
           + addControl;
         // Member chips with remove buttons below the action row.
         if (members.length) {
-          actionsHtml += `<div class="chat-member-chips">${members.map((mbr) => `<span class="chat-member-chip">${esc(mbr)}${readOnly ? '' : `<button data-channel-remove-member="${esc(id)}" data-member="${esc(mbr)}" aria-label="Remove ${esc(mbr)}" title="Remove ${esc(mbr)}">✕</button>`}</span>`).join('')}</div>`;
+          actionsHtml += `<div class="chat-member-chips">${members.map((mbr) => `<span class="chat-member-chip">${esc(mbr)}${chan.memberWakePolicies?.[mbr] ? ` (${esc(chan.memberWakePolicies[mbr])})` : ''}${readOnly ? '' : `<button data-channel-remove-member="${esc(id)}" data-member="${esc(mbr)}" aria-label="Remove ${esc(mbr)}" title="Remove ${esc(mbr)}">✕</button>`}</span>`).join('')}</div>`;
         }
         if (paintIfChanged(actions, actionsHtml) && halfChosen && candidates.includes(halfChosen)) {
           const rebuilt = byId(`chat-add-member-${id}`);
@@ -552,12 +554,8 @@ export function createChatController(deps) {
       persistDrafts?.();
       // The reply context this send captured, not one the operator chose while it was pending (R4).
       if (state.chat.replyTo === reply) state.chat.replyTo = null;
-      if (!isChannel) {
-        const t = deliveryToastFor(response, id);
-        toast(t.text, t.tone);
-      } else {
-        toast(`Posted to #${id}`, 'ok');
-      }
+      const delivered = (isChannel ? channelToastFor : deliveryToastFor)(response, id);
+      toast(delivered.text, delivered.tone);
       // Answering a peer IS reading them (operator report 2026-07-27: "if i write to you then it
       // should disappear"). Their unread badge previously survived a reply and could only be cleared
       // by the explicit Mark-all-read button, so a conversation you had just answered still shouted

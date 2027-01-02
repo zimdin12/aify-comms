@@ -41,14 +41,16 @@ const CEILINGS = {
   // send, so a caller picks a target from the listing without a failed send first. Paid in part by
   // comms_channel_send (-47) and comms_register (-17).
   comms_agents: 115,
-  comms_channel_create: 138,
-  comms_channel_delete: 311,
-  comms_channel_join: 128,
-  comms_channel_leave: 137,
+  comms_channel_create: 105,
+  comms_channel_delete: 257,
+  comms_channel_join: 60,
+  comms_channel_leave: 76,
   comms_channel_list: 18,
-  comms_channel_read: 94,
+  // A channel's wake policy can change after it is made; the six tools around it paid for the text.
+  comms_channel_policy: 156,
+  comms_channel_read: 61,
   // #50: steer left comms_send and comms_channel_send, and requireReply=false now reads as left out.
-  comms_channel_send: 329,
+  comms_channel_send: 319,
   // 697 -> 692 in 0.7.5: the whole-hub `all` target is gone; the sentence naming it now says what
   // the three remaining targets reach without an agentId.
   comms_clear: 506,  // #47: both transports publish the same hub-wide warning

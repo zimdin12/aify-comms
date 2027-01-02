@@ -98,7 +98,7 @@ export const _envSig = () => state.environments.map((e) => [
 ]);
 export const _spawnReqSig = () => [state.spawnRequestsStatus, state.spawnRequests];
 export const _msgSig = () => state.messages.map((m) => [m.id, m.from, m.subject, m.read]);
-export const _chatChanSig = () => (state.chat.channels || []).map((c) => [c.name, c.unreadCount, c.memberCount]);
+export const _chatChanSig = () => (state.chat.channels || []).map((c) => [c.name, c.unreadCount, c.memberCount, c.wakePolicy, JSON.stringify(c.memberWakePolicies)]);
 export const _chatConvSig = () => Object.entries(state.chat.channelMessages || {}).map(([k, v]) => [k, (v || []).length]);
 // The page is drawn from the settings AND the served declarations. Keyed on the values alone, a
 // schema adopted by a retry after a failed boot fetch never repainted "Loading settings…" (0.7.1 C2).

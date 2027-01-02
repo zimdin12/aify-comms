@@ -221,6 +221,29 @@ async def _migrate_publisher_contact(db: aiosqlite.Connection):
             await db.execute(statement)
 
 
+async def _migrate_channel_wake_policy(db: aiosqlite.Connection):
+    """A channel has one wake policy; a member row holds a value only where the member chose its own."""
+    async def columns(table):
+        return {row[1] for row in await (await db.execute(f"PRAGMA table_info({table})")).fetchall()}
+
+    if not db.in_transaction:
+        await db.execute("BEGIN IMMEDIATE")
+    channels, members, old = await columns("channels"), await columns("channel_members"), "notify"
+    if "wake_policy" not in channels:
+        await db.execute("ALTER TABLE channels RENAME COLUMN default_notify TO wake_policy" if "default_notify" in channels
+                         else "ALTER TABLE channels ADD COLUMN wake_policy TEXT NOT NULL DEFAULT 'all'")
+    elif "default_notify" in channels:
+        await db.execute("ALTER TABLE channels DROP COLUMN default_notify")
+    if "wake_policy" not in members:
+        await db.execute("ALTER TABLE channel_members ADD COLUMN wake_policy TEXT")
+        if old in members:
+            await db.execute(f"UPDATE channel_members SET wake_policy = {old} WHERE {old} != "
+                             "(SELECT wake_policy FROM channels WHERE name = channel_name)")
+    if old in members:
+        await db.execute(f"ALTER TABLE channel_members DROP COLUMN {old}")
+    await db.commit()
+
+
 async def _migrate_agents_table(db: aiosqlite.Connection):
     cursor = await db.execute("PRAGMA table_info(agents)")
     existing = {row[1] for row in await cursor.fetchall()}
@@ -562,10 +585,7 @@ async def init_db(db_path: Path = None):
         await _migrate_agents_table(db)
         await _migrate_dispatch_runs_table(db)
         await _migrate_messages_table(db)
-        for table, field in (('channels', 'default_notify'), ('channel_members', 'notify')):
-            columns = await (await db.execute(f'PRAGMA table_info({table})')).fetchall()
-            if field not in {row[1] for row in columns}:
-                await db.execute(f"ALTER TABLE {table} ADD COLUMN {field} TEXT NOT NULL DEFAULT 'all'")
+        await _migrate_channel_wake_policy(db)
         await _migrate_dispatch_controls_table(db)
         await _migrate_environments_table(db)
         await _migrate_agent_sessions_table(db)

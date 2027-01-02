@@ -1,6 +1,6 @@
 // Channels: whether one exists, who is in it, and what it contains.
 //
-// Six MCP tools — `comms_channel_create`, `comms_channel_join`, `comms_channel_leave`,
+// Seven MCP tools — `comms_channel_create`, `comms_channel_join`, `comms_channel_policy`, `comms_channel_leave`,
 // `comms_channel_read`, `comms_channel_list`, `comms_channel_delete`. v0.5.4 layer 2 of the
 // server.js decomposition. (This line said "Four" and listed four while the module held five, then
 // six: a count written once and never re-measured. Everything below that says "the four" means the
@@ -35,15 +35,15 @@ export function registerChannelTools(server, z) {
     "comms_channel_create",
     "Create a channel (group chat). You join it automatically.",
     {
-      name: z.string().describe("Channel name (e.g. 'backend-team', 'code-review')"),
+      name: z.string().describe("e.g. 'code-review'"),
       from: z.string().describe("Your agent ID"),
       description: z.string().optional(),
-      defaultNotify: z.enum(['all', 'mentions']).optional(),
+      wakePolicy: z.enum(['all', 'mentions']).optional().describe("Default: mentions"),
     },
-    async ({ name, from, description, defaultNotify }) => {
+    async ({ name, from, description, wakePolicy }) => {
       try { validateName(name, "channel name"); } catch (e) { return { content: [{ type: "text", text: e.message }], isError: true }; }
 
-      await httpCall("POST", "/channels", { name, createdBy: from, description, defaultNotify });
+      await httpCall("POST", "/channels", { name, createdBy: from, description, wakePolicy });
       return { content: [{ type: "text", text: `Channel #${name} created. You're a member.` }] };
     }
   );
@@ -54,22 +54,40 @@ export function registerChannelTools(server, z) {
 
   server.tool(
     "comms_channel_join",
-    "Join or add a member. Set your own notices, or any member's as owner.",
+    "Join a channel, or add a member.",
     {
       channel: z.string(),
       from: z.string().describe("Your agent ID"),
       agentId: z.string().optional().describe("Defaults to you"),
-      notify: z.enum(['all', 'mentions']).optional(),
     },
-    async ({ channel, from, agentId, notify }) => {
+    async ({ channel, from, agentId }) => {
       const target = agentId || from;
       try { validateName(channel, "channel name"); } catch (e) { return { content: [{ type: "text", text: e.message }], isError: true }; }
 
-      const r = await httpCall("POST", `/channels/${encodeURIComponent(channel)}/join`, {
-        agentId: target, ...(notify === undefined ? {} : { notify, requestedBy: from }),
-      });
+      const r = await httpCall("POST", `/channels/${encodeURIComponent(channel)}/join`, { agentId: target });
       const action = target === from ? "Joined" : `Added ${target} to`;
       return { content: [{ type: "text", text: `${action} #${channel}. Members: ${r.members.join(", ")}` }] };
+    }
+  );
+
+  // ═══════════════════════════════════════════════════════════════════════════════
+  // 11a. comms_channel_policy -- Who a post wakes, for the channel or for one member
+  // ═══════════════════════════════════════════════════════════════════════════════
+
+  server.tool(
+    "comms_channel_policy",
+    "Set who a post wakes: all members or only its mentions. For a channel you created, or with agentId for one member ('channel': follow it again).",
+    {
+      channel: z.string(),
+      from: z.string().describe("Your agent ID"),
+      wakePolicy: z.enum(['all', 'mentions', 'channel']),
+      agentId: z.string().optional(),
+    },
+    async ({ channel, from, wakePolicy, agentId }) => {
+      try { validateName(channel, "channel name"); } catch (e) { return { content: [{ type: "text", text: e.message }], isError: true }; }
+
+      await httpCall("PATCH", `/channels/${encodeURIComponent(channel)}`, { wakePolicy, requestedBy: from, ...(agentId ? { agentId } : {}) });
+      return { content: [{ type: "text", text: `Set ${agentId ? `${agentId} in ` : ""}#${channel} to ${wakePolicy}.` }] };
     }
   );
 
@@ -79,9 +97,9 @@ export function registerChannelTools(server, z) {
 
   server.tool(
     "comms_channel_leave",
-    "Leave a channel: removes only your membership. The channel and its history stay for every other member.",
+    "Leave a channel. It and its history stay for the other members.",
     {
-      channel: z.string().describe("Channel name to leave"),
+      channel: z.string(),
       from: z.string().describe("Your agent ID"),
     },
     // NO third-party removal, deliberately, and this is where it differs from comms_channel_join.
@@ -109,8 +127,8 @@ export function registerChannelTools(server, z) {
     "comms_channel_read",
     "Read recent messages from a channel.",
     {
-      channel: z.string().describe("Channel name"),
-      limit: z.number().optional().describe("Number of messages (default: 20, newest first)"),
+      channel: z.string(),
+      limit: z.number().optional().describe("Default: 20, newest first"),
     },
     async ({ channel, limit }) => {
       try { validateName(channel, "channel name"); } catch (e) { return { content: [{ type: "text", text: e.message }], isError: true }; }
@@ -151,7 +169,7 @@ export function registerChannelTools(server, z) {
       const r = await httpCall("GET", "/channels");
       if (!r.channels.length) return { content: [{ type: "text", text: "No channels." }] };
       const lines = r.channels.map((c) =>
-        `#${c.name} -- ${c.description || "(no description)"} | ${c.members.length} members, ${c.messageCount} messages`
+        `#${c.name} -- ${c.description || "(no description)"} | ${c.members.length} members, ${c.messageCount} messages${c.wakePolicy ? `, wakes ${c.wakePolicy}` : ""}`
       );
       return { content: [{ type: "text", text: lines.join("\n") }] };
     }
@@ -167,7 +185,7 @@ export function registerChannelTools(server, z) {
     // agent received depended only on how it happened to be connected.
     "DESTRUCTIVE. Deletes a channel YOU created, its membership and EVERY message posted to it, shared history for every member. There is no undo. To stop receiving a channel, LEAVE it: deleting ends it for everybody.",
     {
-      channel: z.string().describe("Channel name to delete"),
+      channel: z.string(),
       from: z.string().describe("Your agent ID — must be the channel's creator"),
     },
     async ({ channel, from }) => {

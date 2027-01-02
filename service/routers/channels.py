@@ -107,8 +107,9 @@ async def list_channels(request: Request, agentId: Optional[str] = None):
             # the card say "N members" beside a list of N-1 -- and `len()` is the same number for
             # free. Also 4 fewer round-trips per call at the 4 channels this deployment has, which
             # is a side effect, not the reason.
-            mem_c = await db.execute("SELECT agent_id FROM channel_members WHERE channel_name = ?", (ch["name"],))
-            members = [r["agent_id"] for r in await mem_c.fetchall()]
+            mem_c = await db.execute("SELECT agent_id, wake_policy FROM channel_members WHERE channel_name = ?", (ch["name"],))
+            own_policies = {r["agent_id"]: r["wake_policy"] for r in await mem_c.fetchall()}
+            members = list(own_policies)
             history_where, history_params = _normalize_channel_history_where(ch["name"])
             msg_c = await db.execute(f"SELECT COUNT(*) FROM messages WHERE {history_where}", history_params)
             msg_count = (await msg_c.fetchone())[0]
@@ -131,6 +132,7 @@ async def list_channels(request: Request, agentId: Optional[str] = None):
                 "createdBy": ch["created_by"], "createdAt": ch["created_at"],
                 "members": members, "memberCount": len(members), "messageCount": msg_count,
                 "unreadCount": unread_count, "lastMessageAt": last_message_at,
+                "wakePolicy": ch["wake_policy"], "memberWakePolicies": {m: own for m, own in own_policies.items() if own},
             })
         return {"channels": channels}
     finally:
@@ -147,16 +149,16 @@ async def create_channel(req: ChannelCreate, request: Request):
         now = _now()
         try:
             await db.execute(
-                "INSERT INTO channels (name, description, created_by, created_at, default_notify) VALUES (?,?,?,?,?)",
-                (req.name, req.description or "", req.createdBy, now, req.defaultNotify)
+                "INSERT INTO channels (name, description, created_by, created_at, wake_policy) VALUES (?,?,?,?,?)",
+                (req.name, req.description or "", req.createdBy, now, req.wakePolicy)
             )
         except sqlite3.IntegrityError:
             # ONLY a duplicate is "already exists" (v0.7, A15). Catching everything turned a
             # `database is locked` into a false 409 that the route's lock retry never saw.
             raise HTTPException(409, f"Channel '{req.name}' already exists")
         await db.execute(
-            "INSERT INTO channel_members (channel_name, agent_id, joined_at, notify) VALUES (?,?,?,?)",
-            (req.name, req.createdBy, now, req.defaultNotify)
+            "INSERT INTO channel_members (channel_name, agent_id, joined_at) VALUES (?,?,?)",
+            (req.name, req.createdBy, now)
         )
         await db.commit()
         ws = await _get_ws(request)
@@ -185,9 +187,9 @@ async def get_channel(
         if not ch:
             raise HTTPException(404, f"Channel '{name}' not found")
 
-        mem_c = await db.execute("SELECT agent_id, notify FROM channel_members WHERE channel_name = ? ORDER BY agent_id", (name,))
-        levels = {r['agent_id']: r['notify'] for r in await mem_c.fetchall()}
-        members = list(levels)
+        mem_c = await db.execute("SELECT agent_id, wake_policy FROM channel_members WHERE channel_name = ? ORDER BY agent_id", (name,))
+        own_policies = {r['agent_id']: r['wake_policy'] for r in await mem_c.fetchall()}
+        members = list(own_policies)
 
         history_where, history_params = _normalize_channel_history_where(name)
         total_c = await db.execute(f"SELECT COUNT(*) FROM messages WHERE {history_where}", history_params)
@@ -222,7 +224,7 @@ async def get_channel(
         return {
             "name": ch["name"], "description": ch["description"],
             "members": members, "totalMessages": total, "messages": messages,
-            "defaultNotify": ch['default_notify'], "memberNotify": levels,
+            "wakePolicy": ch["wake_policy"], "memberWakePolicies": {m: own for m, own in own_policies.items() if own},
         }
     finally:
         await db.close()

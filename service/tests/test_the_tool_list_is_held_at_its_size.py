@@ -18,7 +18,7 @@ from pathlib import Path
 SSE_SERVER = Path(__file__).resolve().parents[2] / "mcp" / "sse_server.py"
 
 #: Bytes, measured. Lower it when the list shrinks; the failure message gives the number.
-CEILING = 18201
+CEILING = 18316  # comms_channel_policy: who a post wakes can change after a channel is made
 #: How far below CEILING the list may sit before the ceiling must come down to keep the saving.
 SLACK = 100
 

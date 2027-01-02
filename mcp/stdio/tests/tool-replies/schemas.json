@@ -15,7 +15,7 @@
       "name"
     ],
     "enums": {
-      "defaultNotify": [
+      "wakePolicy": [
         "all",
         "mentions"
       ]
@@ -33,12 +33,7 @@
       "channel",
       "from"
     ],
-    "enums": {
-      "notify": [
-        "all",
-        "mentions"
-      ]
-    }
+    "enums": {}
   },
   "comms_channel_leave": {
     "required": [
@@ -50,6 +45,20 @@
   "comms_channel_list": {
     "required": [],
     "enums": {}
+  },
+  "comms_channel_policy": {
+    "required": [
+      "channel",
+      "from",
+      "wakePolicy"
+    ],
+    "enums": {
+      "wakePolicy": [
+        "all",
+        "channel",
+        "mentions"
+      ]
+    }
   },
   "comms_channel_read": {
     "required": [

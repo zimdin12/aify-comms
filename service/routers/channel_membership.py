@@ -1,4 +1,4 @@
-"""Channel membership: join, leave, and mark what you have seen.
+"""Channel membership: join, leave, who a post wakes, and mark what you have seen.
 
 Extracted from `service/routers/channels.py` in v0.5.4. Closure measured before the move —
 `api_core` and `service` leaves only, nothing local to that router.
@@ -19,7 +19,7 @@ import uuid
 from fastapi import HTTPException, Request
 
 from service.api_core.message_view import CHANNEL_NOTICE_SENDER
-from service.api_core.operator_authz import refuse_an_unproven_operator_claim
+from service.api_core.operator_authz import authorize_operator, operator_key_from
 from service.api_core.routing import domain_router
 from service.api_core.validation import validate_name
 from service.api_core.ws import _get_ws
@@ -28,7 +28,7 @@ from service.db import get_db
 
 # Imported for ANNOTATIONS as well as calls: under postponed evaluation a missing model does not fail
 # import, it silently demotes the request body to a query parameter and the endpoint 422s.
-from service.models import ChannelJoin, ChannelMember
+from service.models import ChannelMember, ChannelPolicy
 from service.api_core.request_body import json_object_body
 
 router = domain_router()
@@ -36,27 +36,21 @@ router = domain_router()
 
 
 @router.post("/channels/{name}/join")
-async def join_channel(name: str, req: ChannelJoin, request: Request):
-    refuse_an_unproven_operator_claim(req.requestedBy, request, action='setting channel notices')
+async def join_channel(name: str, req: ChannelMember, request: Request):
     validate_name(name, "channel name")
     validate_name(req.agentId, "agent ID")
     db = await get_db()
     try:
         await db.execute('BEGIN IMMEDIATE')
-        channel = await (await db.execute('SELECT created_by, default_notify FROM channels WHERE name = ?', (name,))).fetchone()
+        channel = await (await db.execute('SELECT 1 FROM channels WHERE name = ?', (name,))).fetchone()
         if not channel:
             raise HTTPException(404, f"Channel '{name}' not found")
-        if req.notify is not None and (not req.requestedBy or req.requestedBy not in (req.agentId, channel['created_by'])):
-            raise HTTPException(403, 'Only the member or channel owner can set the notice level')
         now = _now()
         insert_cursor = await db.execute(
-            'INSERT OR IGNORE INTO channel_members (channel_name, agent_id, joined_at, notify) VALUES (?,?,?,?)',
-            (name, req.agentId, now, req.notify or channel['default_notify'])
+            'INSERT OR IGNORE INTO channel_members (channel_name, agent_id, joined_at) VALUES (?,?,?)',
+            (name, req.agentId, now)
         )
         changed = insert_cursor.rowcount > 0
-        if not changed and req.notify is not None:
-            await db.execute('UPDATE channel_members SET notify = ? WHERE channel_name = ? AND agent_id = ?',
-                             (req.notify, name, req.agentId))
         if changed:
             await db.execute(
                 "INSERT INTO messages (id, from_agent, channel, source, type, subject, body, timestamp) VALUES (?,?,?,?,?,?,?,?)",
@@ -69,6 +63,38 @@ async def join_channel(name: str, req: ChannelJoin, request: Request):
         if ws and changed:
             await ws.broadcast("channel_membership", {"channel": name, "agentId": req.agentId, "action": "join", "members": members})
         return {"ok": True, "members": members, "changed": changed}
+    finally:
+        await db.close()
+
+
+
+@router.patch("/channels/{name}")
+async def set_wake_policy(name: str, req: ChannelPolicy, request: Request):
+    """Who a post wakes: for the whole channel, or with `agentId` for one member, whom `channel` lets follow it again."""
+    validate_name(name, "channel name")
+    if req.agentId:
+        validate_name(req.agentId, "agent ID")
+    elif req.wakePolicy == 'channel':
+        raise HTTPException(422, "wakePolicy 'channel' needs agentId: it makes that member follow the channel again")
+    operator = authorize_operator(req.requestedBy, request, operator_key_from(request), action='setting a wake policy')
+    db = await get_db()
+    try:
+        await db.execute('BEGIN IMMEDIATE')
+        channel = await (await db.execute('SELECT created_by FROM channels WHERE name = ?', (name,))).fetchone()
+        if not channel:
+            raise HTTPException(404, f"Channel '{name}' not found")
+        if not operator and req.requestedBy not in (channel['created_by'], req.agentId):
+            raise HTTPException(403, f"Only its creator '{channel['created_by']}' or the operator can set #{name}'s wake policy. "
+                                     "A member can set its own: pass its id as agentId")
+        if req.agentId:
+            cursor = await db.execute('UPDATE channel_members SET wake_policy = ? WHERE channel_name = ? AND agent_id = ?',
+                                      (None if req.wakePolicy == 'channel' else req.wakePolicy, name, req.agentId))
+            if not cursor.rowcount:
+                raise HTTPException(404, f"Agent '{req.agentId}' is not a member of #{name}")
+        else:
+            await db.execute('UPDATE channels SET wake_policy = ? WHERE name = ?', (req.wakePolicy, name))
+        await db.commit()
+        return {"ok": True, "channel": name, "wakePolicy": req.wakePolicy, "agentId": req.agentId or None}
     finally:
         await db.close()
 

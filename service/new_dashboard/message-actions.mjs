@@ -177,10 +177,13 @@ export async function chatChannelAction(action, name) {
     }
     if (action === 'join') await api(`/channels/${encodeURIComponent(name)}/join`, { method: 'POST', body: JSON.stringify({ agentId: identity }) });
     else if (action === 'leave') await api(`/channels/${encodeURIComponent(name)}/leave`, { method: 'POST', body: JSON.stringify({ agentId: identity }) });
-    else if (action === 'read') await api(`/channels/${encodeURIComponent(name)}/read`, { method: 'POST', body: JSON.stringify({ agentId: identity }) });
+    else if (action === 'wake-all' || action === 'wake-mentions') {
+      await api(`/channels/${encodeURIComponent(name)}`, { method: 'PATCH', body: JSON.stringify({ wakePolicy: action.slice(5), requestedBy: 'dashboard' }) });
+    } else if (action === 'read') await api(`/channels/${encodeURIComponent(name)}/read`, { method: 'POST', body: JSON.stringify({ agentId: identity }) });
     await chatLoadChannels();
     chatController.render();
-    toast(`${action === 'read' ? 'Marked read' : action === 'join' ? 'Joined' : 'Left'} #${name}`, 'ok');
+    const done = { 'wake-all': 'Posts now wake everyone in', 'wake-mentions': 'Posts now wake only the members they name in', read: 'Marked read', join: 'Joined', leave: 'Left' };
+    toast(`${done[action]} #${name}`, 'ok');
   } catch (err) { toast(`${action} failed: ${err?.message || err}`, 'error'); }
 }
 

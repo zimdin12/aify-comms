@@ -1343,7 +1343,7 @@ small, .subtle { color: var(--muted); }
 .chat-conv-head { display: flex; align-items: center; gap: 8px 10px; flex-wrap: wrap; padding: 10px 14px; border-bottom: 1px solid var(--line-soft, var(--line)); }
 .chat-conv-head h2 { margin: 0; font-size: 1em; flex: 1 1 130px; min-width: 0; overflow-wrap: anywhere; }
 .chat-msg-search { flex: 0 1 180px; }
-.chat-conv-actions { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; flex: 0 0 auto; justify-content: flex-end; }
+.chat-conv-actions { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; flex: 0 1 auto; justify-content: flex-end; }
 .chat-members { font-size: .76em; color: var(--muted); }
 
 /* Shared Files page (Phase 1.4b). */

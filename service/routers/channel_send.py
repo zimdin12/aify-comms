@@ -112,11 +112,12 @@ async def send_channel_message(name: str, req: ChannelMessage, request: Request)
         if reply_to and not answered_post:
             warnings.append(f'inReplyTo "{reply_to}" is not a message on #{name}; the post was sent unthreaded and closes nothing.')
 
-        mem_c = await db.execute("SELECT agent_id, notify FROM channel_members WHERE channel_name = ?", (name,))
-        levels = {r['agent_id']: r['notify'] for r in await mem_c.fetchall()}
-        members = list(levels)
+        mem_c = await db.execute("SELECT m.agent_id, COALESCE(m.wake_policy, c.wake_policy) AS wake_policy FROM channel_members m "
+                                 "JOIN channels c ON c.name = m.channel_name WHERE m.channel_name = ?", (name,))
+        policies = {r['agent_id']: r['wake_policy'] for r in await mem_c.fetchall()}
+        members = list(policies)
         mentioned = set(members if req.mention == 'all' else req.mention)
-        if not mentioned.issubset(levels):
+        if not mentioned.issubset(policies):
             raise HTTPException(422, 'Only channel members can be mentioned')
         recipients = []
         inbox_message_ids = {}
@@ -141,7 +142,10 @@ async def send_channel_message(name: str, req: ChannelMessage, request: Request)
         launchable_recipients = []
         # Record intent before preflight. Only selected offline copies may wake on recovery.
         selected = [member for member in recipients if should_trigger and member != 'dashboard'
-                    and (levels[member] == 'all' or member in mentioned)]
+                    and (policies[member] == 'all' or member in mentioned)]
+        if should_trigger and not selected and any(member != 'dashboard' for member in recipients):
+            warnings.append('No member was woken; the post waits in their inboxes. '
+                            'If someone has to act on it, name them in mention (ids or "all").')
         # Channel fan-out is a SHARED surface: a single offline/non-startable member must not
         # silence the post for everyone (audit 2026-06-28 — the old code returned ok:False and
         # stored NOTHING when any member couldn't start live work). Always store the canonical
@@ -163,7 +167,7 @@ async def send_channel_message(name: str, req: ChannelMessage, request: Request)
         # Channel message (canonical)
         await db.execute(
             "INSERT INTO messages (id, from_agent, channel, source, type, subject, body, priority, dispatch_requested, in_reply_to, timestamp) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
-            (msg_id, req.from_agent, name, "channel", req.type, subject, req.body, req.priority or "normal", 1 if should_trigger else 0, answered_post, ts)
+            (msg_id, req.from_agent, name, "channel", req.type, subject, req.body, req.priority or "normal", int(bool(selected)), answered_post, ts)
         )
 
         requested = set(selected)

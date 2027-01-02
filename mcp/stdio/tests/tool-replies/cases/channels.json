@@ -1,6 +1,6 @@
 [
   {
-    "name": "create with mentions as default",
+    "name": "create with a wake policy",
     "tool": "comms_channel_create",
     "callerArgs": [
       "from"
@@ -8,7 +8,7 @@
     "args": {
       "name": "review",
       "from": "agent-a",
-      "defaultNotify": "mentions"
+      "wakePolicy": "all"
     },
     "routes": {
       "POST /channels": {
@@ -24,7 +24,7 @@
         "body": {
           "name": "review",
           "createdBy": "agent-a",
-          "defaultNotify": "mentions"
+          "wakePolicy": "all"
         }
       }
     ],
@@ -32,39 +32,67 @@
     "isError": false
   },
   {
-    "name": "owner changes a member's notices",
-    "tool": "comms_channel_join",
+    "name": "set a channel's wake policy",
+    "tool": "comms_channel_policy",
     "callerArgs": [
       "from"
     ],
     "args": {
       "channel": "review",
       "from": "agent-a",
-      "agentId": "agent-b",
-      "notify": "all"
+      "wakePolicy": "all"
     },
     "routes": {
-      "POST /channels/review/join": {
+      "PATCH /channels/review": {
         "body": {
-          "members": [
-            "agent-a",
-            "agent-b"
-          ]
+          "ok": true
         }
       }
     },
     "requests": [
       {
-        "method": "POST",
-        "path": "/channels/review/join",
+        "method": "PATCH",
+        "path": "/channels/review",
         "body": {
-          "agentId": "agent-b",
-          "notify": "all",
+          "wakePolicy": "all",
           "requestedBy": "agent-a"
         }
       }
     ],
-    "text": "Added agent-b to #review. Members: agent-a, agent-b",
+    "text": "Set #review to all.",
+    "isError": false
+  },
+  {
+    "name": "give a member's own wake policy back",
+    "tool": "comms_channel_policy",
+    "callerArgs": [
+      "from"
+    ],
+    "args": {
+      "channel": "review",
+      "from": "agent-a",
+      "wakePolicy": "channel",
+      "agentId": "agent-b"
+    },
+    "routes": {
+      "PATCH /channels/review": {
+        "body": {
+          "ok": true
+        }
+      }
+    },
+    "requests": [
+      {
+        "method": "PATCH",
+        "path": "/channels/review",
+        "body": {
+          "wakePolicy": "channel",
+          "requestedBy": "agent-a",
+          "agentId": "agent-b"
+        }
+      }
+    ],
+    "text": "Set agent-b in #review to channel.",
     "isError": false
   },
   {
@@ -430,13 +458,15 @@
                 "a",
                 "b"
               ],
-              "messageCount": 4
+              "messageCount": 4,
+              "wakePolicy": "all"
             },
             {
               "name": "status",
               "description": "",
               "members": [],
-              "messageCount": 0
+              "messageCount": 0,
+              "wakePolicy": "mentions"
             }
           ]
         }
@@ -449,7 +479,7 @@
         "body": null
       }
     ],
-    "text": "#review -- code review | 2 members, 4 messages\n#status -- (no description) | 0 members, 0 messages",
+    "text": "#review -- code review | 2 members, 4 messages, wakes all\n#status -- (no description) | 0 members, 0 messages, wakes mentions",
     "isError": false
   },
   {
@@ -900,6 +930,50 @@
       }
     ],
     "text": "Sent to #review (2 members).",
+    "isError": false
+  },
+  {
+    "name": "a post that named nobody says nobody was woken",
+    "tool": "comms_channel_send",
+    "callerArgs": [
+      "from"
+    ],
+    "args": {
+      "channel": "review",
+      "from": "agent-a",
+      "body": "ready"
+    },
+    "routes": {
+      "POST /channels/review/send": {
+        "body": {
+          "ok": true,
+          "members": [
+            "agent-a",
+            "agent-b"
+          ],
+          "warnings": [
+            "No member was woken; the post waits in their inboxes. If someone has to act on it, name them in mention (ids or \"all\")."
+          ]
+        }
+      }
+    },
+    "requests": [
+      {
+        "method": "POST",
+        "path": "/channels/review/send",
+        "body": {
+          "from_agent": "agent-a",
+          "channel": "review",
+          "body": "ready",
+          "type": "info",
+          "priority": "normal",
+          "trigger": true,
+          "steer": true,
+          "queueIfBusy": false
+        }
+      }
+    ],
+    "text": "Sent to #review (2 members).\nWarning: No member was woken; the post waits in their inboxes. If someone has to act on it, name them in mention (ids or \"all\").",
     "isError": false
   },
   {
