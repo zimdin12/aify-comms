@@ -134,15 +134,16 @@ async def _link_reply_message_to_dispatch_run(
     return True
 
 
-async def _channel_post_named_by(db, channel: str, message_id: str | None) -> str | None:
-    """The post on this channel that an id names: its own id, or that of any member's inbox copy. None for anything else."""
+async def _channel_post_named_by(db, channel: str, message_id: str | None) -> tuple[str | None, str | None]:
+    """The post on this channel that an id names, and its author: by its own id, or that of any member's inbox copy. None for anything else."""
     cursor = await db.execute(
-        "SELECT id, to_agent FROM messages WHERE id = ? AND source = 'channel' AND channel = ?", (message_id or "", channel),
+        "SELECT id, to_agent, from_agent FROM messages WHERE id = ? AND source = 'channel' AND channel = ?", (message_id or "", channel),
     )
     row = await cursor.fetchone()
     if not row:
-        return None
-    return row["id"].removesuffix(f"-{row['to_agent']}") if row["to_agent"] else row["id"]
+        return None, None
+    post = row["id"].removesuffix(f"-{row['to_agent']}") if row["to_agent"] else row["id"]
+    return post, row["from_agent"]
 
 
 async def _link_channel_reply(db, req, post_id: str, reply_message_id: str) -> None:

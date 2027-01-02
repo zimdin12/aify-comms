@@ -108,7 +108,7 @@ async def send_channel_message(name: str, req: ChannelMessage, request: Request)
         should_trigger = False if req.silent else req.trigger is not False
         warnings = []
         reply_to = str(req.inReplyTo or "").strip()
-        answered_post = await _channel_post_named_by(db, name, reply_to) if reply_to else None
+        answered_post, asker = await _channel_post_named_by(db, name, reply_to) if reply_to else (None, None)
         if reply_to and not answered_post:
             warnings.append(f'inReplyTo "{reply_to}" is not a message on #{name}; the post was sent unthreaded and closes nothing.')
 
@@ -119,6 +119,8 @@ async def send_channel_message(name: str, req: ChannelMessage, request: Request)
         mentioned = set(members if req.mention == 'all' else req.mention)
         if not mentioned.issubset(policies):
             raise HTTPException(422, 'Only channel members can be mentioned')
+        if asker in policies:
+            mentioned.add(asker)
         recipients = []
         inbox_message_ids = {}
         suppressed_duplicates = []
@@ -143,7 +145,7 @@ async def send_channel_message(name: str, req: ChannelMessage, request: Request)
         # Record intent before preflight. Only selected offline copies may wake on recovery.
         selected = [member for member in recipients if should_trigger and member != 'dashboard'
                     and (policies[member] == 'all' or member in mentioned)]
-        if should_trigger and not selected and any(member != 'dashboard' for member in recipients):
+        if should_trigger and not selected and not mentioned - {req.from_agent} and any(member != 'dashboard' for member in recipients):
             warnings.append('No member was woken; the post waits in their inboxes. '
                             'If someone has to act on it, name them in mention (ids or "all").')
         # Channel fan-out is a SHARED surface: a single offline/non-startable member must not

@@ -26,8 +26,8 @@ class ChannelWakePolicy(FastApiTestCase):
         self.assertEqual(response.status_code, status, response.text)
         return response.json()
 
-    def send(self, body='Review this change', **options):
-        return self.post('channels/review/send', channel='review', from_agent='owner', body=body, **options)
+    def send(self, body='Review this change', sender='owner', **options):
+        return self.post('channels/review/send', channel='review', from_agent=sender, body=body, **options)
 
     def asked(self, **options):
         """Who a post asks to wake. These agents are not running, so the service lists some as not started."""
@@ -98,6 +98,30 @@ class ChannelWakePolicy(FastApiTestCase):
         shown = {post['id']: post['dispatchRequested'] for post in self.client.get('/api/v1/channels/review').json()['messages']}
         self.assertEqual((shown[unheard['messageId']], shown[heard['messageId']]), (False, True))
         self.assertNotIn('warnings', self.send(silent=True))
+
+    def test_an_answer_wakes_the_one_who_asked_without_a_mention(self):
+        self.channel()
+        self.policy('channel', 'owner', 'always')
+        request = self.send(sender='quiet', type='request', mention=['named'])['messageId']
+        for post in (request, f'{request}-named'):
+            answer = self.send(body=f'Answer to {post}', sender='named', type='response', inReplyTo=post)
+            self.assertEqual([run['targetAgentId'] for run in answer['dispatchRuns']], ['quiet'])
+            self.assertNotIn('warnings', answer)
+        self.assertEqual(self.asked(body='With a mention', sender='named', inReplyTo=request, mention=['always']), ['always', 'quiet'])
+        self.assertEqual(self.asked(body='Silent', sender='named', inReplyTo=request, silent=True), [])
+        self.assertEqual(self.asked(body='To myself', sender='quiet', inReplyTo=request), [])
+        self.post('channels/review/leave', agentId='quiet')
+        unheard = self.send(body='The asker left', sender='named', inReplyTo=request)
+        self.assertEqual((unheard['dispatchRuns'], len(unheard['warnings'])), ([], 1))
+
+    def test_an_answer_to_the_operator_is_not_reported_as_unheard(self):
+        self.channel()
+        self.policy('channel', 'owner', 'always')
+        self.post('channels/review/join', agentId='dashboard')
+        request = self.send(sender='dashboard', type='request', mention='all')['messageId']
+        answer = self.send(body='Done', sender='named', type='response', inReplyTo=request)
+        self.assertEqual(answer['dispatchRuns'], [])
+        self.assertNotIn('warnings', answer)
 
     def test_a_post_with_no_agent_to_wake_has_no_warning(self):
         self.post('channels', name='review', createdBy='owner')

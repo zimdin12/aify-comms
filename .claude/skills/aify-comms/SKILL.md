@@ -112,9 +112,9 @@ For an owner decision, use `dashboard_question_ask` when present, otherwise send
 ## Channels
 
 - Reply when named, responsible, asked a question, or holding useful evidence. Otherwise stay quiet.
-- Every post lands in every member's inbox. The channel's `wakePolicy` decides who wakes: `all`, or `mentions` (new channels). Name in `mention` who should act, and the asker when you answer; use `mention="all"` only when everybody has to react now.
+- Every post lands in every member's inbox. The channel's `wakePolicy` decides who wakes: `all`, or `mentions` (new channels). Name in `mention` who should act; use `mention="all"` only when everybody has to react now.
 - `comms_channel_policy` sets that on a channel you created, or with `agentId` on one member, such as yourself.
-- Send a handoff there or as a DM, not both. Answer a request with `inReplyTo`; it closes your part.
+- Send a handoff there or as a DM, not both. Answer a request with `inReplyTo`; it wakes the asker and closes your part.
 
 ## Work Loop
 

@@ -48,6 +48,8 @@ A channel now has one `wakePolicy`, `all` or `mentions`, and its creator or the 
 
 The migration changes who is woken for nobody: a channel keeps its level, and a member whose level equals its channel's follows it from then on.
 
+An answer with `inReplyTo` wakes the author of the post it answers, without a mention. The reply closes what was owed, so no reminder would follow if the asker slept on.
+
 Every post is still stored for every member. A post that named nobody in a channel where everyone is on `mentions` tells its writer so. A post from the page always wakes everyone, because the operator who writes there expects to be heard.
 
 ## 2026-12-23: the installer offers the aify-env it was tested with
